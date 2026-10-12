@@ -1,0 +1,36 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
+.coverage
+htmlcov/
+.ipynb_checkpoints/
+
+# Evidence and datasets: never commit (licences, size, integrity)
+data/covers/*
+data/stego/*
+data/pcaps/*
+!data/*/.gitkeep
+*.pcap
+*.pcapng
+*.cap
+sslkeylog*.txt
+
+# Generated outputs (commit only small final figures/tables deliberately)
+results/**
+!results/.gitkeep
+reports/**
+!reports/.gitkeep
+models/
+*.joblib
+*.pkl
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+~$*

@@ -1,0 +1,9 @@
+numpy
+pillow
+pandas
+scikit-learn
+matplotlib
+jinja2
+dpkt
+pytest
+pytest-cov

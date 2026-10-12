@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "netsteg-triage"
+version = "0.1.0"
+description = "PCAP carving and layered steganalysis to rank PNG evidence for forensic triage"
+requires-python = ">=3.11"
+dependencies = [
+  "numpy", "pillow", "pandas", "scikit-learn", "matplotlib", "jinja2", "dpkt"
+]
+
+[project.optional-dependencies]
+dev = ["pytest", "pytest-cov"]
+
+[project.scripts]
+netsteg = "netsteg.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
