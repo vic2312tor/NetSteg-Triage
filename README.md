@@ -1,60 +1,129 @@
-# NetSteg-Triage
+<p align="center">
+  <img src="docs/assets/banner.svg" alt="NetSteg-Triage: find the hidden payload before it finds you" width="100%">
+</p>
 
-**Automated network forensic triage of steganographic PNG images.**
-M.S. Cybersecurity Capstone · Group 6 · Katz School of Science and Health, Yeshiva University · Fall 2026
+<p align="center">
+  <img alt="Python" src="https://img.shields.io/badge/python-3.11%2B-0B1F3A?style=for-the-badge&logo=python&logoColor=white">
+  <img alt="Status" src="https://img.shields.io/badge/status-in%20development-14B8A6?style=for-the-badge">
+  <img alt="Submission" src="https://img.shields.io/badge/submission-30%20Nov%202026-F59E0B?style=for-the-badge">
+  <img alt="Capstone" src="https://img.shields.io/badge/M.S.%20Cybersecurity-Capstone%20%C2%B7%20Group%206-7C3AED?style=for-the-badge">
+</p>
 
-NetSteg-Triage turns a packet capture (PCAP) into a **ranked, hash-verified list of PNG images most likely to carry hidden data**, so an investigator reviews the top of the list instead of every image.
+<p align="center">
+  <a href="#-the-problem">Problem</a> ·
+  <a href="#-how-it-works">How it works</a> ·
+  <a href="#-research-questions">Research questions</a> ·
+  <a href="#-team">Team</a> ·
+  <a href="#-roadmap">Roadmap</a> ·
+  <a href="#-project-dashboard">Dashboard</a> ·
+  <a href="#-getting-started">Getting started</a>
+</p>
 
-```
-PCAP ──► Extraction (HTTP, SMTP) ──► Layer 1 Structural ─┐
-         SHA-256 + provenance        Layer 2 Classical LSB ├─► Fused suspicion score ──► Ranked HTML/CSV triage report
-                                     Layer 3 ML (SPAM)  ──┘
-```
+---
 
+**NetSteg-Triage** turns a packet capture into a **ranked, hash-verified list of PNG images most likely to carry hidden data**, so an investigator reviews the top of the list instead of every image.
+
+> [!NOTE]
 > The tool does not prove an image is malicious. It measures how well automated triage focuses scarce investigator time.
 
-## Team and workstreams
+## 🎯 The problem
 
-| Member | Workstream | Code area |
-|---|---|---|
-| Victor Manyenga | WS1 Network forensics and image extraction | `src/netsteg/extraction/` |
-| Natasha Ruziwa | WS2 Dataset and experimental laboratory | `src/netsteg/lab/` |
-| Owen Chokoza | WS3 Structural and classical detection | `src/netsteg/detection/structural.py`, `classical.py` |
-| Shiella Muvengwi | WS4 Statistical modelling and score fusion | `src/netsteg/detection/ml.py`, `src/netsteg/scoring/` |
-| Audrey Gideon | WS5 Evaluation and research validation | `src/netsteg/evaluation/` |
-| Bridget Tapera | WS6 Integration, QA and reporting | `src/netsteg/cli.py`, `src/netsteg/reporting/`, CI |
+Attackers hide payloads inside ordinary-looking images because images are everywhere on a network and rarely inspected. MITRE ATT&CK tracks this as **T1027.003** (Steganography) and **T1001.002** (Data Obfuscation: Steganography), and it has been used in real campaigns such as **Stegoloader** and the **Worok** group's PNGLoad.
 
-## Schedule (submission Monday 30 November 2026)
+After an incident, an investigator may hold a PCAP containing thousands of images. Tools such as Zeek and NetworkMiner can extract them, but they don't say **which ones deserve a closer look**. NetSteg-Triage fills that gap.
 
-| Milestone | Target | Exit criterion |
-|---|---|---|
-| M1 Baseline approved | Fri 16 Oct | Charter, WBS, RACI, interface schemas and repo signed off |
-| M2 Data foundation | Tue 27 Oct | Labelled manifest, pair-aware splits, first PCAPs hash-verified |
-| M3 End-to-end prototype | Tue 3 Nov | PCAP in, carved and hashed PNGs out, Layer 1 scores |
-| M4 Feature freeze | Thu 12 Nov | All in-scope layers integrated, tests passing |
-| M5 Evaluation complete | Fri 20 Nov | RQ results with confidence intervals and error analysis |
-| M6 Final submission | Mon 30 Nov | Tagged release, final report, recorded demo, deck |
+## ⚙️ How it works
 
-Live progress: [`docs/planning/NetSteg_Group6_Capstone_Dashboard.xlsx`](docs/planning/NetSteg_Group6_Capstone_Dashboard.xlsx). Update the **Tasks** sheet; the dashboard and the Task Tree recalculate.
+```mermaid
+flowchart LR
+    A[(PCAP evidence<br/>SHA-256 at intake)] --> B[Extraction<br/>HTTP · SMTP<br/>TCP reassembly + carving]
+    B --> C{{Carved PNGs<br/>+ provenance}}
+    C --> L1[Layer 1<br/>Structural validator]
+    C --> L2[Layer 2<br/>Chi-square · RS · SPA]
+    C --> L3[Layer 3<br/>ML on SPAM features]
+    L1 --> F[Fused suspicion score]
+    L2 --> F
+    L3 --> F
+    F --> R[/Ranked HTML + CSV<br/>triage report/]
 
-## Scope tiers
-
-- **Tier 1 (MVP):** HTTP and SMTP extraction, Layers 1–2, transparent fused score, RQ1/RQ3/RQ5 evaluation, HTML/CSV report, demo.
-- **Tier 2 (target):** Layer 3 classifier, score calibration, RQ2 and RQ4.
-- **Tier 3 (stretch):** SMB/FTP, decrypted HTTPS, tc netem impairment, Zeek/NetworkMiner comparison.
-
-## Repository layout
-
-```
-docs/planning/        proposal, project plan, dashboard, AI planning prompt
-docs/interfaces.md    JSON contracts between modules
-src/netsteg/          lab · extraction · detection · scoring · reporting · evaluation · cli.py
-tests/                pytest suite (run on every pull request)
-data/                 local only: covers, stego, pcaps (never committed)
-results/  reports/    generated outputs (only small, final artifacts committed)
+    style A fill:#0B1F3A,color:#fff,stroke:#14B8A6
+    style R fill:#14B8A6,color:#fff,stroke:#0B1F3A
+    style F fill:#F59E0B,color:#0B1F3A,stroke:#0B1F3A
 ```
 
-## Quick start
+Each image is scored by **three independent layers**, so a payload that slips past the pixel-based classifier can still be caught by the structural or classical checks.
+
+| Layer | What it catches | Why it matters |
+|---|---|---|
+| **1 · Structural** | Data after `IEND`, private chunks, oversized text chunks, CRC errors | Cheap, explainable, catches tools that append payloads |
+| **2 · Classical LSB** | Chi-square, RS analysis, Sample Pair Analysis | Proven detectors that estimate the payload size |
+| **3 · Machine learning** | Noise-residual (SPAM) features with scikit-learn | Detects low-payload pixel embedding |
+
+## 🔬 Research questions
+
+| | Question | Headline measure |
+|---|---|---|
+| **RQ1** | How reliably can PNGs be recovered byte-exact from PCAP? | ≥ 95% byte-exact recovery |
+| **RQ2** | Which features detect which embedding methods and payload rates? | ROC-AUC per method and bpp |
+| **RQ3** | Does a layered detector beat a single model? | Detection rate at **1% false-positive rate** |
+| **RQ4** | How much does performance drop on unseen image sources? | AUC drop under cover-source mismatch |
+| **RQ5** | How much manual review does ranking save? | % of stego found in the top 10% at 1:100 prevalence |
+
+## 👥 Team
+
+| | Member | Workstream | Owns |
+|:-:|---|---|---|
+| 🟢 | **Victor Manyenga** | WS1 · Network forensics and extraction | [`extraction/`](src/netsteg/extraction) |
+| 🟣 | **Natasha Ruziwa** | WS2 · Dataset and laboratory | [`lab/`](src/netsteg/lab) |
+| 🟠 | **Owen Chokoza** | WS3 · Structural and classical detection | [`detection/structural.py`](src/netsteg/detection/structural.py) · [`classical.py`](src/netsteg/detection/classical.py) |
+| 🔴 | **Shiella Muvengwi** | WS4 · Modelling and score fusion | [`detection/ml.py`](src/netsteg/detection/ml.py) · [`scoring/`](src/netsteg/scoring) |
+| 🔵 | **Audrey Gideon** | WS5 · Evaluation and validation | [`evaluation/`](src/netsteg/evaluation) |
+| 🟦 | **Bridget Tapera** | WS6 · Integration, QA and reporting | [`cli.py`](src/netsteg/cli.py) · [`reporting/`](src/netsteg/reporting) · CI |
+
+## 🗺️ Roadmap
+
+```mermaid
+gantt
+    title NetSteg-Triage · 12 Oct → 30 Nov 2026
+    dateFormat YYYY-MM-DD
+    axisFormat %d %b
+    section Plan
+    Mobilisation and baseline        :p1, 2026-10-12, 5d
+    M1 Baseline approved             :milestone, 2026-10-16, 0d
+    section Build
+    Lab and dataset                  :p2, 2026-10-17, 11d
+    M2 Data foundation               :milestone, 2026-10-27, 0d
+    MVP pipeline                     :p3, 2026-10-24, 11d
+    M3 End-to-end prototype          :milestone, 2026-11-03, 0d
+    Feature build                    :p4, 2026-11-04, 9d
+    M4 Feature freeze                :milestone, 2026-11-12, 0d
+    section Prove
+    Evaluation                       :p5, 2026-11-13, 8d
+    M5 Evaluation complete           :milestone, 2026-11-20, 0d
+    Report, demo and presentation    :p6, 2026-11-21, 10d
+    M6 Final submission              :milestone, 2026-11-30, 0d
+```
+
+| Tier | Scope |
+|---|---|
+| 🟩 **Tier 1 · MVP** | HTTP + SMTP extraction, Layers 1–2, transparent fused score, RQ1/RQ3/RQ5, HTML/CSV report, demo |
+| 🟨 **Tier 2 · Target** | Layer 3 classifier, score calibration, RQ2 and RQ4 |
+| ⬜ **Tier 3 · Stretch** | SMB/FTP, decrypted HTTPS, network impairment runs, Zeek/NetworkMiner comparison |
+
+## 📊 Project dashboard
+
+The live tracker is [`docs/planning/NetSteg_Group6_Capstone_Dashboard.xlsx`](docs/planning/NetSteg_Group6_Capstone_Dashboard.xlsx). Update the **Tasks** sheet and everything else recalculates.
+
+<table>
+  <tr>
+    <td width="50%" align="center"><b>Command center</b><br><img src="docs/assets/dashboard-preview.png" alt="Dashboard preview"></td>
+    <td width="50%" align="center"><b>Task tree: who owns what</b><br><img src="docs/assets/task-tree-preview.png" alt="Task tree preview"></td>
+  </tr>
+</table>
+
+<sub>Previews show sample progress for illustration.</sub>
+
+## 🚀 Getting started
 
 ```bash
 git clone https://github.com/vic2312tor/NetSteg-Triage.git
@@ -65,10 +134,49 @@ pytest
 netsteg --help
 ```
 
-`tshark` (Wireshark) must be installed separately for extraction.
+> [!IMPORTANT]
+> Install **tshark** (part of Wireshark) separately for the extraction stage.
 
-## Ethics and evidence integrity
+<details>
+<summary><b>📁 Repository layout</b></summary>
 
-All traffic is generated in an isolated lab; no third-party or production traffic is captured. Only public research datasets are used, under their licences, and this repository ships **generation scripts, not images**. Payloads are random bytes; no live malware is handled. PCAPs are hashed (SHA-256) at intake and never modified, following NIST SP 800-86.
+```
+docs/
+  planning/        proposal · project plan · dashboard · AI planning prompt
+  interfaces.md    JSON contracts between modules
+  assets/          logo, banner, previews
+src/netsteg/
+  lab/             dataset + stego generation + traffic scripts
+  extraction/      PCAP → carved, hashed PNGs
+  detection/       structural.py · classical.py · ml.py
+  scoring/         fused suspicion score
+  reporting/       HTML/CSV triage report
+  evaluation/      metrics, confidence intervals, error analysis
+  cli.py           `netsteg` command
+tests/             pytest suite (runs on every pull request)
+data/              local only: covers, stego, pcaps (never committed)
+```
+</details>
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for branching, pull request and review rules.
+<details>
+<summary><b>🤝 How we work</b></summary>
+
+- One branch per task, named after its dashboard ID: `ws1/T-017-http-export`
+- Every pull request needs one teammate review and passing tests
+- After merge, mark the task **Done** with its **Completed On** date
+- Full rules in [CONTRIBUTING.md](CONTRIBUTING.md)
+</details>
+
+## 🛡️ Ethics and evidence integrity
+
+- All traffic is generated in an **isolated lab**; no third-party or production traffic is captured.
+- Only **public research datasets** are used, under their licences; this repo ships generation scripts, **not images**.
+- Payloads are **random bytes**; no live malware is handled.
+- PCAPs are **hashed (SHA-256) at intake and never modified**, following NIST SP 800-86.
+
+---
+
+<p align="center">
+  <img src="docs/assets/logo.svg" width="56" alt="NetSteg-Triage logo"><br>
+  <sub>Katz School of Science and Health · Yeshiva University · Fall 2026</sub>
+</p>

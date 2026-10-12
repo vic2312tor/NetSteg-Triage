@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="320" viewBox="0 0 1280 320" role="img" aria-label="NetSteg-Triage banner">
+  <defs>
+    <linearGradient id="b" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0B1F3A"/><stop offset="1" stop-color="#16325C"/></linearGradient>
+    <pattern id="dots" width="28" height="28" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1.6" fill="#7DD3FC" opacity=".12"/></pattern>
+  </defs>
+  <rect width="1280" height="320" rx="24" fill="url(#b)"/>
+  <rect width="1280" height="320" rx="24" fill="url(#dots)"/>
+  <g transform="translate(1010,0)" opacity=".18" fill="#14B8A6">
+    <rect x="40" y="60" width="44" height="44" rx="8"/><rect x="92" y="60" width="44" height="44" rx="8"/><rect x="144" y="60" width="44" height="44" rx="8"/><rect x="196" y="60" width="44" height="44" rx="8"/>
+    <rect x="40" y="112" width="44" height="44" rx="8"/><rect x="92" y="112" width="44" height="44" rx="8"/><rect x="196" y="112" width="44" height="44" rx="8"/>
+    <rect x="40" y="164" width="44" height="44" rx="8"/><rect x="92" y="164" width="44" height="44" rx="8"/><rect x="144" y="164" width="44" height="44" rx="8"/><rect x="196" y="164" width="44" height="44" rx="8"/>
+    <rect x="40" y="216" width="44" height="44" rx="8"/><rect x="92" y="216" width="44" height="44" rx="8"/><rect x="144" y="216" width="44" height="44" rx="8"/><rect x="196" y="216" width="44" height="44" rx="8"/>
+  </g>
+  <rect x="1154" y="112" width="44" height="44" rx="8" fill="#F59E0B" opacity=".9"/>
+  <svg x="64" y="64" width="192" height="192" viewBox="0 0 256 256">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0B1F3A"/><stop offset="1" stop-color="#132B4F"/>
+    </linearGradient>
+    <linearGradient id="ring" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#22D3EE"/><stop offset="1" stop-color="#14B8A6"/>
+    </linearGradient>
+    <clipPath id="lens"><circle cx="112" cy="112" r="58"/></clipPath>
+  </defs>
+  <rect width="256" height="256" rx="56" fill="url(#bg)"/>
+  <!-- packet stream -->
+  <g fill="#14B8A6" opacity="0.35">
+    <rect x="28" y="206" width="22" height="10" rx="3"/><rect x="58" y="206" width="34" height="10" rx="3"/>
+    <rect x="100" y="206" width="16" height="10" rx="3"/><rect x="124" y="206" width="28" height="10" rx="3"/>
+  </g>
+  <!-- pixel grid (an image under inspection) -->
+  <g fill="#1E3A5F">
+    <rect x="62" y="62" width="22" height="22" rx="4"/><rect x="88" y="62" width="22" height="22" rx="4"/><rect x="114" y="62" width="22" height="22" rx="4"/><rect x="140" y="62" width="22" height="22" rx="4"/>
+    <rect x="62" y="88" width="22" height="22" rx="4"/><rect x="88" y="88" width="22" height="22" rx="4"/><rect x="114" y="88" width="22" height="22" rx="4"/><rect x="140" y="88" width="22" height="22" rx="4"/>
+    <rect x="62" y="114" width="22" height="22" rx="4"/><rect x="88" y="114" width="22" height="22" rx="4"/><rect x="114" y="114" width="22" height="22" rx="4"/><rect x="140" y="114" width="22" height="22" rx="4"/>
+    <rect x="62" y="140" width="22" height="22" rx="4"/><rect x="88" y="140" width="22" height="22" rx="4"/><rect x="114" y="140" width="22" height="22" rx="4"/><rect x="140" y="140" width="22" height="22" rx="4"/>
+  </g>
+  <!-- inside the lens the pixels light up, one hides data -->
+  <g clip-path="url(#lens)">
+    <circle cx="112" cy="112" r="58" fill="#0E2A47"/>
+    <g fill="#14B8A6">
+      <rect x="62" y="62" width="22" height="22" rx="4" opacity=".55"/><rect x="88" y="62" width="22" height="22" rx="4" opacity=".8"/><rect x="114" y="62" width="22" height="22" rx="4" opacity=".6"/><rect x="140" y="62" width="22" height="22" rx="4" opacity=".4"/>
+      <rect x="62" y="88" width="22" height="22" rx="4" opacity=".7"/><rect x="88" y="88" width="22" height="22" rx="4" opacity=".5"/><rect x="140" y="88" width="22" height="22" rx="4" opacity=".75"/>
+      <rect x="62" y="114" width="22" height="22" rx="4" opacity=".45"/><rect x="88" y="114" width="22" height="22" rx="4" opacity=".85"/><rect x="114" y="114" width="22" height="22" rx="4" opacity=".55"/><rect x="140" y="114" width="22" height="22" rx="4" opacity=".6"/>
+      <rect x="62" y="140" width="22" height="22" rx="4" opacity=".6"/><rect x="88" y="140" width="22" height="22" rx="4" opacity=".4"/><rect x="114" y="140" width="22" height="22" rx="4" opacity=".7"/><rect x="140" y="140" width="22" height="22" rx="4" opacity=".5"/>
+    </g>
+    <rect x="114" y="88" width="22" height="22" rx="4" fill="#F59E0B"/>
+  </g>
+  <!-- magnifier -->
+  <circle cx="112" cy="112" r="58" fill="none" stroke="url(#ring)" stroke-width="12"/>
+  <line x1="155" y1="155" x2="204" y2="204" stroke="url(#ring)" stroke-width="18" stroke-linecap="round"/>
+  <!-- rank ticks -->
+  <g fill="#F59E0B"><rect x="196" y="40" width="30" height="7" rx="3.5"/></g>
+  <g fill="#7DD3FC" opacity=".7"><rect x="204" y="54" width="22" height="7" rx="3.5"/><rect x="212" y="68" width="14" height="7" rx="3.5"/></g>
+</svg>
+  <text x="292" y="150" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="76" font-weight="800" fill="#FFFFFF">NetSteg<tspan fill="#14B8A6">-</tspan>Triage</text>
+  <text x="296" y="198" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="26" fill="#7DD3FC">Find the hidden payload before it finds you.</text>
+  <text x="296" y="244" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="17" fill="#CBD5E1" letter-spacing="1.2">PCAP CARVING  ·  LAYERED STEGANALYSIS  ·  RANKED FORENSIC TRIAGE</text>
+</svg>
