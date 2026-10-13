@@ -3,7 +3,7 @@
 Usage:
     netsteg intake capture.pcap [--case lab] [--store evidence]
     netsteg verify evidence/lab/<hash>/intake.json
-    netsteg extract-http capture.pcap --out results/C1 [--manifest m.csv --transfer-log t.csv]
+    netsteg extract capture.pcap --out results/C1 [--manifest m.csv --transfer-log t.csv]
     netsteg triage capture.pcap --out reports/run_001      (planned for M3)
 """
 import argparse
@@ -40,21 +40,24 @@ def _verify(args) -> int:
     return 0 if res["intact"] else 3
 
 
-def _extract_http(args) -> int:
-    from netsteg.extraction.artifacts import extract_http_pngs, score_against_manifest
-    recs = extract_http_pngs(args.pcap, args.out)
+def _extract(args, protocols=("http", "smtp")) -> int:
+    from netsteg.extraction.artifacts import extract_pngs, score_against_manifest
+    recs = extract_pngs(args.pcap, args.out, protocols=protocols)
     by = {k: sum(r["status"] == k for r in recs) for k in ("complete", "truncated", "corrupt")}
-    print(f"HTTP PNGs recovered: {len(recs)}  (complete {by['complete']}, truncated {by['truncated']}, "
+    per = ", ".join(f"{p} {sum(r['protocol'] == p for r in recs)}" for p in protocols)
+    print(f"PNGs recovered: {len(recs)}  ({per}; complete {by['complete']}, truncated {by['truncated']}, "
           f"corrupt {by['corrupt']})")
     print(f"  Artifacts and records in {args.out}/")
     if args.manifest:
-        sc = score_against_manifest(recs, args.manifest, args.transfer_log)
-        rate = sc["exact"] / sc["sent"] if sc["sent"] else 0
-        print(f"  Byte-exact vs manifest: {sc['exact']}/{sc['sent']} ({rate:.1%})")
-        if sc["missed"]:
-            print(f"  Missed: {', '.join(sc['missed'])}")
-        if sc["spurious"]:
-            print(f"  Not in manifest: {', '.join(sc['spurious'])}")
+        for p in protocols:
+            sc = score_against_manifest([r for r in recs if r["protocol"] == p], args.manifest,
+                                        args.transfer_log, protocol=p)
+            rate = sc["exact"] / sc["sent"] if sc["sent"] else 0
+            print(f"  {p.upper():5s} byte-exact vs manifest: {sc['exact']}/{sc['sent']} ({rate:.1%})")
+            if sc["missed"]:
+                print(f"        missed: {', '.join(sc['missed'])}")
+            if sc["spurious"]:
+                print(f"        not in manifest: {', '.join(sc['spurious'])}")
     return 0
 
 
@@ -78,12 +81,16 @@ def main(argv=None) -> int:
     v.add_argument("record", help="path to intake.json")
     v.set_defaults(func=_verify)
 
-    e = sub.add_parser("extract-http", help="recover PNG images from HTTP traffic in a PCAP")
-    e.add_argument("pcap")
-    e.add_argument("--out", default="results/http", help="output folder (default results/http)")
-    e.add_argument("--manifest", help="score recovery against this manifest (RQ1)")
-    e.add_argument("--transfer-log", help="lab transfer log; only successful transfers count as sent")
-    e.set_defaults(func=_extract_http)
+    for name, protos, helptext in (
+            ("extract", ("http", "smtp"), "recover PNG images from HTTP and SMTP traffic in a PCAP"),
+            ("extract-http", ("http",), "HTTP only"),
+            ("extract-smtp", ("smtp",), "SMTP only")):
+        e = sub.add_parser(name, help=helptext)
+        e.add_argument("pcap")
+        e.add_argument("--out", default="results/latest", help="output folder (default results/latest)")
+        e.add_argument("--manifest", help="score recovery against this manifest (RQ1)")
+        e.add_argument("--transfer-log", help="lab transfer log; only successful transfers count as sent")
+        e.set_defaults(func=lambda a, p=protos: _extract(a, p))
 
     t = sub.add_parser("triage", help="run the full pipeline on a PCAP (M3 milestone)")
     t.add_argument("pcap")
