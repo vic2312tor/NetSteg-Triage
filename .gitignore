@@ -38,3 +38,6 @@ Thumbs.db
 # Lab outputs (regenerate with lab/run_lab.sh): never commit captures or mail
 data/samples/
 data/lab_runs/
+
+# Evidence store created by `netsteg intake` (working copies + custody log)
+evidence/
