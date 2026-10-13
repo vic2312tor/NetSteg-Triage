@@ -34,3 +34,7 @@ Thumbs.db
 .vscode/
 .idea/
 ~$*
+
+# Lab outputs (regenerate with lab/run_lab.sh): never commit captures or mail
+data/samples/
+data/lab_runs/
