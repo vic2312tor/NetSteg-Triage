@@ -7,14 +7,31 @@ a sequence of chunks and reports anything that departs from a clean, ordinary
 PNG, without decoding the image. It is designed to catch the structural stego
 variants produced by T-010 (post-IEND payloads, private chunks, oversized tEXt).
 
+Output follows the "Detection result" contract in docs/interfaces.md (section 3):
+
+    {
+      "artifact_id": "A-000137",
+      "layer": "structural",
+      "score": 1.0,
+      "payload_estimate": null,
+      "flags": ["data_after_iend"],
+      "explanation": "1,204 bytes found after IEND chunk"
+    }
+
+NOTE: docs/interfaces.md gives only one flag example ("data_after_iend"). The
+other flag strings below follow the same naming style and the method names in
+section 1 (post_iend, private_chunk, large_text_chunk). These flag strings
+should be confirmed with the interface owners before M1 sign-off, since field
+names lock at M1.
+
 Usage:
     python -m netsteg.detection.structural image.png
     python -m netsteg.detection.structural folder_of_pngs/
 
 Or from code:
     from netsteg.detection.structural import validate_png
-    report = validate_png("image.png")
-    print(report.flagged, report.findings)
+    result = validate_png("image.png", artifact_id="A-000137")
+    print(result["score"], result["flags"])
 """
 
 from __future__ import annotations
@@ -24,8 +41,7 @@ import sys
 import json
 import struct
 import zlib
-from dataclasses import dataclass, field, asdict
-from typing import List, Dict, Any
+from typing import List, Dict, Any, Optional
 
 # The 8 bytes every PNG file must start with.
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
@@ -45,22 +61,14 @@ KNOWN_CHUNKS = {
 
 TEXT_CHUNKS = {"tEXt", "zTXt", "iTXt"}
 
-
-@dataclass
-class Report:
-    """The result for one PNG file."""
-    path: str
-    flagged: bool = False
-    findings: List[str] = field(default_factory=list)
-    chunks: List[Dict[str, Any]] = field(default_factory=list)
-    error: str = ""
-
-    def flag(self, message: str) -> None:
-        self.flagged = True
-        self.findings.append(message)
-
-    def to_dict(self) -> Dict[str, Any]:
-        return asdict(self)
+# Flag strings this layer can emit (see NOTE in the module docstring).
+FLAG_DATA_AFTER_IEND = "data_after_iend"
+FLAG_PRIVATE_CHUNK = "private_chunk"
+FLAG_UNKNOWN_CHUNK = "unknown_chunk"
+FLAG_LARGE_TEXT_CHUNK = "large_text_chunk"
+FLAG_CRC_ERROR = "crc_error"
+FLAG_BAD_SIGNATURE = "bad_signature"
+FLAG_MALFORMED = "malformed"
 
 
 def _crc(chunk_type: bytes, chunk_data: bytes) -> int:
@@ -68,22 +76,30 @@ def _crc(chunk_type: bytes, chunk_data: bytes) -> int:
     return zlib.crc32(chunk_type + chunk_data) & 0xFFFFFFFF
 
 
-def validate_png(path: str) -> Report:
-    """Read one PNG as a chunk stream and report anything irregular."""
-    report = Report(path=path)
+def validate_png(path: str, artifact_id: Optional[str] = None) -> Dict[str, Any]:
+    """Read one PNG as a chunk stream and return a Detection result dict.
+
+    The dict matches docs/interfaces.md section 3. `score` is 1.0 if anything
+    irregular is found, else 0.0. `payload_estimate` is always null for the
+    structural layer (it detects, it does not size the payload).
+    """
+    # Collect (flag, human-readable detail) pairs as we go.
+    findings: List[tuple] = []
+
+    def add(flag: str, detail: str) -> None:
+        findings.append((flag, detail))
 
     try:
         with open(path, "rb") as handle:
             data = handle.read()
     except OSError as exc:
-        report.error = f"could not read file: {exc}"
-        report.flag(report.error)
-        return report
+        add(FLAG_MALFORMED, f"could not read file: {exc}")
+        return _result(path, artifact_id, findings)
 
     # 1. Signature.
     if not data.startswith(PNG_SIGNATURE):
-        report.flag("bad PNG signature (first 8 bytes are not a PNG header)")
-        return report
+        add(FLAG_BAD_SIGNATURE, "first 8 bytes are not a PNG header")
+        return _result(path, artifact_id, findings)
 
     offset = len(PNG_SIGNATURE)
     seen_iend = False
@@ -94,7 +110,7 @@ def validate_png(path: str) -> Report:
     while offset < len(data):
         # Each chunk is: 4-byte length, 4-byte type, <length> bytes data, 4-byte CRC.
         if offset + 8 > len(data):
-            report.flag(f"truncated chunk header at byte {offset}")
+            add(FLAG_MALFORMED, f"truncated chunk header at byte {offset}")
             break
 
         (length,) = struct.unpack(">I", data[offset:offset + 4])
@@ -106,75 +122,97 @@ def validate_png(path: str) -> Report:
         crc_end = data_end + 4
 
         if crc_end > len(data):
-            report.flag(
-                f"chunk '{chunk_type}' claims {length} bytes but the file ends early"
-            )
+            add(FLAG_MALFORMED,
+                f"chunk '{chunk_type}' claims {length} bytes but the file ends early")
             break
 
         chunk_data = data[data_start:data_end]
         (stored_crc,) = struct.unpack(">I", data[data_end:crc_end])
         expected_crc = _crc(chunk_type_bytes, chunk_data)
-        crc_ok = (stored_crc == expected_crc)
-
-        report.chunks.append({
-            "type": chunk_type,
-            "length": length,
-            "offset": offset,
-            "crc_ok": crc_ok,
-        })
 
         # --- checks on this chunk ---
 
-        if not crc_ok:
-            report.flag(
+        if stored_crc != expected_crc:
+            add(FLAG_CRC_ERROR,
                 f"CRC mismatch in chunk '{chunk_type}' at byte {offset} "
-                f"(stored {stored_crc:#010x}, expected {expected_crc:#010x})"
-            )
+                f"(stored {stored_crc:#010x}, expected {expected_crc:#010x})")
 
         if chunk_type == "IHDR":
             seen_ihdr = True
             if offset != len(PNG_SIGNATURE):
-                report.flag("IHDR is not the first chunk")
+                add(FLAG_MALFORMED, "IHDR is not the first chunk")
 
         if chunk_type == "IDAT":
             idat_count += 1
 
         if chunk_type in TEXT_CHUNKS and length > TEXT_CHUNK_WARN_SIZE:
-            report.flag(
+            add(FLAG_LARGE_TEXT_CHUNK,
                 f"oversized {chunk_type} chunk: {length} bytes "
-                f"(over {TEXT_CHUNK_WARN_SIZE}); possible hidden payload"
-            )
+                f"(over {TEXT_CHUNK_WARN_SIZE})")
 
         if chunk_type not in KNOWN_CHUNKS:
             # Private / ancillary chunks have a lowercase first letter.
-            kind = "private/ancillary" if chunk_type[:1].islower() else "unknown"
-            report.flag(
-                f"{kind} chunk '{chunk_type}' ({length} bytes) at byte {offset}"
-            )
+            if chunk_type[:1].islower():
+                add(FLAG_PRIVATE_CHUNK,
+                    f"private/ancillary chunk '{chunk_type}' ({length} bytes) at byte {offset}")
+            else:
+                add(FLAG_UNKNOWN_CHUNK,
+                    f"unknown chunk '{chunk_type}' ({length} bytes) at byte {offset}")
 
         if chunk_type == "IEND":
             seen_iend = True
-            # 3. Anything after IEND's CRC is trailing data — the classic
-            #    post-IEND stego variant.
+            # Anything after IEND's CRC is trailing data — the classic
+            # post-IEND stego variant.
             trailing = len(data) - crc_end
             if trailing > 0:
-                report.flag(
-                    f"{trailing} bytes of data found after IEND; "
-                    f"possible hidden payload"
-                )
+                add(FLAG_DATA_AFTER_IEND,
+                    f"{trailing:,} bytes found after IEND chunk")
             break
 
         offset = crc_end
 
-    # 4. Structural sanity checks.
+    # 3. Structural sanity checks.
     if not seen_ihdr:
-        report.flag("no IHDR chunk found")
+        add(FLAG_MALFORMED, "no IHDR chunk found")
     if idat_count == 0:
-        report.flag("no IDAT (image data) chunk found")
+        add(FLAG_MALFORMED, "no IDAT (image data) chunk found")
     if not seen_iend:
-        report.flag("no IEND chunk found (file may be truncated)")
+        add(FLAG_MALFORMED, "no IEND chunk found (file may be truncated)")
 
-    return report
+    return _result(path, artifact_id, findings)
+
+
+def _result(path: str, artifact_id: Optional[str], findings: List[tuple]) -> Dict[str, Any]:
+    """Assemble the Detection result dict from the collected findings."""
+    # If no artifact_id was supplied, fall back to the file's base name so the
+    # field is never empty. Real runs pass the id from the Artifact record.
+    if artifact_id is None:
+        artifact_id = os.path.splitext(os.path.basename(path))[0]
+
+    flags = [flag for flag, _detail in findings]
+    # De-duplicate while keeping order (e.g. several private chunks → one flag).
+    seen = set()
+    unique_flags = []
+    for flag in flags:
+        if flag not in seen:
+            seen.add(flag)
+            unique_flags.append(flag)
+
+    if findings:
+        explanation = "; ".join(detail for _flag, detail in findings)
+        score = 1.0
+    else:
+        explanation = "no structural anomalies found"
+        score = 0.0
+
+    return {
+        "artifact_id": artifact_id,
+        "layer": "structural",
+        "score": score,
+        "payload_estimate": None,   # structural layer does not estimate payload size
+        "flags": unique_flags,
+        "explanation": explanation,
+    }
 
 
 def _iter_pngs(target: str):
@@ -190,30 +228,30 @@ def _iter_pngs(target: str):
 
 def main(argv: List[str]) -> int:
     if len(argv) < 1:
-        print("usage: python -m netsteg.detection.structural <file-or-folder.png>")
+        print("usage: python -m netsteg.detection.structural <file-or-folder.png> [--json]")
         return 2
 
-    target = argv[0]
-    reports = [validate_png(p) for p in _iter_pngs(target)]
+    args = [a for a in argv if not a.startswith("--")]
+    target = args[0]
+    results = [validate_png(p) for p in _iter_pngs(target)]
 
-    if not reports:
+    if not results:
         print(f"no PNG files found at: {target}")
         return 2
 
-    # Human-readable summary.
-    flagged = [r for r in reports if r.flagged]
-    for r in reports:
-        status = "FLAGGED" if r.flagged else "clean"
-        print(f"[{status}] {r.path}")
-        for finding in r.findings:
-            print(f"    - {finding}")
+    flagged = [r for r in results if r["score"] > 0.0]
 
-    print(f"\n{len(flagged)} of {len(reports)} file(s) flagged.")
-
-    # Machine-readable output, so later tasks (and T-004's score format) can
-    # consume it. Written next to nothing for now — just printed as JSON.
     if "--json" in argv:
-        print(json.dumps([r.to_dict() for r in reports], indent=2))
+        # Machine-readable: exactly the Detection result records.
+        print(json.dumps(results, indent=2))
+    else:
+        # Human-readable summary.
+        for r in results:
+            status = "FLAGGED" if r["score"] > 0.0 else "clean"
+            print(f"[{status}] {r['artifact_id']}  flags={r['flags']}")
+            if r["score"] > 0.0:
+                print(f"    {r['explanation']}")
+        print(f"\n{len(flagged)} of {len(results)} file(s) flagged.")
 
     # Exit non-zero if anything was flagged, so automated checks can react.
     return 1 if flagged else 0
