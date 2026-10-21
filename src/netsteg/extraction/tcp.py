@@ -1,0 +1,155 @@
+"""TCP stream reassembly for forensic extraction (WS1, stage 2).
+
+Rebuilds each direction of every TCP connection in a capture:
+
+* segments are placed by sequence number (relative to the SYN, or to the lowest
+  sequence seen if the handshake was not captured), so arrival order does not matter;
+* exact retransmissions are dropped;
+* overlapping segments whose bytes DISAGREE are counted as conflicts and the
+  first-seen bytes are kept (policy "first"); conflicts are reported, never hidden
+  (Ptacek & Newsham, 1998);
+* holes are never filled: data is returned as contiguous runs, with the gaps listed.
+"""
+from __future__ import annotations
+
+import socket
+from dataclasses import dataclass, field
+
+import dpkt
+
+SEQ_MOD = 1 << 32
+
+
+@dataclass
+class Direction:
+    """One direction of a connection, e.g. server -> client."""
+    src: str
+    dst: str
+    isn: int | None = None                    # sequence number of first data byte, if SYN seen
+    segments: list = field(default_factory=list)  # (seq, payload, ts)
+    runs: list = field(default_factory=list)      # [(offset, bytes)] contiguous data
+    gaps: list = field(default_factory=list)      # [(offset, length)] missing bytes
+    conflicts: int = 0
+    duplicates: int = 0
+
+    @property
+    def data(self) -> bytes:
+        """Bytes from offset 0 up to the first gap (what a parser can safely read)."""
+        if not self.runs or self.runs[0][0] != 0:
+            return b""
+        return self.runs[0][1]
+
+    @property
+    def complete(self) -> bool:
+        return not self.gaps and (not self.runs or self.runs[0][0] == 0)
+
+
+@dataclass
+class Stream:
+    stream_id: int
+    client: str          # "ip:port" of the side that opened the connection
+    server: str
+    first_ts: float
+    c2s: Direction
+    s2c: Direction
+
+
+def _addr(ip, port) -> str:
+    if len(ip) == 4:
+        return f"{socket.inet_ntop(socket.AF_INET, ip)}:{port}"
+    return f"[{socket.inet_ntop(socket.AF_INET6, ip)}]:{port}"
+
+
+def _iter_packets(path):
+    """Yield (timestamp, ip_packet) from pcap or pcapng, whatever the link layer."""
+    with open(path, "rb") as f:
+        magic = f.read(4)
+        f.seek(0)
+        reader = dpkt.pcapng.Reader(f) if magic == b"\x0a\x0d\x0d\x0a" else dpkt.pcap.Reader(f)
+        link = reader.datalink()
+        for ts, buf in reader:
+            try:
+                if link == dpkt.pcap.DLT_EN10MB:
+                    pkt = dpkt.ethernet.Ethernet(buf).data
+                elif link == dpkt.pcap.DLT_LINUX_SLL:
+                    pkt = dpkt.sll.SLL(buf).data
+                elif link in (dpkt.pcap.DLT_RAW, 101, 12, 14):
+                    pkt = dpkt.ip.IP(buf) if buf[0] >> 4 == 4 else dpkt.ip6.IP6(buf)
+                elif link == dpkt.pcap.DLT_NULL:
+                    pkt = dpkt.loopback.Loopback(buf).data
+                else:
+                    continue
+            except (dpkt.UnpackError, IndexError):
+                continue
+            if isinstance(pkt, (dpkt.ip.IP, dpkt.ip6.IP6)) and isinstance(pkt.data, dpkt.tcp.TCP):
+                yield float(ts), pkt
+
+
+def _assemble(d: Direction) -> None:
+    if not d.segments:
+        return
+    base = d.isn if d.isn is not None else min(s for s, _, _ in d.segments)
+    # Sort by position, then by arrival order, so "first-seen" really means first to arrive.
+    placed = [(off, p) for off, _, p in sorted(
+        (((s - base) % SEQ_MOD), i, p) for i, (s, p, _) in enumerate(d.segments))]
+    buf = bytearray()
+    start = None     # offset where the current run begins
+    end = None       # offset just past the current run
+    for off, payload in placed:
+        if start is None:
+            if off > 0:
+                d.gaps.append((0, off))
+            start, end, buf = off, off + len(payload), bytearray(payload)
+            continue
+        if off > end:                                   # hole
+            d.runs.append((start, bytes(buf)))
+            d.gaps.append((end, off - end))
+            start, end, buf = off, off + len(payload), bytearray(payload)
+            continue
+        overlap = min(end, off + len(payload)) - off    # bytes we already hold
+        if overlap > 0:
+            held = bytes(buf[off - start: off - start + overlap])
+            if held == payload[:overlap]:
+                if overlap == len(payload):
+                    d.duplicates += 1
+            else:
+                d.conflicts += 1                        # keep first-seen bytes
+        tail = payload[overlap:] if overlap > 0 else payload
+        buf += tail
+        end += len(tail)
+    if start is not None:
+        d.runs.append((start, bytes(buf)))
+
+
+def reassemble(path) -> list[Stream]:
+    """Return every TCP connection in the capture, both directions rebuilt."""
+    conns: dict = {}
+    order = []
+    for ts, ip in _iter_packets(path):
+        tcp = ip.data
+        a, b = _addr(ip.src, tcp.sport), _addr(ip.dst, tcp.dport)
+        key = frozenset((a, b))
+        syn = bool(tcp.flags & dpkt.tcp.TH_SYN)
+        ack = bool(tcp.flags & dpkt.tcp.TH_ACK)
+        if key not in conns:
+            # The opener is the side sending a bare SYN; otherwise guess the lower port is the server.
+            if syn and not ack:
+                client, server = a, b
+            else:
+                client, server = (a, b) if tcp.sport > tcp.dport else (b, a)
+            conns[key] = {"client": client, "server": server, "first_ts": ts,
+                          client: Direction(client, server), server: Direction(server, client)}
+            order.append(key)
+        d = conns[key][a]
+        if syn:
+            d.isn = (tcp.seq + 1) % SEQ_MOD
+        if tcp.data:
+            d.segments.append((tcp.seq, bytes(tcp.data), ts))
+    streams = []
+    for i, key in enumerate(order):
+        c = conns[key]
+        c2s, s2c = c[c["client"]], c[c["server"]]
+        _assemble(c2s)
+        _assemble(s2c)
+        streams.append(Stream(i, c["client"], c["server"], c["first_ts"], c2s, s2c))
+    return streams
