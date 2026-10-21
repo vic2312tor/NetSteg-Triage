@@ -1,0 +1,60 @@
+# NetSteg-Triage isolated traffic lab (WS1, task T-012)
+#
+#   web      nginx serving the images (plain and gzip+chunked)       10.66.0.10
+#   smtp     mail server saving every message                       10.66.0.11
+#   capture  tcpdump on the client's network interface              10.66.0.20
+#   client   sends every image in the manifest, logs each transfer  (shares capture's network)
+#
+# The network is "internal": containers can reach each other but not the internet.
+# Start everything with ./run_lab.sh rather than calling compose directly.
+
+name: netsteg-lab
+
+networks:
+  labnet:
+    driver: bridge
+    internal: true
+    ipam:
+      config:
+        - subnet: 10.66.0.0/24
+
+services:
+  web:
+    image: nginx:1.27-alpine
+    volumes:
+      - ./web/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./web/html:/usr/share/nginx/html:ro
+      - ${IMAGES_DIR:-../data/samples/images}:/srv/images:ro
+    networks:
+      labnet:
+        ipv4_address: 10.66.0.10
+
+  smtp:
+    build: ./smtp
+    volumes:
+      - ${RUN_DIR:-../data/lab_runs/latest}/mail:/mail
+    networks:
+      labnet:
+        ipv4_address: 10.66.0.11
+
+  capture:
+    build: ./capture
+    cap_add: [NET_ADMIN, NET_RAW]
+    volumes:
+      - ${RUN_DIR:-../data/lab_runs/latest}:/out
+    networks:
+      labnet:
+        ipv4_address: 10.66.0.20
+
+  client:
+    build: ./client
+    network_mode: "service:capture"
+    cap_add: [NET_ADMIN]
+    environment:
+      NETEM: ${NETEM:-}
+    volumes:
+      - ${IMAGES_DIR:-../data/samples/images}:/images:ro
+      - ${MANIFEST:-../data/samples/manifest.csv}:/manifest.csv:ro
+      - ${RUN_DIR:-../data/lab_runs/latest}:/out
+    depends_on: [web, smtp, capture]
+    profiles: [run]
