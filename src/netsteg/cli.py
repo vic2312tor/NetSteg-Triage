@@ -40,23 +40,27 @@ def _verify(args) -> int:
     return 0 if res["intact"] else 3
 
 
-def _extract(args, protocols=("http", "smtp")) -> int:
+def _extract(args, protocols=("http", "smtp", "carve")) -> int:
     from netsteg.extraction.artifacts import extract_pngs, score_against_manifest
     recs = extract_pngs(args.pcap, args.out, protocols=protocols)
     by = {k: sum(r["status"] == k for r in recs) for k in ("complete", "truncated", "corrupt")}
-    per = ", ".join(f"{p} {sum(r['protocol'] == p for r in recs)}" for p in protocols)
+    per = ", ".join(f"{p} {sum(r['discovered_by'] == p for r in recs)}" for p in ("http", "smtp", "carver"))
     print(f"PNGs recovered: {len(recs)}  ({per}; complete {by['complete']}, truncated {by['truncated']}, "
           f"corrupt {by['corrupt']})")
     print(f"  Artifacts and records in {args.out}/")
+    confirmed = sum("carver" in r.get("also_found_by", []) for r in recs)
+    fragments = sum("carver-fragment" in r.get("also_found_by", []) for r in recs)
+    if "carve" in protocols and (confirmed or fragments):
+        print(f"  Carver independently confirmed {confirmed}; saw broken fragments of {fragments} more")
     if args.manifest:
-        for p in protocols:
-            sc = score_against_manifest([r for r in recs if r["protocol"] == p], args.manifest,
-                                        args.transfer_log, protocol=p)
+        for p in ("http", "smtp"):
+            pool = recs if protocols == ("carve",) else [r for r in recs if r["protocol"] == p]
+            sc = score_against_manifest(pool, args.manifest, args.transfer_log, protocol=p)
             rate = sc["exact"] / sc["sent"] if sc["sent"] else 0
             print(f"  {p.upper():5s} byte-exact vs manifest: {sc['exact']}/{sc['sent']} ({rate:.1%})")
             if sc["missed"]:
                 print(f"        missed: {', '.join(sc['missed'])}")
-            if sc["spurious"]:
+            if sc["spurious"] and protocols != ("carve",):
                 print(f"        not in manifest: {', '.join(sc['spurious'])}")
     return 0
 
@@ -82,9 +86,10 @@ def main(argv=None) -> int:
     v.set_defaults(func=_verify)
 
     for name, protos, helptext in (
-            ("extract", ("http", "smtp"), "recover PNG images from HTTP and SMTP traffic in a PCAP"),
+            ("extract", ("http", "smtp", "carve"), "recover PNGs: HTTP, SMTP, then signature carving"),
             ("extract-http", ("http",), "HTTP only"),
-            ("extract-smtp", ("smtp",), "SMTP only")):
+            ("extract-smtp", ("smtp",), "SMTP only"),
+            ("carve", ("carve",), "signature carving only (condition C3 comparison)")):
         e = sub.add_parser(name, help=helptext)
         e.add_argument("pcap")
         e.add_argument("--out", default="results/latest", help="output folder (default results/latest)")
