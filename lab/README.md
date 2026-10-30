@@ -59,3 +59,27 @@ Verified in a non-Docker run of the same scripts (60 images, local servers, tcpd
 ## Design note
 
 The proposal planned two VirtualBox VMs. We use Docker containers instead: they give the same isolated client/server network, run on Apple-chip Macs, and every teammate gets an identical lab with one command. The proposal allows tool changes when logged with a reason; this is that log entry.
+
+## Task T-014: first capture set and evidence intake
+
+Record the two Tier 1 conditions, then take each recording into custody.
+
+```bash
+pip3 install -e .                                        # once: installs the `netsteg` command
+
+RUN_ID=C1_baseline GZIP_SHARE=0 bash lab/run_lab.sh      # C1: plain web + email
+RUN_ID=C2_encoded  GZIP_SHARE=1 bash lab/run_lab.sh      # C2: every web image gzip + chunked
+
+netsteg intake data/lab_runs/C1_baseline/capture.pcap --case C1_baseline
+netsteg intake data/lab_runs/C2_encoded/capture.pcap  --case C2_encoded
+```
+
+`netsteg intake` does what a forensic examiner does before analysis:
+
+1. Hashes the recording and checks it against the fingerprint taken at capture (`capture.pcap.sha256`). A mismatch stops everything.
+2. Copies it into `evidence/<case>/<hash>/` and confirms the copy is identical.
+3. Makes the copy **read-only**, so nothing later can change it.
+4. Reads packet count, link type and first/last packet time.
+5. Writes `intake.json` and adds a line to `evidence/custody_log.jsonl` (who, when, which hash).
+
+Check later that nothing changed: `netsteg verify evidence/C1_baseline/<hash>/intake.json`
