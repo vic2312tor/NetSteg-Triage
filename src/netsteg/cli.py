@@ -41,7 +41,9 @@ def _verify(args) -> int:
 
 
 def _extract(args, protocols=("http", "smtp", "carve")) -> int:
-    from netsteg.extraction.artifacts import extract_pngs, score_against_manifest
+    from pathlib import Path
+
+    from netsteg.extraction.artifacts import extract_pngs, match_manifest, score_against_manifest
     recs = extract_pngs(args.pcap, args.out, protocols=protocols)
     by = {k: sum(r["status"] == k for r in recs) for k in ("complete", "truncated", "corrupt")}
     per = ", ".join(f"{p} {sum(r['discovered_by'] == p for r in recs)}" for p in ("http", "smtp", "carver"))
@@ -62,6 +64,16 @@ def _extract(args, protocols=("http", "smtp", "carve")) -> int:
                 print(f"        missed: {', '.join(sc['missed'])}")
             if sc["spurious"] and protocols != ("carve",):
                 print(f"        not in manifest: {', '.join(sc['spurious'])}")
+        # Tag every recovered artifact with its ground-truth identity (provenance,
+        # T-020) and write a run-wide reconciliation next to the artifacts.
+        rec = match_manifest(recs, args.manifest, args.transfer_log)
+        out = Path(args.out)
+        with open(out / "artifacts.jsonl", "w") as f:
+            for r in recs:
+                f.write(json.dumps(r) + "\n")
+        (out / "reconciliation.json").write_text(json.dumps(rec, indent=2) + "\n")
+        print(f"  Manifest match: {rec['recovered']}/{rec['sent']} recovered byte-exact "
+              f"({rec['recovery_rate']:.1%}); {len(rec['spurious'])} not in manifest")
     return 0
 
 

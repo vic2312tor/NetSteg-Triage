@@ -1,7 +1,6 @@
 """Write recovered PNGs and their provenance records (artifact record, docs/interfaces.md)."""
 from __future__ import annotations
 
-import csv
 import hashlib
 import json
 import struct
@@ -12,8 +11,12 @@ from netsteg.extraction.carver import carve, validate_png
 from netsteg.extraction.http import HttpObject, extract_http
 from netsteg.extraction.intake import sha256_file
 from netsteg.extraction.png import is_png
+from netsteg.extraction.provenance import match_manifest, score_against_manifest
 from netsteg.extraction.smtp import MailPart, extract_smtp
 from netsteg.extraction.tcp import reassemble
+
+__all__ = ["extract_pngs", "extract_http_pngs", "carve_only",
+           "match_manifest", "score_against_manifest", "png_size", "looks_like_png"]
 
 
 def png_size(data: bytes) -> tuple[int | None, int | None]:
@@ -150,18 +153,5 @@ def carve_only(pcap, out_dir, pcap_sha256=None) -> list[dict]:
     return extract_pngs(pcap, out_dir, pcap_sha256, protocols=("carve",))
 
 
-def score_against_manifest(records: list[dict], manifest: str | Path, transfer_log: str | Path | None = None,
-                           protocol: str | None = "http") -> dict:
-    """RQ1 scoring: how many images sent over `protocol` were recovered byte-exact."""
-    with open(manifest, newline="") as f:
-        rows = [r for r in csv.DictReader(f) if protocol is None or r["protocol"] == protocol]
-    if transfer_log:
-        with open(transfer_log, newline="") as f:
-            ok = {r["image_id"] for r in csv.DictReader(f) if r["status"] == "ok"}
-        rows = [r for r in rows if r["image_id"] in ok]
-    got = {r["sha256"] for r in records}
-    exact = [r["image_id"] for r in rows if r["sha256"] in got]
-    missed = [r["image_id"] for r in rows if r["sha256"] not in got]
-    expected = {r["sha256"] for r in rows}
-    spurious = [r["artifact_id"] for r in records if r["sha256"] not in expected]
-    return {"sent": len(rows), "exact": len(exact), "missed": missed, "spurious": spurious}
+# `match_manifest` (per-artifact provenance) and `score_against_manifest` (RQ1 scoring)
+# live in netsteg.extraction.provenance and are re-exported above for existing callers.
