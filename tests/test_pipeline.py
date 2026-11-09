@@ -1,25 +1,54 @@
-"""End-to-end test for the triage pipeline (T-022 / M3): PCAP in, ranked report out."""
+"""End-to-end test for the triage pipeline (T-022 / M3): PCAP in, ranked report out.
+
+Self-contained: it builds its own synthetic capture so it runs under a bare
+``pytest`` invocation (CI) without importing from other test modules.
+"""
 import io
+import json
+import struct
+import zlib
 
 import dpkt
 
 from netsteg.pipeline import detect_one, run_triage
 
-# Reuse the synthetic-capture helpers from the HTTP extraction tests.
-from tests.test_http_extract import CLIENT, SERVER, frame, png, resp
+CLIENT, SERVER = ("10.66.0.20", 40000), ("10.66.0.10", 80)
+
+
+def png(w=8, h=8, extra=b""):
+    """A minimal valid PNG (optionally with trailing bytes after IEND)."""
+    def chunk(t, d):
+        return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xFFFFFFFF)
+    raw = b"".join(b"\x00" + bytes(range(w * 3)) for _ in range(h))
+    return (b"\x89PNG\r\n\x1a\n"
+            + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b"") + extra)
+
+
+def _frame(src, dst, seq, data=b"", flags=dpkt.tcp.TH_ACK):
+    tcp = dpkt.tcp.TCP(sport=src[1], dport=dst[1], seq=seq, flags=flags, data=data)
+    ip = dpkt.ip.IP(src=bytes(map(int, src[0].split("."))), dst=bytes(map(int, dst[0].split("."))),
+                    p=dpkt.ip.IP_PROTO_TCP, data=tcp)
+    ip.len = len(ip)
+    return bytes(dpkt.ethernet.Ethernet(src=b"\x02" * 6, dst=b"\x04" * 6,
+                                        type=dpkt.ethernet.ETH_TYPE_IP, data=ip))
+
+
+def _resp(body):
+    return (b"HTTP/1.1 200 OK\r\nContent-Type: image/png\r\n"
+            + b"Content-Length: %d\r\n\r\n" % len(body) + body)
 
 
 def _two_image_pcap(tmp_path):
     """A capture with two HTTP downloads: a clean PNG and one with data after IEND."""
-    clean = png(w=8, h=8)
-    stego = png(w=8, h=8, extra=b"SECRET-PAYLOAD-AFTER-IEND" * 8)   # structural L1 should flag this
+    clean, stego = png(), png(extra=b"SECRET-PAYLOAD-AFTER-IEND" * 8)
     frames = [
-        frame(CLIENT, SERVER, 999, flags=dpkt.tcp.TH_SYN),
-        frame(SERVER, CLIENT, 4999, flags=dpkt.tcp.TH_SYN | dpkt.tcp.TH_ACK),
-        frame(CLIENT, SERVER, 1000, b"GET /clean.png HTTP/1.1\r\nHost: lab\r\n\r\n"),
-        frame(SERVER, CLIENT, 5000, resp(clean)),
-        frame(CLIENT, SERVER, 1100, b"GET /stego.png HTTP/1.1\r\nHost: lab\r\n\r\n"),
-        frame(SERVER, CLIENT, 5000 + len(resp(clean)), resp(stego)),
+        _frame(CLIENT, SERVER, 999, flags=dpkt.tcp.TH_SYN),
+        _frame(SERVER, CLIENT, 4999, flags=dpkt.tcp.TH_SYN | dpkt.tcp.TH_ACK),
+        _frame(CLIENT, SERVER, 1000, b"GET /clean.png HTTP/1.1\r\nHost: lab\r\n\r\n"),
+        _frame(SERVER, CLIENT, 5000, _resp(clean)),
+        _frame(CLIENT, SERVER, 1100, b"GET /stego.png HTTP/1.1\r\nHost: lab\r\n\r\n"),
+        _frame(SERVER, CLIENT, 5000 + len(_resp(clean)), _resp(stego)),
     ]
     buf = io.BytesIO()
     w = dpkt.pcap.Writer(buf)
@@ -46,7 +75,6 @@ def test_run_triage_end_to_end(tmp_path):
         assert (out / name).exists() and (out / name).stat().st_size > 0
 
     # The image with bytes after IEND should outrank the clean one and fire structural.
-    import json
     records = [json.loads(line) for line in (out / "triage.jsonl").read_text().splitlines()]
     top = records[0]
     assert top["rank"] == 1
@@ -60,8 +88,6 @@ def test_detect_one_isolates_a_bad_image(tmp_path):
     bad = tmp_path / "not_an_image.png"
     bad.write_bytes(b"this is not a png")
     records, errors = detect_one(bad, "A-000001", ml=None)
-    # structural still returns a record (it reports the file is not a valid PNG);
-    # whatever fails is captured as an error string rather than raising.
     assert isinstance(records, list)
     assert all(isinstance(e, str) for e in errors)
 
