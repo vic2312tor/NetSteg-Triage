@@ -4,7 +4,7 @@ Usage:
     netsteg intake capture.pcap [--case lab] [--store evidence]
     netsteg verify evidence/lab/<hash>/intake.json
     netsteg extract capture.pcap --out results/C1 [--manifest m.csv --transfer-log t.csv]
-    netsteg triage capture.pcap --out reports/run_001      (planned for M3)
+    netsteg triage capture.pcap --out reports/run_001 [--model models/ml_layer.joblib]
 """
 import argparse
 import json
@@ -77,6 +77,19 @@ def _extract(args, protocols=("http", "smtp", "carve")) -> int:
     return 0
 
 
+def _triage(args) -> int:
+    from netsteg.pipeline import run_triage
+    s = run_triage(args.pcap, args.out, model=args.model)
+    bt = s["by_tier"]
+    print(f"Triaged {s['artifacts']} image(s) from {args.pcap}")
+    print(f"  Layers run: {', '.join(s['layers_run'])}")
+    print(f"  Suspicion tiers: high {bt['high']}, medium {bt['medium']}, low {bt['low']}")
+    print(f"  Report: {s['report_html']}  and  {s['report_csv']}")
+    for note in s["notes"]:
+        print(f"  Note: {note}")
+    return 0
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(
         prog="netsteg",
@@ -109,10 +122,11 @@ def main(argv=None) -> int:
         e.add_argument("--transfer-log", help="lab transfer log; only successful transfers count as sent")
         e.set_defaults(func=lambda a, p=protos: _extract(a, p))
 
-    t = sub.add_parser("triage", help="run the full pipeline on a PCAP (M3 milestone)")
+    t = sub.add_parser("triage", help="run the full pipeline on a PCAP: carve, detect, rank, report")
     t.add_argument("pcap")
-    t.add_argument("--out", default="reports/latest")
-    t.set_defaults(func=lambda a: (print("Pipeline not implemented yet: target M3 (3 Nov 2026)."), 1)[1])
+    t.add_argument("--out", default="reports/latest", help="output folder (default reports/latest)")
+    t.add_argument("--model", help="trained Layer 3 model; without it L3 is skipped")
+    t.set_defaults(func=_triage)
 
     args = parser.parse_args(argv)
     if args.command is None:
