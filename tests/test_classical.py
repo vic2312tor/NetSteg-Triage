@@ -13,7 +13,7 @@ from scipy.ndimage import gaussian_filter
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from netsteg.detection.classical import (  # noqa: E402
-    analyze, chi_square_pvalue, rs_estimate, spa_estimate, to_json,
+    analyze, chi_square_pvalue, detection_results, rs_estimate, spa_estimate, to_json,
 )
 
 
@@ -154,3 +154,37 @@ def test_json_output_is_valid(tmp_path):
 def test_flat_image_is_inconclusive(tmp_path):
     r = analyze(save(tmp_path, np.full((8, 8), 128, np.uint8)))
     assert r.verdict == "inconclusive"
+
+
+# ------------------------------------------------------------------ team contract (docs/interfaces.md §3)
+CONTRACT_KEYS = {"artifact_id", "layer", "score", "payload_estimate", "flags", "explanation"}
+
+
+def test_contract_records_have_exact_fields(tmp_path):
+    recs = detection_results(save(tmp_path, natural_cover(9), "A-000137.png"))
+    assert [r["layer"] for r in recs] == ["chi_square", "rs", "spa"]
+    for r in recs:
+        assert set(r) == CONTRACT_KEYS
+        assert r["artifact_id"] == "A-000137"
+        assert 0.0 <= r["score"] <= 1.0
+        assert isinstance(r["flags"], list) and isinstance(r["explanation"], str)
+    json.dumps(recs)   # must be serialisable
+
+
+def test_contract_clean_scores_below_half(tmp_path):
+    for cover in (natural_cover, noisy_cover):
+        for r in detection_results(save(tmp_path, cover(1))):
+            assert r["score"] < 0.5, r
+
+
+def test_contract_stego_scores_and_payload(tmp_path):
+    recs = {r["layer"]: r for r in detection_results(
+        save(tmp_path, lsb_replace_random(natural_cover(2), 0.3)), artifact_id="A-1")}
+    assert recs["rs"]["score"] >= 0.5 and recs["spa"]["score"] >= 0.5
+    assert abs(recs["spa"]["payload_estimate"] - 0.3) < 0.05
+    assert "lsb_payload_detected" in recs["spa"]["flags"]
+
+
+def test_contract_marks_overruled_chi_square(tmp_path):
+    rec = detection_results(save(tmp_path, noisy_cover(1)))[0]
+    assert "overruled_by_rs_spa" in rec["flags"] and rec["score"] < 0.5
