@@ -1,0 +1,127 @@
+"""Command-line entry point (owner: Bridget Tapera; intake/verify by WS1).
+
+Usage:
+    netsteg intake capture.pcap [--case lab] [--store evidence]
+    netsteg verify evidence/lab/<hash>/intake.json
+    netsteg extract capture.pcap --out results/C1 [--manifest m.csv --transfer-log t.csv]
+    netsteg triage capture.pcap --out results/run_001      (unranked artifacts)
+"""
+import argparse
+import json
+import sys
+
+from netsteg import __version__
+
+
+def _intake(args) -> int:
+    from netsteg.extraction.intake import IntakeError, intake
+    try:
+        rec = intake(args.pcap, store=args.store, case=args.case,
+                     examiner=args.examiner, expected_sha256=args.expected_sha256)
+    except IntakeError as exc:
+        print(f"INTAKE REFUSED: {exc}", file=sys.stderr)
+        return 2
+    cap = rec["capture"]
+    check = f"matches {rec['reference_source']}" if rec["hash_verified"] else "no reference hash to compare"
+    print(f"Taken into custody: {rec['source_path']}")
+    print(f"  SHA-256       {rec['sha256']}  ({check})")
+    print(f"  Working copy  {rec['working_copy']}  (read-only)")
+    print(f"  Capture       {cap['format']}, {cap['link_type']}, {cap['packets']} packets, "
+          f"{cap['first_packet_utc']} to {cap['last_packet_utc']}")
+    for note in cap["notes"]:
+        print(f"  Note          {note}")
+    return 0
+
+
+def _verify(args) -> int:
+    from netsteg.extraction.intake import verify
+    res = verify(args.record)
+    print(json.dumps(res, indent=2))
+    return 0 if res["intact"] else 3
+
+
+def _extract(args, protocols=("http", "smtp", "carve")) -> int:
+    from netsteg.extraction.artifacts import extract_pngs, score_against_manifest
+    recs = extract_pngs(args.pcap, args.out, protocols=protocols)
+    by = {k: sum(r["status"] == k for r in recs) for k in ("complete", "truncated", "corrupt")}
+    per = ", ".join(f"{p} {sum(r['discovered_by'] == p for r in recs)}" for p in ("http", "smtp", "carver"))
+    print(f"PNGs recovered: {len(recs)}  ({per}; complete {by['complete']}, truncated {by['truncated']}, "
+          f"corrupt {by['corrupt']})")
+    print(f"  Artifacts and records in {args.out}/")
+    confirmed = sum("carver" in r.get("also_found_by", []) for r in recs)
+    fragments = sum("carver-fragment" in r.get("also_found_by", []) for r in recs)
+    if "carve" in protocols and (confirmed or fragments):
+        print(f"  Carver independently confirmed {confirmed}; saw broken fragments of {fragments} more")
+    if args.manifest:
+        for p in ("http", "smtp"):
+            pool = recs if protocols == ("carve",) else [r for r in recs if r["protocol"] == p]
+            sc = score_against_manifest(pool, args.manifest, args.transfer_log, protocol=p)
+            rate = sc["exact"] / sc["sent"] if sc["sent"] else 0
+            print(f"  {p.upper():5s} byte-exact vs manifest: {sc['exact']}/{sc['sent']} ({rate:.1%})")
+            if sc["missed"]:
+                print(f"        missed: {', '.join(sc['missed'])}")
+            if sc["spurious"] and protocols != ("carve",):
+                print(f"        not in manifest: {', '.join(sc['spurious'])}")
+    return 0
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(
+        prog="netsteg",
+        description="Rank PNG images carved from a PCAP by likelihood of hidden data.",
+    )
+    parser.add_argument("--version", action="version", version=f"netsteg {__version__}")
+    sub = parser.add_subparsers(dest="command")
+
+    p = sub.add_parser("intake", help="take a PCAP into custody: hash, copy read-only, record")
+    p.add_argument("pcap")
+    p.add_argument("--store", default="evidence", help="evidence folder (default: evidence)")
+    p.add_argument("--case", default="lab", help="case or run label (default: lab)")
+    p.add_argument("--examiner", help="who is taking custody (default: your login name)")
+    p.add_argument("--expected-sha256", help="reference hash; otherwise <pcap>.sha256 is used if present")
+    p.set_defaults(func=_intake)
+
+    v = sub.add_parser("verify", help="re-hash a working copy against its intake record")
+    v.add_argument("record", help="path to intake.json")
+    v.set_defaults(func=_verify)
+
+    for name, protos, helptext in (
+            ("extract", ("http", "smtp", "carve"), "recover PNGs: HTTP, SMTP, then signature carving"),
+            ("extract-http", ("http",), "HTTP only"),
+            ("extract-smtp", ("smtp",), "SMTP only"),
+            ("carve", ("carve",), "signature carving only (condition C3 comparison)")):
+        e = sub.add_parser(name, help=helptext)
+        e.add_argument("pcap")
+        e.add_argument("--out", default="results/latest", help="output folder (default results/latest)")
+        e.add_argument("--manifest", help="score recovery against this manifest (RQ1)")
+        e.add_argument("--transfer-log", help="lab transfer log; only successful transfers count as sent")
+        e.set_defaults(func=lambda a, p=protos: _extract(a, p))
+
+    t = sub.add_parser("triage", help="recover PCAP artifacts to unranked JSON (no scoring yet)")
+    t.add_argument("pcap")
+    t.add_argument("--out", default="reports/latest")
+    from netsteg.workflows import unranked, report, benchmark
+    t.set_defaults(func=lambda a: unranked(a.pcap, a.out))
+    r = sub.add_parser("report", help="export Contract 4 JSON/NDJSON as HTML and CSV")
+    r.add_argument("records")
+    r.add_argument("--out", default="reports/latest")
+    r.set_defaults(func=lambda a: report(a.records, a.out))
+    b = sub.add_parser("benchmark", help="measure extraction seconds per decimal 100 MB")
+    b.add_argument("pcap")
+    b.add_argument("--out", default="results/benchmark.json")
+    b.add_argument("--repeats", type=int, default=3)
+    b.set_defaults(func=lambda a: benchmark(a.pcap, a.out, a.repeats))
+
+    args = parser.parse_args(argv)
+    if args.command is None:
+        parser.print_help()
+        return 0
+    try:
+        return args.func(args)
+    except (OSError, ValueError) as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
