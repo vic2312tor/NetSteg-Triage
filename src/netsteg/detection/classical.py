@@ -27,10 +27,14 @@ The Layer 2 score is the stronger of the two signals.
 Limits: all three target LSB *replacement*. LSB *matching* (+/-1) is not detected;
 that is Layer 3's job (ml.py, SPAM features, T-016).
 
+Output follows docs/interfaces.md section 3 (Detection result): one record each for
+layer "chi_square", "rs" and "spa". Use detection_results(path) from code.
+
 Usage
 -----
-    python -m netsteg.detection.classical image.png              # JSON to stdout
-    python -m netsteg.detection.classical image.png --out r.json # JSON to file
+    python -m netsteg.detection.classical A-000137.png               # contract JSON to stdout
+    python -m netsteg.detection.classical A-000137.png --out r.json  # contract JSON to file
+    python -m netsteg.detection.classical A-000137.png --full        # detailed per-channel report
 """
 from __future__ import annotations
 
@@ -47,7 +51,7 @@ from PIL import Image
 from scipy.stats import chi2 as chi2_dist
 
 LAYER = "L2"
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 
 # chi-square (T-024)
 CHI_METHOD = "chi_square_westfeld_pfitzmann"
@@ -397,6 +401,78 @@ def analyze(path: str | Path) -> Layer2Result:
     )
 
 
+# ============================================================ team contract (docs/interfaces.md §3)
+def _threshold_scale(value: float, threshold: float, full_at: float) -> float:
+    """Map a raw statistic onto 0..1 so that crossing its threshold gives 0.5."""
+    if value < threshold:
+        return 0.5 * max(value, 0.0) / threshold
+    return 0.5 + 0.5 * min(1.0, (value - threshold) / (full_at - threshold))
+
+
+def detection_results(path: str | Path, artifact_id: str | None = None) -> list[dict]:
+    """Layer 2 output in the team's Detection-result format (docs/interfaces.md, section 3).
+
+    Returns three records, one per layer: "chi_square", "rs", "spa".
+    Each has: artifact_id, layer, score (0..1), payload_estimate, flags, explanation.
+    Score scale: 0.5 = exactly at that method's detection threshold, 1.0 = very strong.
+    payload_estimate = estimated share of 8-bit samples carrying a hidden bit
+    (equals payload_bpp for grayscale; bits per channel sample for colour).
+    artifact_id defaults to the file name without extension (A-000137.png -> A-000137).
+    """
+    path = Path(path)
+    aid = artifact_id or path.stem
+    r = analyze(path)
+    chi, rss = r.chi_square, r.rs_spa
+    overruled = any("chi-square alarm overruled" in n for n in r.notes)
+
+    # ---- chi-square
+    chi_flags = []
+    if chi.verdict == "inconclusive":
+        chi_flags.append("inconclusive")
+        chi_score, chi_expl = 0.0, "Too few distinct pixel values for the chi-square test."
+    else:
+        chi_score = _threshold_scale(chi.score, CHI_THRESHOLD, 1.0)
+        if chi.verdict == "stego_suspected":
+            chi_flags.append("lsb_pairs_equalised")
+            chi_expl = (f"Pixel value pairs equalised (p={chi.score:.3f} on first 5% of pixels); "
+                        f"~{chi.estimated_embedded_fraction:.0%} of image from the start affected.")
+            if overruled:
+                chi_flags.append("overruled_by_rs_spa")
+                chi_score = min(chi_score, 0.25)
+                chi_expl += (f" Overruled: RS/SPA estimate only {rss.estimated_payload:.1%}, "
+                             "typical of a naturally smooth histogram, not embedding.")
+        else:
+            chi_expl = f"No pair equalisation (p={chi.score:.3f} on first 5% of pixels)."
+
+    # ---- RS and SPA (one record each)
+    def method_record(layer: str, key: str, name: str) -> dict:
+        vals = [getattr(c, key) for c in rss.channels if getattr(c, key) is not None]
+        if not vals:
+            return dict(artifact_id=aid, layer=layer, score=0.0, payload_estimate=None,
+                        flags=["inconclusive"], explanation=f"Image too small or flat for {name}.")
+        top = float(np.clip(max(vals), 0, 1))
+        mean = float(np.clip(np.mean(vals), 0, 1))
+        if layer == "rs" and any("near-full" in n for n in r.notes):
+            return dict(artifact_id=aid, layer=layer, score=0.0, payload_estimate=None,
+                        flags=["unstable_near_full_payload"],
+                        explanation="RS unreliable at near-100% payload; see SPA record.")
+        flags = ["lsb_payload_detected"] if top >= RS_SPA_THRESHOLD else []
+        expl = (f"{name} estimates {mean:.1%} of samples carry hidden bits "
+                f"(strongest channel {top:.1%}; threshold {RS_SPA_THRESHOLD:.0%}).")
+        return dict(artifact_id=aid, layer=layer,
+                    score=round(_threshold_scale(top, RS_SPA_THRESHOLD, 0.5), 4),
+                    payload_estimate=round(mean, 4), flags=flags, explanation=expl)
+
+    return [
+        dict(artifact_id=aid, layer="chi_square", score=round(chi_score, 4),
+             payload_estimate=(round(chi.estimated_embedded_fraction, 4)
+                               if chi.verdict == "stego_suspected" and not overruled else None),
+             flags=chi_flags, explanation=chi_expl),
+        method_record("rs", "rs_payload", "RS analysis"),
+        method_record("spa", "spa_payload", "Sample Pair Analysis"),
+    ]
+
+
 def to_json(result: Layer2Result, include_curves: bool = False) -> str:
     d = asdict(result)
     if not include_curves:
@@ -408,10 +484,16 @@ def to_json(result: Layer2Result, include_curves: bool = False) -> str:
 def main(argv: list | None = None) -> int:
     ap = argparse.ArgumentParser(description="NetSteg-Triage Layer 2: chi-square + RS + SPA on a PNG")
     ap.add_argument("image")
+    ap.add_argument("--artifact-id", help="artifact_id to report (default: file name without extension)")
     ap.add_argument("--out", help="write JSON here instead of stdout")
-    ap.add_argument("--curves", action="store_true", help="include chi-square p-value curves")
+    ap.add_argument("--full", action="store_true",
+                    help="detailed per-channel report instead of the team contract records")
+    ap.add_argument("--curves", action="store_true", help="with --full: include chi-square p-value curves")
     a = ap.parse_args(argv)
-    out = to_json(analyze(a.image), include_curves=a.curves)
+    if a.full:
+        out = to_json(analyze(a.image), include_curves=a.curves)
+    else:
+        out = json.dumps(detection_results(a.image, a.artifact_id), indent=2)
     if a.out:
         Path(a.out).write_text(out)
     else:
