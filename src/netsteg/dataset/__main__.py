@@ -12,6 +12,7 @@ import argparse
 from netsteg.dataset.build import build_dataset
 from netsteg.dataset.covers import import_covers
 from netsteg.dataset.embed import PIXEL_METHODS
+from netsteg.dataset.interim import make_interim_covers
 
 
 def _covers(a) -> int:
@@ -19,6 +20,16 @@ def _covers(a) -> int:
     rows = import_covers(a.src, a.out, source=a.source, count=a.count,
                          size=size, grayscale=a.grayscale, prefix=a.prefix)
     print(f"Imported {len(rows)} covers from {a.src} -> {a.out} (source: {a.source})")
+    return 0
+
+
+def _interim(a) -> int:
+    rows = make_interim_covers(a.out, count=a.count, size=a.size,
+                               grayscale=a.grayscale, seed=a.seed)
+    print(f"Generated {len(rows)} interim-synthetic covers -> {a.out} "
+          f"({'grayscale' if a.grayscale else 'RGB'}, {a.size}x{a.size})")
+    print("  NOTE: stand-in data. Regenerate on BOSSbase before final results "
+          "(see docs/dataset_acquisition.md).")
     return 0
 
 
@@ -44,6 +55,14 @@ def main(argv=None) -> int:
     c.add_argument("--grayscale", action="store_true", help="convert to grayscale (BOSSbase)")
     c.add_argument("--prefix", default="cov", help="cover_id prefix (default: cov)")
     c.set_defaults(func=_covers)
+
+    n = sub.add_parser("interim", help="generate interim synthetic covers (no download; for testing)")
+    n.add_argument("--out", required=True, help="output folder for covers")
+    n.add_argument("--count", type=int, default=200, help="number of covers (default 200)")
+    n.add_argument("--size", type=int, default=256, help="square size (default 256)")
+    n.add_argument("--grayscale", action="store_true", help="grayscale covers")
+    n.add_argument("--seed", type=int, default=20261109)
+    n.set_defaults(func=_interim)
 
     b = sub.add_parser("build", help="embed stego versions and write the manifest")
     b.add_argument("--covers", required=True, help="folder of cover PNGs")

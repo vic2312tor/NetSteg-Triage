@@ -121,3 +121,22 @@ def test_import_covers_normalises_size(tmp_path):
     assert len(out) == 1
     im = Image.open(out[0]["path"])
     assert im.size == (64, 64) and im.mode == "L"
+
+
+# ---------------------------------------------------------------- interim covers (T-007/T-008 stand-in)
+def test_interim_covers_deterministic_and_shaped(tmp_path):
+    from netsteg.dataset import make_interim_covers
+    a = make_interim_covers(tmp_path / "a", count=5, size=48, grayscale=True, seed=42)
+    b = make_interim_covers(tmp_path / "b", count=5, size=48, grayscale=True, seed=42)
+    assert len(a) == 5
+    for ra, rb in zip(a, b):
+        assert ra["source"] == "interim-synthetic"
+        assert Image.open(ra["path"]).size == (48, 48)
+        assert Image.open(ra["path"]).mode == "L"
+        assert open(ra["path"], "rb").read() == open(rb["path"], "rb").read()   # deterministic
+
+
+def test_interim_rgb_mode(tmp_path):
+    from netsteg.dataset import make_interim_covers
+    rows = make_interim_covers(tmp_path / "c", count=2, size=32, grayscale=False, seed=1)
+    assert Image.open(rows[0]["path"]).mode == "RGB"
