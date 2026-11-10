@@ -74,7 +74,8 @@ def detect_one(path: str | Path, artifact_id: str, ml=None) -> tuple[list[dict],
     return records, errors
 
 
-def run_triage(pcap: str | Path, out_dir: str | Path, model: str | Path | None = None) -> dict:
+def run_triage(pcap: str | Path, out_dir: str | Path, model: str | Path | None = None,
+               calibration: str | Path | None = None) -> dict:
     """Run the whole pipeline on one PCAP and write the report. Returns a summary.
 
     Writes into ``out_dir``: the carved ``artifacts/``, ``artifacts.jsonl`` and
@@ -102,6 +103,13 @@ def run_triage(pcap: str | Path, out_dir: str | Path, model: str | Path | None =
             f.write(json.dumps(d) + "\n")
 
     triage = fuse(detections, artifacts)
+    cal_note = None
+    if calibration:
+        # Adds a "probability" beside each suspicion; the ranking is not changed (T-028).
+        from netsteg.scoring import calibration as cal
+        cal_model = cal.load(calibration)
+        cal.calibrate_records(triage, cal_model)
+        cal_note = f"Probabilities calibrated with {cal_model['method']} scaling from {calibration}."
     write_triage(triage, out / "triage.jsonl")
     reporter = TriageReporter(triage)
     reporter.to_html(out / "report.html")
@@ -116,7 +124,8 @@ def run_triage(pcap: str | Path, out_dir: str | Path, model: str | Path | None =
         "report_html": str(out / "report.html"),
         "report_csv": str(out / "report.csv"),
         "triage_jsonl": str(out / "triage.jsonl"),
-        "notes": ([ml_note] if ml_note else []) + errors,
+        "calibrated": bool(calibration),
+        "notes": ([ml_note] if ml_note else []) + ([cal_note] if cal_note else []) + errors,
     }
     (out / "run_summary.json").write_text(json.dumps(summary, indent=2) + "\n")
     return summary

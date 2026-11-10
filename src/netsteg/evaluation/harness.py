@@ -11,6 +11,8 @@ Output (``evaluation.json`` and ``roc.csv``):
 * each single layer: the same, plus a McNemar test against the fused score (RQ3)
 * detection rate by embedding method and payload rate (RQ2 / error analysis)
 * stego found in the top 10% of the ranking at 1:100 and 1:1,000 prevalence (RQ5)
+* when the run was calibrated (T-028): Brier score and expected calibration
+  error of the raw suspicion and of the calibrated probability
 """
 from __future__ import annotations
 
@@ -22,7 +24,7 @@ from pathlib import Path
 from netsteg.evaluation import metrics
 
 TARGET_FPR = 0.01
-_BASE_FIELDS = ("artifact_id", "label", "method", "payload_bpp", "fused")
+_BASE_FIELDS = ("artifact_id", "label", "method", "payload_bpp", "fused", "probability")
 LAYERS = ("structural", "chi_square", "rs", "spa", "ml")
 
 
@@ -74,6 +76,8 @@ def join_ground_truth(triage: list[dict], manifest: dict[str, dict],
             "payload_bpp": truth["payload_bpp"],
             "fused": float(t["suspicion"]),
         }
+        if t.get("probability") is not None:
+            row["probability"] = float(t["probability"])
         for layer in layers_seen:
             row[layer] = layer_scores.get(t["artifact_id"], {}).get(layer, 0.0)
         rows.append(row)
@@ -137,6 +141,15 @@ def evaluate(rows: list[dict], n_boot: int = 1000, seed: int = 0) -> dict:
     result["fused_detection_by_condition"] = by_condition
     result["fused_false_positive_rate"] = round(
         sum(p for r, p in zip(rows, fused_pred) if r["label"] == 0) / n_neg, 4)
+
+    if all("probability" in r for r in rows):
+        prob = [r["probability"] for r in rows]
+        result["calibration"] = {
+            "brier_raw_suspicion": round(metrics.brier_score(y, fused), 4),
+            "brier_calibrated": round(metrics.brier_score(y, prob), 4),
+            "ece_raw_suspicion": round(metrics.expected_calibration_error(y, fused), 4),
+            "ece_calibrated": round(metrics.expected_calibration_error(y, prob), 4),
+        }
 
     result["workload"] = {
         "recall_in_top_10pct_as_run": round(metrics.recall_in_top(y, fused, 0.10), 4),

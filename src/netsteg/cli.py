@@ -5,10 +5,12 @@ Usage:
     netsteg verify evidence/lab/<hash>/intake.json
     netsteg extract capture.pcap --out results/C1 [--manifest m.csv --transfer-log t.csv]
     netsteg triage capture.pcap --out reports/run_001 [--model models/ml_layer.joblib]
+                                [--calibration models/calibration.json]
     netsteg unranked capture.pcap --out results/run_001    (artifacts only, no scoring)
     netsteg report scored-records.json --out reports/scored
     netsteg benchmark capture.pcap --repeats 3 --out results/benchmark.json
     netsteg evaluate reports/run_001 --manifest data/stego/manifest.csv
+    netsteg calibrate reports/train_run --manifest data/stego/manifest.csv --out models/calibration.json
 """
 import argparse
 import json
@@ -83,7 +85,7 @@ def _extract(args, protocols=("http", "smtp", "carve")) -> int:
 
 def _triage(args) -> int:
     from netsteg.pipeline import run_triage
-    s = run_triage(args.pcap, args.out, model=args.model)
+    s = run_triage(args.pcap, args.out, model=args.model, calibration=args.calibration)
     bt = s["by_tier"]
     print(f"Triaged {s['artifacts']} image(s) from {args.pcap}")
     print(f"  Layers run: {', '.join(s['layers_run'])}")
@@ -109,6 +111,23 @@ def _benchmark(args) -> int:
     return benchmark(args.pcap, args.out, args.repeats)
 
 
+def _calibrate(args) -> int:
+    from netsteg.scoring import calibration as cal
+    split = None if args.split == "all" else args.split
+    model = cal.fit_from_run(args.run_dir, args.manifest, method=args.method, split=split)
+    path = cal.save(model, args.out)
+    on = model["fitted_on"]
+    print(f"Calibration ({args.method}) fitted on {on['n']} image(s) from split '{on['split']}': "
+          f"{on['stego']} stego, {on['cover']} cover")
+    probe = cal.apply(model, [0.1, 0.4, 0.7, 0.9])
+    print("  suspicion 0.10 / 0.40 / 0.70 / 0.90  ->  probability "
+          + " / ".join(f"{p:.2f}" for p in probe))
+    for note in model["notes"]:
+        print(f"  Note: {note}")
+    print(f"  Saved: {path}   (use: netsteg triage capture.pcap --calibration {path})")
+    return 0
+
+
 def _evaluate(args) -> int:
     from netsteg.evaluation.harness import evaluate_run
     r = evaluate_run(args.run_dir, args.manifest, args.out, n_boot=args.bootstrap, seed=args.seed)
@@ -124,6 +143,10 @@ def _evaluate(args) -> int:
     for w in r["workload"]["at_prevalence"]:
         print(f"  Top 10% at {w['ratio']:7s}  finds {w['mean_recall']:.1%} of stego "
               f"(effective {w['effective_ratio']}, {w['covers']} covers)")
+    if "calibration" in r:
+        k = r["calibration"]
+        print(f"  Calibration: Brier {k['brier_raw_suspicion']:.3f} raw -> {k['brier_calibrated']:.3f} calibrated; "
+              f"ECE {k['ece_raw_suspicion']:.3f} raw -> {k['ece_calibrated']:.3f} calibrated")
     if r["n_cover"] < 100:
         print(f"  Note: only {r['n_cover']} covers, so 1% FPR means zero false positives.")
     for note in r["notes"]:
@@ -168,7 +191,17 @@ def main(argv=None) -> int:
     t.add_argument("pcap")
     t.add_argument("--out", default="reports/latest", help="output folder (default reports/latest)")
     t.add_argument("--model", help="trained Layer 3 model; without it L3 is skipped")
+    t.add_argument("--calibration", help="calibration file from 'netsteg calibrate'; adds a probability")
     t.set_defaults(func=_triage)
+
+    c = sub.add_parser("calibrate", help="fit suspicion-to-probability calibration from a labelled triage run")
+    c.add_argument("run_dir", help="output folder of a 'netsteg triage' run on labelled data")
+    c.add_argument("--manifest", required=True, help="dataset manifest (CSV or JSONL) with ground truth")
+    c.add_argument("--out", default="models/calibration.json", help="where to write the calibration file")
+    c.add_argument("--method", choices=("platt", "isotonic"), default="platt")
+    c.add_argument("--split", default="train",
+                   help="manifest split to fit on (default train); 'all' uses every matched image")
+    c.set_defaults(func=_calibrate)
 
     u = sub.add_parser("unranked", help="recover PCAP artifacts to unranked JSON (no detection or scoring)")
     u.add_argument("pcap")

@@ -110,6 +110,24 @@ def mcnemar(y_true, pred_a, pred_b) -> dict:
     return {"a_only_correct": a_only, "b_only_correct": b_only, "p_value": float(p)}
 
 
+def brier_score(y_true, probabilities) -> float:
+    """Mean squared error between probabilities and outcomes (0 is perfect)."""
+    y, p = _arrays(y_true, probabilities)
+    return float(np.mean((p - y) ** 2))
+
+
+def expected_calibration_error(y_true, probabilities, n_bins: int = 10) -> float:
+    """Average gap between stated probability and observed stego rate, over equal-width bins."""
+    y, p = _arrays(y_true, probabilities)
+    bins = np.minimum((p * n_bins).astype(int), n_bins - 1)
+    ece = 0.0
+    for b in range(n_bins):
+        in_bin = bins == b
+        if in_bin.any():
+            ece += in_bin.mean() * abs(p[in_bin].mean() - y[in_bin].mean())
+    return float(ece)
+
+
 def recall_in_top(y_true, scores, fraction: float = 0.10) -> float:
     """Share of all stego images found by reviewing the top ``fraction`` of the ranking."""
     y, s = _arrays(y_true, scores)

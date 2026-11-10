@@ -24,6 +24,8 @@ netsteg unranked capture.pcap --out results/demo
 netsteg benchmark capture.pcap --repeats 3 --out results/benchmark.json
 netsteg report scored-records.json --out reports/scored
 netsteg evaluate reports/demo --manifest data/stego/manifest.csv
+netsteg calibrate reports/train_run --manifest data/stego/manifest.csv --out models/calibration.json
+netsteg triage capture.pcap --out reports/demo --calibration models/calibration.json
 ```
 
 `triage` runs the full pipeline: it recovers PNGs, runs the detection layers,
@@ -40,6 +42,15 @@ bootstrap intervals) for the fused score and for each layer, a McNemar test of
 each layer against the fused score, detection rate by method and payload rate,
 and the share of stego found in the top 10% at 1:100 and 1:1,000 prevalence.
 With fewer than 100 covers, 1% FPR means zero false positives.
+
+`calibrate` learns how suspicion maps to the probability that an image holds a
+payload (`--method platt` or `isotonic`), from a `triage` run on labelled images.
+It fits on the manifest's `train` split and saves a small JSON file. Passing that
+file to `triage --calibration` adds a `probability` to every record in
+`triage.jsonl`; rank, suspicion and tier do not change. `evaluate` then also
+reports the Brier score and calibration error before and after. Fit on images
+the Layer 3 model was not trained on where possible: the model is overconfident
+on its own training images, which skews the fitted probabilities.
 
 Missing input or invalid report data returns exit code 2.
 
