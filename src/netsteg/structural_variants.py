@@ -44,3 +44,5 @@ def parse_chunks(png: bytes):
         if ctype == b"IEND":
             break
     if not chunks or chunks[-1][0] != b"IEND":
+        raise ValueError("PNG has no complete IEND chunk")
+    return chunks
