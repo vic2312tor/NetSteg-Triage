@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import csv
 import json
+from jinja2 import Environment, StrictUndefined
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Union
 
@@ -203,52 +204,25 @@ class TriageReporter:
         medium = sum(1 for r in self.records if str(r.get("tier", "")).lower() == "medium")
         low = sum(1 for r in self.records if str(r.get("tier", "")).lower() == "low")
 
-        rows_html = []
-        for r in self.records:
-            tier = str(r.get("tier", "low")).lower()
-            tier_class = (
-                "badge-high"
-                if tier == "high"
-                else ("badge-med" if tier == "medium" else "badge-low")
-            )
-            layers = r.get("fired_layers", [])
-            layers_badges = "".join(
-                f'<span class="badge layer-badge">{layer}</span>' for layer in layers
-            ) or '<span class="text-muted">None</span>'
-
-            prov = r.get("provenance") or {}
-            suspicion = float(r.get("suspicion", 0.0))
-
-            rows_html.append(f"""
-            <tr>
-              <td><strong>#{r.get('rank', '-')}</strong></td>
-              <td><code>{r.get('artifact_id', '')}</code></td>
-              <td><span class="badge {tier_class}">{tier.upper()}</span></td>
-              <td>
-                <div class="progress-bar-bg">
-                  <div class="progress-bar-fill {tier_class}" style="width: {min(suspicion * 100, 100):.1f}%;"></div>
-                </div>
-                <small>{suspicion:.4f}</small>
-              </td>
-              <td>{layers_badges}</td>
-              <td><code class="hash">{r.get('sha256', '')[:12]}...</code></td>
-              <td>{prov.get('protocol', 'N/A')}</td>
-              <td><small>{prov.get('src', '-')}</small></td>
-              <td><small>{prov.get('dst', '-')}</small></td>
-              <td>{prov.get('stream_id', '-')}</td>
-            </tr>
-            """)
-
         subtitle_text = f"PCAP: {pcap_name} | " if pcap_name else ""
         subtitle_text += "M.S. Cybersecurity Capstone - Group 6 (Fall 2026)"
+        # Autoescape every value from capture metadata and report records.
+        env = Environment(autoescape=True, undefined=StrictUndefined)
+        template = env.from_string(_HTML_TEMPLATE)
+        html = template.render(title=title, subtitle_text=subtitle_text,
+                               total=total, high=high, medium=medium, low=low,
+                               records=self.records)
+        out.write_text(html, encoding="utf-8")
+        return out
 
-        html_template = f"""<!DOCTYPE html>
+
+_HTML_TEMPLATE = r"""<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <title>{title}</title>
+  <title>{{ title }}</title>
   <style>
-    :root {{
+    :root {
       --bg: #0b0f19;
       --card-bg: #151d30;
       --text: #f8fafc;
@@ -257,80 +231,80 @@ class TriageReporter:
       --high: #ef4444;
       --med: #f59e0b;
       --low: #10b981;
-    }}
-    body {{
+    }
+    body {
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
       background: var(--bg);
       color: var(--text);
       margin: 0;
       padding: 2.5rem 3rem;
-    }}
-    header {{
+    }
+    header {
       margin-bottom: 2rem;
       border-bottom: 1px solid var(--border);
       padding-bottom: 1.25rem;
-    }}
-    h1 {{ margin: 0 0 0.5rem 0; font-size: 1.85rem; font-weight: 700; }}
-    .subtitle {{ color: var(--text-muted); font-size: 0.9rem; }}
-    .stats-grid {{
+    }
+    h1 { margin: 0 0 0.5rem 0; font-size: 1.85rem; font-weight: 700; }
+    .subtitle { color: var(--text-muted); font-size: 0.9rem; }
+    .stats-grid {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
       gap: 1.25rem;
       margin-bottom: 2.5rem;
-    }}
-    .stat-card {{
+    }
+    .stat-card {
       background: var(--card-bg);
       border: 1px solid var(--border);
       border-radius: 8px;
       padding: 1.25rem;
       text-align: center;
-    }}
-    .stat-card .num {{ font-size: 2.25rem; font-weight: 800; margin-bottom: 0.25rem; }}
-    .stat-card.total .num {{ color: #38bdf8; }}
-    .stat-card.high .num {{ color: var(--high); }}
-    .stat-card.med .num {{ color: var(--med); }}
-    .stat-card.low .num {{ color: var(--low); }}
-    .stat-card .lbl {{ color: var(--text-muted); font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.05em; }}
-    .table-container {{
+    }
+    .stat-card .num { font-size: 2.25rem; font-weight: 800; margin-bottom: 0.25rem; }
+    .stat-card.total .num { color: #38bdf8; }
+    .stat-card.high .num { color: var(--high); }
+    .stat-card.med .num { color: var(--med); }
+    .stat-card.low .num { color: var(--low); }
+    .stat-card .lbl { color: var(--text-muted); font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.05em; }
+    .table-container {
       background: var(--card-bg);
       border: 1px solid var(--border);
       border-radius: 8px;
       overflow-x: auto;
-    }}
-    table {{
+    }
+    table {
       width: 100%;
       border-collapse: collapse;
       text-align: left;
-    }}
-    th, td {{
+    }
+    th, td {
       padding: 0.85rem 1.1rem;
       border-bottom: 1px solid var(--border);
       font-size: 0.875rem;
-    }}
-    th {{
+    }
+    th {
       background: #101726;
       color: var(--text-muted);
       text-transform: uppercase;
       font-size: 0.75rem;
       letter-spacing: 0.05em;
-    }}
-    tr:last-child td {{ border-bottom: none; }}
-    tr:hover {{ background: rgba(255, 255, 255, 0.015); }}
-    code {{ font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: #38bdf8; }}
-    .hash {{ color: var(--text-muted); }}
-    .text-muted {{ color: var(--text-muted); }}
-    .badge {{
+    }
+    tr:last-child td { border-bottom: none; }
+    tr:hover { background: rgba(255, 255, 255, 0.015); }
+    code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: #38bdf8; }
+    .hash { color: var(--text-muted); }
+    .text-muted { color: var(--text-muted); }
+    .badge {
       display: inline-block;
       padding: 0.25rem 0.6rem;
       border-radius: 9999px;
       font-size: 0.75rem;
       font-weight: 700;
-    }}
-    .badge-high {{ background: rgba(239, 68, 68, 0.15); color: var(--high); border: 1px solid var(--high); }}
-    .badge-med {{ background: rgba(245, 158, 11, 0.15); color: var(--med); border: 1px solid var(--med); }}
-    .badge-low {{ background: rgba(16, 185, 129, 0.15); color: var(--low); border: 1px solid var(--low); }}
-    .layer-badge {{ background: #1e293b; color: #cbd5e1; margin-right: 0.25rem; font-weight: 500; }}
-    .progress-bar-bg {{
+    }
+    .badge-high { background: rgba(239, 68, 68, 0.15); color: var(--high); border: 1px solid var(--high); }
+    .badge-med { background: rgba(245, 158, 11, 0.15); color: var(--med); border: 1px solid var(--med); }
+    .badge-low { background: rgba(16, 185, 129, 0.15); color: var(--low); border: 1px solid var(--low); }
+    .layer-badge { background: #1e293b; color: #cbd5e1; margin-right: 0.25rem; font-weight: 500; }
+    .progress-bar-bg {
       background: #243049;
       border-radius: 4px;
       height: 6px;
@@ -339,34 +313,34 @@ class TriageReporter:
       vertical-align: middle;
       margin-right: 8px;
       overflow: hidden;
-    }}
-    .progress-bar-fill {{ height: 100%; }}
-    .progress-bar-fill.badge-high {{ background: var(--high); }}
-    .progress-bar-fill.badge-med {{ background: var(--med); }}
-    .progress-bar-fill.badge-low {{ background: var(--low); }}
+    }
+    .progress-bar-fill { height: 100%; }
+    .progress-bar-fill.badge-high { background: var(--high); }
+    .progress-bar-fill.badge-med { background: var(--med); }
+    .progress-bar-fill.badge-low { background: var(--low); }
   </style>
 </head>
 <body>
   <header>
-    <h1>{title}</h1>
-    <div class="subtitle">{subtitle_text}</div>
+    <h1>{{ title }}</h1>
+    <div class="subtitle">{{ subtitle_text }}</div>
   </header>
 
   <div class="stats-grid">
     <div class="stat-card total">
-      <div class="num">{total}</div>
+      <div class="num">{{ total }}</div>
       <div class="lbl">Total Artifacts</div>
     </div>
     <div class="stat-card high">
-      <div class="num">{high}</div>
+      <div class="num">{{ high }}</div>
       <div class="lbl">High Suspicion</div>
     </div>
     <div class="stat-card med">
-      <div class="num">{medium}</div>
+      <div class="num">{{ medium }}</div>
       <div class="lbl">Medium Suspicion</div>
     </div>
     <div class="stat-card low">
-      <div class="num">{low}</div>
+      <div class="num">{{ low }}</div>
       <div class="lbl">Clean / Low</div>
     </div>
   </div>
@@ -388,15 +362,34 @@ class TriageReporter:
         </tr>
       </thead>
       <tbody>
-        {''.join(rows_html) if rows_html else '<tr><td colspan="10" style="text-align:center;">No records available.</td></tr>'}
+        {% for r in records %}
+{% set tier = r.get('tier', 'low')|lower %}
+{% set tier_class = 'badge-high' if tier == 'high' else ('badge-med' if tier == 'medium' else 'badge-low') %}
+{% set prov = r.get('provenance') or {} %}
+{% set suspicion = r.get('suspicion', 0.0)|float %}
+<tr>
+              <td><strong>#{{ r.get('rank', '-') }}</strong></td>
+              <td><code>{{ r.get('artifact_id', '') }}</code></td>
+              <td><span class="badge {{ tier_class }}">{{ tier.upper() }}</span></td>
+              <td>
+                <div class="progress-bar-bg">
+                  <div class="progress-bar-fill {{ tier_class }}" style="width: {{ '%.1f'|format([suspicion * 100, 100]|min) }}%;"></div>
+                </div>
+                <small>{{ '%.4f'|format(suspicion) }}</small>
+              </td>
+              <td>{% for layer in r.get('fired_layers', []) %}<span class="badge layer-badge">{{ layer }}</span>{% else %}<span class="text-muted">None</span>{% endfor %}</td>
+              <td><code class="hash">{{ r.get('sha256', '')[:12] }}...</code></td>
+              <td>{{ prov.get('protocol', 'N/A') }}</td>
+              <td><small>{{ prov.get('src', '-') }}</small></td>
+              <td><small>{{ prov.get('dst', '-') }}</small></td>
+              <td>{{ prov.get('stream_id', '-') }}</td>
+            </tr>{% else %}<tr><td colspan="10" style="text-align:center;">No records available.</td></tr>{% endfor %}
       </tbody>
     </table>
   </div>
 </body>
 </html>
 """
-        out.write_text(html_template, encoding="utf-8")
-        return out
 
 
 if __name__ == "__main__":

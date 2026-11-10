@@ -5,6 +5,9 @@ Usage:
     netsteg verify evidence/lab/<hash>/intake.json
     netsteg extract capture.pcap --out results/C1 [--manifest m.csv --transfer-log t.csv]
     netsteg triage capture.pcap --out reports/run_001 [--model models/ml_layer.joblib]
+    netsteg unranked capture.pcap --out results/run_001    (artifacts only, no scoring)
+    netsteg report scored-records.json --out reports/scored
+    netsteg benchmark capture.pcap --repeats 3 --out results/benchmark.json
 """
 import argparse
 import json
@@ -90,6 +93,21 @@ def _triage(args) -> int:
     return 0
 
 
+def _unranked(args) -> int:
+    from netsteg.workflows import unranked
+    return unranked(args.pcap, args.out)
+
+
+def _report(args) -> int:
+    from netsteg.workflows import report
+    return report(args.records, args.out)
+
+
+def _benchmark(args) -> int:
+    from netsteg.workflows import benchmark
+    return benchmark(args.pcap, args.out, args.repeats)
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(
         prog="netsteg",
@@ -128,11 +146,31 @@ def main(argv=None) -> int:
     t.add_argument("--model", help="trained Layer 3 model; without it L3 is skipped")
     t.set_defaults(func=_triage)
 
+    u = sub.add_parser("unranked", help="recover PCAP artifacts to unranked JSON (no detection or scoring)")
+    u.add_argument("pcap")
+    u.add_argument("--out", default="results/latest", help="output folder (default results/latest)")
+    u.set_defaults(func=_unranked)
+
+    r = sub.add_parser("report", help="export Contract 4 JSON/NDJSON as HTML and CSV")
+    r.add_argument("records")
+    r.add_argument("--out", default="reports/latest", help="output folder (default reports/latest)")
+    r.set_defaults(func=_report)
+
+    b = sub.add_parser("benchmark", help="measure extraction seconds per decimal 100 MB")
+    b.add_argument("pcap")
+    b.add_argument("--out", default="results/benchmark.json")
+    b.add_argument("--repeats", type=int, default=3)
+    b.set_defaults(func=_benchmark)
+
     args = parser.parse_args(argv)
     if args.command is None:
         parser.print_help()
         return 0
-    return args.func(args)
+    try:
+        return args.func(args)
+    except (OSError, ValueError) as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 2
 
 
 if __name__ == "__main__":
