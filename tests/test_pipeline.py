@@ -71,7 +71,7 @@ def test_run_triage_end_to_end(tmp_path):
     assert any("Layer 3" in n for n in summary["notes"])
 
     # The analyst-facing outputs exist and are non-empty.
-    for name in ("report.html", "report.csv", "triage.jsonl", "run_summary.json"):
+    for name in ("report.html", "report.csv", "detections.jsonl", "triage.jsonl", "run_summary.json"):
         assert (out / name).exists() and (out / name).stat().st_size > 0
 
     # The image with bytes after IEND should outrank the clean one and fire structural.

@@ -78,7 +78,8 @@ def run_triage(pcap: str | Path, out_dir: str | Path, model: str | Path | None =
     """Run the whole pipeline on one PCAP and write the report. Returns a summary.
 
     Writes into ``out_dir``: the carved ``artifacts/``, ``artifacts.jsonl`` and
-    ``summary.json`` (from extraction), ``triage.jsonl`` (ranked records),
+    ``summary.json`` (from extraction), ``detections.jsonl`` (per-layer scores),
+    ``triage.jsonl`` (ranked records),
     ``report.html`` and ``report.csv`` (the analyst report), and
     ``run_summary.json`` (this function's return value).
     """
@@ -94,6 +95,11 @@ def run_triage(pcap: str | Path, out_dir: str | Path, model: str | Path | None =
         recs, errs = detect_one(a["path"], a["artifact_id"], ml)
         detections.extend(recs)
         errors.extend(errs)
+
+    # Per-layer scores are kept so evaluation can compare each layer with the fused score.
+    with open(out / "detections.jsonl", "w", encoding="utf-8") as f:
+        for d in detections:
+            f.write(json.dumps(d) + "\n")
 
     triage = fuse(detections, artifacts)
     write_triage(triage, out / "triage.jsonl")

@@ -23,6 +23,7 @@ netsteg triage capture.pcap --out reports/demo
 netsteg unranked capture.pcap --out results/demo
 netsteg benchmark capture.pcap --repeats 3 --out results/benchmark.json
 netsteg report scored-records.json --out reports/scored
+netsteg evaluate reports/demo --manifest data/stego/manifest.csv
 ```
 
 `triage` runs the full pipeline: it recovers PNGs, runs the detection layers,
@@ -32,6 +33,14 @@ runs only when a trained model is passed with `--model`.
 `unranked` only recovers PNGs and writes `unranked.json` with artifact provenance.
 It does not assign suspicion values. The `report` input must follow Contract 4 in
 docs/interfaces.md; an artifact array is not a scored triage array.
+`evaluate` scores a `triage` run against the dataset manifest. It matches
+recovered images to ground truth by SHA-256 and writes `evaluation.json` and
+`roc.csv`: ROC-AUC and detection rate at 1% false-positive rate (with 95%
+bootstrap intervals) for the fused score and for each layer, a McNemar test of
+each layer against the fused score, detection rate by method and payload rate,
+and the share of stego found in the top 10% at 1:100 and 1:1,000 prevalence.
+With fewer than 100 covers, 1% FPR means zero false positives.
+
 Missing input or invalid report data returns exit code 2.
 
 Benchmark values include extraction, hashing and artifact writes. Results record

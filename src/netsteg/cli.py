@@ -8,6 +8,7 @@ Usage:
     netsteg unranked capture.pcap --out results/run_001    (artifacts only, no scoring)
     netsteg report scored-records.json --out reports/scored
     netsteg benchmark capture.pcap --repeats 3 --out results/benchmark.json
+    netsteg evaluate reports/run_001 --manifest data/stego/manifest.csv
 """
 import argparse
 import json
@@ -108,6 +109,29 @@ def _benchmark(args) -> int:
     return benchmark(args.pcap, args.out, args.repeats)
 
 
+def _evaluate(args) -> int:
+    from netsteg.evaluation.harness import evaluate_run
+    r = evaluate_run(args.run_dir, args.manifest, args.out, n_boot=args.bootstrap, seed=args.seed)
+    f = r["fused"]
+    print(f"Scored {r['n_scored']} image(s): {r['n_stego']} stego, {r['n_cover']} cover "
+          f"({r['n_unmatched']} not in manifest)")
+    print(f"  Fused ROC-AUC         {f['roc_auc']:.3f}  (95% CI {f['roc_auc_ci95'][0]:.3f} to {f['roc_auc_ci95'][1]:.3f})")
+    print(f"  Fused DR at 1% FPR    {f['dr_at_1pct_fpr']:.3f}  "
+          f"(95% CI {f['dr_at_1pct_fpr_ci95'][0]:.3f} to {f['dr_at_1pct_fpr_ci95'][1]:.3f})")
+    for name, b in r["layers"].items():
+        print(f"  {name:11s} AUC {b['roc_auc']:.3f}, DR at 1% FPR {b['dr_at_1pct_fpr']:.3f}, "
+              f"McNemar vs fused p={b['mcnemar_vs_fused']['p_value']:.4f}")
+    for w in r["workload"]["at_prevalence"]:
+        print(f"  Top 10% at {w['ratio']:7s}  finds {w['mean_recall']:.1%} of stego "
+              f"(effective {w['effective_ratio']}, {w['covers']} covers)")
+    if r["n_cover"] < 100:
+        print(f"  Note: only {r['n_cover']} covers, so 1% FPR means zero false positives.")
+    for note in r["notes"]:
+        print(f"  Note: {note}")
+    print(f"  Results: {r['evaluation_json']}  and  {r['roc_csv']}")
+    return 0
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(
         prog="netsteg",
@@ -161,6 +185,14 @@ def main(argv=None) -> int:
     b.add_argument("--out", default="results/benchmark.json")
     b.add_argument("--repeats", type=int, default=3)
     b.set_defaults(func=_benchmark)
+
+    ev = sub.add_parser("evaluate", help="score a triage run against the dataset manifest (ROC, DR at 1%% FPR)")
+    ev.add_argument("run_dir", help="output folder of a 'netsteg triage' run")
+    ev.add_argument("--manifest", required=True, help="dataset manifest (CSV or JSONL) with ground truth")
+    ev.add_argument("--out", help="where to write evaluation.json and roc.csv (default: the run folder)")
+    ev.add_argument("--bootstrap", type=int, default=1000, help="bootstrap replicates for the CIs (default 1000)")
+    ev.add_argument("--seed", type=int, default=0)
+    ev.set_defaults(func=_evaluate)
 
     args = parser.parse_args(argv)
     if args.command is None:
