@@ -52,6 +52,13 @@ reports the Brier score and calibration error before and after. Fit on images
 the Layer 3 model was not trained on where possible: the model is overconfident
 on its own training images, which skews the fitted probabilities.
 
+Structural test images (payload after IEND, in a private chunk, or in a large
+tEXt chunk) are made with
+`python -m netsteg.structural_variants COVER_DIR OUT_DIR --splits-from data/stego/manifest.csv`.
+The output folder has its own manifest in the same format, so it can be passed to
+`evaluate`. The pixels are identical to the cover, so only Layer 1 can detect
+these.
+
 Missing input or invalid report data returns exit code 2.
 
 Benchmark values include extraction, hashing and artifact writes. Results record
