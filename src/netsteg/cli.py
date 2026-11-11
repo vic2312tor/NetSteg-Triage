@@ -46,13 +46,15 @@ def _verify(args) -> int:
     return 0 if res["intact"] else 3
 
 
-def _extract(args, protocols=("http", "smtp", "carve")) -> int:
+def _extract(args, protocols=("http", "smtp", "ftp", "smb", "carve")) -> int:
     from pathlib import Path
 
     from netsteg.extraction.artifacts import extract_pngs, match_manifest, score_against_manifest
     recs = extract_pngs(args.pcap, args.out, protocols=protocols)
     by = {k: sum(r["status"] == k for r in recs) for k in ("complete", "truncated", "corrupt")}
-    per = ", ".join(f"{p} {sum(r['discovered_by'] == p for r in recs)}" for p in ("http", "smtp", "carver"))
+    found = {p: sum(r["discovered_by"] == p for r in recs) for p in ("http", "smtp", "ftp", "smb", "carver")}
+    # HTTP, SMTP and the carver are always shown; FTP and SMB (Tier 3) only when they found something.
+    per = ", ".join(f"{p} {n}" for p, n in found.items() if n or p in ("http", "smtp", "carver"))
     print(f"PNGs recovered: {len(recs)}  ({per}; complete {by['complete']}, truncated {by['truncated']}, "
           f"corrupt {by['corrupt']})")
     print(f"  Artifacts and records in {args.out}/")
@@ -176,9 +178,12 @@ def main(argv=None) -> int:
     v.set_defaults(func=_verify)
 
     for name, protos, helptext in (
-            ("extract", ("http", "smtp", "carve"), "recover PNGs: HTTP, SMTP, then signature carving"),
+            ("extract", ("http", "smtp", "ftp", "smb", "carve"),
+             "recover PNGs: HTTP, SMTP, FTP, SMB, then signature carving"),
             ("extract-http", ("http",), "HTTP only"),
             ("extract-smtp", ("smtp",), "SMTP only"),
+            ("extract-ftp", ("ftp",), "FTP only (Tier 3)"),
+            ("extract-smb", ("smb",), "SMB2/3 only (Tier 3)"),
             ("carve", ("carve",), "signature carving only (condition C3 comparison)")):
         e = sub.add_parser(name, help=helptext)
         e.add_argument("pcap")
