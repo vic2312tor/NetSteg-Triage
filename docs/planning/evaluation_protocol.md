@@ -1,9 +1,8 @@
 # Evaluation Protocol (T-015)
 
-**Project:** NetSteg-Triage (Group 6) · **Owner:** Audrey Gideon (WS5) · **Due:** Fri 23 Oct 2026
+ **Owner:** Audrey Gideon (WS5) · 
 **Status:** Draft for team review. **[PROPOSED]** = my suggestion, needs agreement. **[TO CONFIRM]** = needs an answer from the named teammate. Thresholds for H1 to H5 are in `metrics_signoff.md` (T-005) and are not repeated here.
 
-> Citations marked **V** were checked against the publication's record while drafting (title, authors, venue). Citations marked **C** come from the proposal's reference list and must be checked against the original before submission (see Section 11).
 
 ---
 
@@ -33,11 +32,11 @@ This protocol states how every claim in the final report will be measured, so re
 | Metric | Definition | Used for | Source |
 |---|---|---|---|
 | Detection rate (TPR) at 1% FPR | Share of stego images flagged at the frozen cut-off | Headline for RQ2, RQ3 | Proposal Section 7 |
-| ROC-AUC | Probability a random stego image outscores a random cover | RQ2, RQ3, RQ4 | Fawcett (2006), C |
-| Minimum average error P_E | Lowest average of false-alarm and missed-detection rates over all cut-offs | RQ2 | Standard steganalysis measure; confirm definition in Pevný et al. (2010), V |
+| ROC-AUC | Probability a random stego image outscores a random cover | RQ2, RQ3, RQ4 | Fawcett (2006),  |
+| Minimum average error P_E | Lowest average of false-alarm and missed-detection rates over all cut-offs | RQ2 | Standard steganalysis measure; confirm definition in Pevný et al. (2010),  |
 | Byte-exact recovery rate | Share of manifest images whose carved SHA-256 equals the manifest SHA-256 | RQ1 | Proposal Section 7 |
 | Share of stego found in top 1%, 5%, 10% | Of all stego images, the fraction ranked in that top slice | RQ5 | Proposal Section 7 |
-| Precision at top k and PR-AUC | Of the flagged or top-ranked images, the fraction that are stego | RQ5 | Saito & Rehmsmeier (2015), V |
+| Precision at top k and PR-AUC | Of the flagged or top-ranked images, the fraction that are stego | RQ5 | Saito & Rehmsmeier (2015),  |
 | Confusion matrix | Counts at the chosen operating threshold | All | Proposal Section 7 |
 
 Accuracy on a balanced set is reported for comparison with other papers but is **never** the basis for a conclusion.
@@ -53,9 +52,9 @@ Investigators meet stego images rarely, so the balanced test set overstates how 
 
 ## 6. Statistical protocol
 
-- **Confidence intervals:** 1,000 bootstrap resamples, 95% percentile interval. [Proposal Section 7; Efron & Tibshirani, 1993, C]
+- **Confidence intervals:** 1,000 bootstrap resamples, 95% percentile interval. [Proposal Section 7; Efron & Tibshirani, 1993, ]
 - **Resample covers, not images.** Each resample draws `cover_id` groups with replacement and keeps all images in a drawn group, because stego versions of one cover are correlated. [PROPOSED]
-- **Comparing detectors (RQ3):** the **exact McNemar test** on paired correctness (right or wrong at the frozen threshold) for the fused score versus the best single layer. Dietterich (1998, V) compared statistical tests for classifier comparison, and McNemar's test is the one the proposal adopts because detectors are evaluated once on a fixed test set. Confirm the paper's conclusion about its error rate before quoting it. The "best single layer" is chosen on `val`, never on `test`.
+- **Comparing detectors (RQ3):** the **exact McNemar test** on paired correctness (right or wrong at the frozen threshold) for the fused score versus the best single layer. Dietterich (1998, ) compared statistical tests for classifier comparison, and McNemar's test is the one the proposal adopts because detectors are evaluated once on a fixed test set. Confirm the paper's conclusion about its error rate before quoting it. The "best single layer" is chosen on `val`, never on `test`.
 - **Effect sizes:** a p-value is always accompanied by the difference in detection rate and its 95% interval.
 - **Significance level:** 0.05 for headline comparisons. [PROPOSED]
 - **Many conditions:** results for individual embedding methods and payload rates are **exploratory** and reported with intervals, not used for claims. If any are claimed, apply a multiple-comparison correction such as Holm. [PROPOSED]
@@ -103,12 +102,12 @@ Feeds T-035, T-037 and T-041: per-layer metrics table, breakdown by method and p
 
 | Reference | Status |
 |---|---|
-| Pevný, T., Bas, P., & Fridrich, J. (2010). Steganalysis by subtractive pixel adjacency matrix. *IEEE Transactions on Information Forensics and Security, 5*(2), 215–224. | **V** |
-| Saito, T., & Rehmsmeier, M. (2015). The precision-recall plot is more informative than the ROC plot when evaluating binary classifiers on imbalanced datasets. *PLOS ONE, 10*(3), e0118432. | **V** |
-| Dietterich, T. G. (1998). Approximate statistical tests for comparing supervised classification learning algorithms. *Neural Computation, 10*(7), 1895–1924. | **V** |
-| Ker, A. D., Bas, P., Böhme, R., Cogranne, R., Craver, S., Filler, T., Fridrich, J., & Pevný, T. (2013). Moving steganography and steganalysis from the laboratory into the real world. *Proceedings of the ACM IH&MMSec*, 45–58. | **V** |
-| Bas, P., Filler, T., & Pevný, T. (2011). "Break our steganographic system": The ins and outs of organizing BOSS. *Information Hiding (IH 2011)*, LNCS 6958, 59–70. | C |
-| Fawcett, T. (2006). An introduction to ROC analysis. *Pattern Recognition Letters, 27*(8), 861–874. | C |
-| Efron, B., & Tibshirani, R. J. (1993). *An introduction to the bootstrap.* Chapman & Hall. | C |
+| Pevný, T., Bas, P., & Fridrich, J. (2010). Steganalysis by subtractive pixel adjacency matrix. *IEEE Transactions on Information Forensics and Security, 5*(2), 215–224.  |
+| Saito, T., & Rehmsmeier, M. (2015). The precision-recall plot is more informative than the ROC plot when evaluating binary classifiers on imbalanced datasets. *PLOS ONE, 10*(3), e0118432. |
+| Dietterich, T. G. (1998). Approximate statistical tests for comparing supervised classification learning algorithms. *Neural Computation, 10*(7), 1895–1924. |
+| Ker, A. D., Bas, P., Böhme, R., Cogranne, R., Craver, S., Filler, T., Fridrich, J., & Pevný, T. (2013). Moving steganography and steganalysis from the laboratory into the real world. *Proceedings of the ACM IH&MMSec*, 45–58. |
+| Bas, P., Filler, T., & Pevný, T. (2011). "Break our steganographic system": The ins and outs of organizing BOSS. *Information Hiding (IH 2011)*, LNCS 6958, 59–70. |
+| Fawcett, T. (2006). An introduction to ROC analysis. *Pattern Recognition Letters, 27*(8), 861–874. |
+| Efron, B., & Tibshirani, R. J. (1993). *An introduction to the bootstrap.* Chapman & Hall. |
 
-Before submission, open each **C** item, confirm the details above, and check that the specific claim made about it in this document is what the source actually says.
+
