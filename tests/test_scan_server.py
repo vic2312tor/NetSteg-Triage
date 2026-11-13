@@ -49,7 +49,7 @@ def test_http_upload_and_cross_site_refusal(tmp_path):
     try:
         req = urllib.request.Request(base + "/api/scan", data=photo_png(4), method="POST",
                                      headers={"X-Filename": "a%20b.png"})
-        assert "scanned" in json.loads(urllib.request.urlopen(req).read())["message"]
+        assert "scan as U-000001" in json.loads(urllib.request.urlopen(req).read())["message"]
         page = urllib.request.urlopen(base + "/").read().decode()
         assert "a b.png" in page
         assert urllib.request.urlopen(base + "/artifacts/U-000001.png").read().startswith(b"\x89PNG")
@@ -156,3 +156,21 @@ def test_first_account_can_be_created_from_the_page(tmp_path):
     finally:
         httpd.shutdown()
         httpd.server_close()
+
+
+def test_scan_types_run_the_right_layers_and_upgrade(tmp_path):
+    s = ScanSession(tmp_path / "s")
+    assert s.available_types() == ["quick", "standard"]          # no model loaded: Deep is off
+    with pytest.raises(ValueError, match="Deep scan needs"):
+        s.scan("a.png", photo_png(8), scan_type="deep")
+    with pytest.raises(ValueError, match="unknown scan type"):
+        s.scan("a.png", photo_png(8), scan_type="turbo")
+    hidden = embed(photo_png(9), "lsb_replacement", 0.8, seed=2)
+    assert "Quick scan as U-000001" in s.scan("h.png", hidden, scan_type="quick")
+    assert {d["layer"] for d in s.detections} == {"structural"}
+    assert "upgraded to a Standard scan" in s.scan("h.png", hidden, scan_type="standard")
+    assert {d["layer"] for d in s.detections} == {"structural", "chi_square", "rs", "spa"}
+    assert len(s.detections) == 4                                   # structural not run twice
+    assert "already scanned" in s.scan("h.png", hidden, scan_type="quick")
+    assert s.artifacts[0]["scan_type"] == "standard"
+    assert "STANDARD" in (tmp_path / "s" / "report.html").read_text()

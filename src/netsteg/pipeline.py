@@ -50,8 +50,13 @@ def _load_ml(model: str | Path | None):
         return None, f"Layer 3 (ML) skipped: {exc}"
 
 
-def detect_one(path: str | Path, artifact_id: str, ml=None) -> tuple[list[dict], list[str]]:
-    """Run every available layer on one PNG.
+LAYER_GROUPS = ("structural", "classical", "ml")
+
+
+def detect_one(path: str | Path, artifact_id: str, ml=None,
+               groups=LAYER_GROUPS) -> tuple[list[dict], list[str]]:
+    """Run every available layer on one PNG (or only the layer ``groups`` given:
+    ``structural``, ``classical`` = chi-square + RS + SPA, ``ml``).
 
     Returns ``(detection_records, errors)``. Each layer is isolated so one failure
     does not lose the others; ``errors`` holds a short line per failed layer.
@@ -67,9 +72,11 @@ def detect_one(path: str | Path, artifact_id: str, ml=None) -> tuple[list[dict],
         except Exception as exc:
             errors.append(f"{artifact_id} {label}: {exc}")
 
-    run(lambda: structural.validate_png(path, artifact_id), "structural")
-    run(lambda: classical.detection_results(path, artifact_id), "classical")
-    if ml is not None:
+    if "structural" in groups:
+        run(lambda: structural.validate_png(path, artifact_id), "structural")
+    if "classical" in groups:
+        run(lambda: classical.detection_results(path, artifact_id), "classical")
+    if ml is not None and "ml" in groups:
         run(lambda: ml.predict(path, artifact_id), "ml")
     return records, errors
 
@@ -105,7 +112,8 @@ def report_details(artifacts, detections, triage, op_model=None, out_dir=None) -
                     "first_seen": a.get("first_seen"), "size_bytes": a.get("size_bytes"),
                     "width": a.get("width"), "height": a.get("height"),
                     "discovered_by": a.get("discovered_by"), "also_found_by": a.get("also_found_by") or [],
-                    "status": a.get("status"),
+                    "status": a.get("status"), "scan_type": a.get("scan_type"),
+                    "scanned_by": a.get("scanned_by"),
                     "validation": {k: v.get(k) for k in ("trailing_bytes", "crc_errors", "chunk_types")},
                     "layers": layers}
     return out

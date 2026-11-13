@@ -28,6 +28,14 @@ from urllib.parse import unquote, urlparse
 
 MAX_BYTES = 200 * 1024 * 1024
 PNG_SIG = b"\x89PNG\r\n\x1a\n"
+# What each scan type runs. Quick = structural only (decisive, instant); Standard adds
+# the classical LSB statistics; Deep adds the trained model (Layer 3).
+SCAN_TYPES = {
+    "quick": ("structural",),
+    "standard": ("structural", "classical"),
+    "deep": ("structural", "classical", "ml"),
+}
+SCAN_LABELS = {"quick": "Quick", "standard": "Standard", "deep": "Deep"}
 PCAP_MAGIC = (b"\xd4\xc3\xb2\xa1", b"\xa1\xb2\xc3\xd4", b"\x4d\x3c\xb2\xa1", b"\xa1\xb2\x3c\x4d", b"\x0a\x0d\x0d\x0a")
 
 
@@ -65,13 +73,16 @@ class ScanSession:
         return f"U-{len(self.artifacts) + 1:06d}"
 
     def describe(self) -> str:
-        layers = ["structural", "chi-square", "RS", "SPA"] + (["ML"] if self.ml is not None else [])
-        txt = "Local scan · layers: " + ", ".join(layers)
+        txt = "Local scan · model: " + ("loaded" if self.ml is not None else "none (Deep scan off)")
         txt += " · thresholds: " + (Path(self.thresholds_path).name if self.op_model else "built-in")
         return txt
 
     # -- scanning
-    def _add_png(self, data: bytes, filename: str, origin: dict, user: str | None = None) -> dict | None:
+    def available_types(self) -> list[str]:
+        return [t for t in SCAN_TYPES if t != "deep" or self.ml is not None]
+
+    def _add_png(self, data: bytes, filename: str, origin: dict, user: str | None = None,
+                 scan_type: str = "standard") -> dict:
         import hashlib
 
         from netsteg.extraction.artifacts import png_size
@@ -79,9 +90,19 @@ class ScanSession:
         from netsteg.pipeline import detect_one
 
         sha = hashlib.sha256(data).hexdigest()
+        groups = SCAN_TYPES[scan_type]
         dup = next((a for a in self.artifacts if a["sha256"] == sha), None)
         if dup is not None:
-            return None
+            have = SCAN_TYPES.get(dup.get("scan_type", "deep"), SCAN_TYPES["deep"])
+            missing = tuple(g for g in groups if g not in have)
+            if not missing:
+                return {"artifact_id": dup["artifact_id"], "status": "duplicate", "errors": []}
+            dets, errs = detect_one(dup["path"], dup["artifact_id"], self.ml, missing)
+            self.detections.extend(dets)
+            dup["scan_type"] = scan_type
+            dup.setdefault("rescanned", []).append({"by": user, "scan_type": scan_type,
+                                                    "at": datetime.now(timezone.utc).isoformat(timespec="seconds")})
+            return {"artifact_id": dup["artifact_id"], "status": "upgraded", "errors": errs}
         aid = self._next_id()
         path = self.root / "artifacts" / f"{aid}.png"
         path.write_bytes(data)
@@ -91,27 +112,37 @@ class ScanSession:
                "size_bytes": len(data), "width": w, "height": h, "status": v.status,
                "validation": v.as_dict(), "pcap_sha256": None, "stream_id": None,
                "first_seen": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-               "scanned_by": user, **origin}
-        dets, errs = detect_one(path, aid, self.ml)
+               "scanned_by": user, "scan_type": scan_type, **origin}
+        dets, errs = detect_one(path, aid, self.ml, groups)
         self.artifacts.append(rec)
         self.detections.extend(dets)
-        return {"artifact_id": aid, "errors": errs}
+        return {"artifact_id": aid, "status": "new", "errors": errs}
 
-    def scan(self, name: str, data: bytes, user: str | None = None) -> str:
+    def scan(self, name: str, data: bytes, user: str | None = None, scan_type: str = "standard") -> str:
         """Scan one uploaded file; returns a one-line summary for the page."""
+        import time as _t
+
+        if scan_type not in SCAN_TYPES:
+            raise ValueError(f"unknown scan type {scan_type!r}; use quick, standard or deep")
+        if scan_type not in self.available_types():
+            raise ValueError("Deep scan needs a trained model: run `netsteg demo` once, or start with --model")
+        t0 = _t.time()
         with self.lock:
+            label = SCAN_LABELS[scan_type]
             if data.startswith(PNG_SIG):
                 r = self._add_png(data, name, {"protocol": "upload", "src": "local file", "dst": "-",
-                                               "discovered_by": "upload"}, user)
-                msg = "already scanned (same SHA-256)" if r is None else f"scanned as {r['artifact_id']}"
+                                               "discovered_by": "upload"}, user, scan_type)
+                msg = {"new": f"{label} scan as {r['artifact_id']}",
+                       "upgraded": f"{r['artifact_id']} upgraded to a {label} scan",
+                       "duplicate": f"already scanned as {r['artifact_id']} (same SHA-256)"}[r["status"]]
             elif data[:4] in PCAP_MAGIC:
-                msg = self._scan_pcap(name, data, user)
+                msg = self._scan_pcap(name, data, user, scan_type)
             else:
                 raise ValueError("not a PNG or a pcap/pcapng capture (JPEG and other formats are not analysed)")
             self.render()
-            return msg
+            return f"{msg} ({_t.time() - t0:.1f} s)"
 
-    def _scan_pcap(self, name: str, data: bytes, user: str | None = None) -> str:
+    def _scan_pcap(self, name: str, data: bytes, user: str | None = None, scan_type: str = "standard") -> str:
         from netsteg.extraction.artifacts import extract_pngs
 
         tmp = self.root / "_pcap"
@@ -122,18 +153,20 @@ class ScanSession:
         cap.write_bytes(data)
         try:
             found = extract_pngs(cap, tmp / "out")
-            new = 0
+            new = upgraded = 0
             for a in found:
                 body = Path(a["path"]).read_bytes()
                 origin = {k: a.get(k) for k in ("protocol", "src", "dst", "discovered_by", "also_found_by",
                                                 "stream_id", "pcap_sha256", "first_seen", "uri")}
                 origin["capture"] = name
-                if self._add_png(body, a.get("filename") or a.get("uri") or f"{name}:{a['artifact_id']}",
-                                 origin, user) is not None:
-                    new += 1
+                r = self._add_png(body, a.get("filename") or a.get("uri") or f"{name}:{a['artifact_id']}",
+                                  origin, user, scan_type)
+                new += r["status"] == "new"
+                upgraded += r["status"] == "upgraded"
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
-        return f"{len(found)} PNG(s) carved from the capture, {new} new"
+        extra = f", {upgraded} upgraded" if upgraded else ""
+        return f"{SCAN_LABELS[scan_type]} scan: {len(found)} PNG(s) carved from the capture, {new} new{extra}"
 
     # -- analyst decisions (kept on the server so they carry the analyst's name)
     def decisions(self) -> dict:
@@ -254,6 +287,7 @@ def make_handler(session: ScanSession, users=None, sessions=None):
                 return self._json(401, {"error": "sign in first"}) if path.startswith("/api/") else self._redirect("/login")
             if path == "/api/state":
                 return self._json(200, {"user": user, "login": login_required(), "can_setup": users is not None,
+                                        "scan_types": session.available_types(),
                                         "decisions": session.decisions()})
             if path in ("/", "/index.html", "/report.html"):
                 target = session.root / "report.html"
@@ -330,14 +364,14 @@ def make_handler(session: ScanSession, users=None, sessions=None):
             data = self.rfile.read(n)
             name = Path(unquote(self.headers.get("X-Filename") or "upload")).name[:200] or "upload"
             try:
-                msg = session.scan(name, data, user)
+                msg = session.scan(name, data, user, (self.headers.get("X-Scan-Type") or "standard").lower())
             except ValueError as exc:
                 return self._json(415, {"error": str(exc)})
             except Exception as exc:                     # keep the server up; report the failure
                 return self._json(500, {"error": f"scan failed: {exc}"})
             import hashlib
             auth.audit(session.root, user, "scan", filename=name, sha256=hashlib.sha256(data).hexdigest(),
-                       bytes=len(data), result=msg)
+                       bytes=len(data), scan_type=(self.headers.get("X-Scan-Type") or "standard").lower(), result=msg)
             return self._json(200, {"message": msg})
 
     return Handler

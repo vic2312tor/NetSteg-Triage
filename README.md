@@ -157,6 +157,11 @@ each is scanned by every layer and ranked in the same interactive report. It use
 the model and thresholds from `demo_run/` if you ran the demo (or pass `--model`
 and `--thresholds`). Only PNG is analysed; other formats are refused, not converted.
 
+**Scan types:** pick one above the drop zone. **Quick** runs the structural checks
+only (instant), **Standard** adds chi-square, RS and SPA, **Deep** adds the ML model
+(needs a trained model). Each result is tagged with its type; dropping the same file
+again with a deeper type upgrades it in place.
+
 **Sign-in:** click **Set up sign-in** (top right of the scan page) to create the first account, or add accounts from the terminal. Once one exists, everyone must sign in:
 
 ```bash

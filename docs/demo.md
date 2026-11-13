@@ -23,7 +23,7 @@ Check the last lines read `recovered 16/16` and `8/9 flagged`. Open
 | 3:30 | Bridget | `report.html`: click **High Suspicion**, then row #1; press ↓ to step through, **E** to escalate | The analyst view: click any image to see it, every layer's score against where it fires, source → destination and the SHA-256 for chain of custody. Escalate or dismiss, then **Export decisions (CSV)**. |
 | 5:00 | Audrey | Rows 3–5 (structural) | "Data after the image end, a private chunk, a big text chunk: decisive on their own, caught every time, including inside an HTTP upload." |
 | 6:00 | Natasha / Shiella | **Show answer key**, click rows #6 and #10 | Row 6: a clean image flagged by chi-square. Row 10: two-bit LSB at 0.2 bpp missed. LSB matching at 0.1 bpp only medium. "This is why thresholds are set from data, and why our evaluation reports rates with confidence intervals." |
-| 6:45 | Victor | `netsteg scan` in a second terminal; drop in a PNG from the audience or your own laptop | "Any image, any capture: drop it in and it's ranked with the rest." |
+| 6:45 | Victor | `netsteg scan` in a second terminal; drop a stego PNG with **Quick** (LOW, pixels not tested), then again with **Deep** (HIGH) | "Quick checks the file structure in milliseconds; Deep runs every layer. Same file, different depth." |
 | 7:30 | Victor | Close | Results on BOSSbase/RAISE come in the report; what's next. |
 
 ## What the numbers mean (say it if asked)

@@ -349,6 +349,22 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
     .drop .sub { color: var(--text-muted); font-size: .85rem; margin: .35rem 0 .9rem; }
     .drop .actions { display: flex; gap: .6rem; justify-content: center; flex-wrap: wrap; }
     .drop .btn.primary { border-color: var(--accent); color: var(--accent); }
+    .types { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .6rem; max-width: 820px; margin: 0 auto 1rem; }
+    .type { text-align: left; background: var(--card-bg); border: 1px solid var(--border); border-radius: 8px; padding: .7rem .85rem;
+            color: var(--text); font: inherit; cursor: pointer; }
+    .type b { display: block; font-size: .95rem; margin-bottom: .2rem; }
+    .type span { display: block; color: var(--text-muted); font-size: .78rem; line-height: 1.35; }
+    .type.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+    .type.on b { color: var(--accent); }
+    .type:disabled { opacity: .45; cursor: not-allowed; }
+    .scan-badge { font-size: .62rem; padding: .12rem .45rem; margin-left: .4rem; vertical-align: middle; }
+    .scan-quick { background: #1e293b; color: #cbd5e1; }
+    .scan-standard { background: rgba(56,189,248,.12); color: var(--accent); }
+    .scan-deep { background: rgba(167,139,250,.15); color: #c4b5fd; }
+    .layer.notrun { opacity: .55; border-style: dashed; }
+    .partial { margin: .2rem 0 .8rem; padding: .55rem .75rem; border-radius: 8px; font-size: .82rem;
+               background: rgba(245,158,11,.1); border: 1px solid rgba(245,158,11,.4); color: #fcd34d; }
+    @media (max-width: 720px) { .types { grid-template-columns: 1fr; } }
     #upStatus { margin-top: .8rem; font-size: .85rem; color: var(--text-muted); white-space: pre-line; }
     #upStatus .err { color: var(--high); }
     header.top { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; flex-wrap: wrap; }
@@ -378,6 +394,17 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
   <section class="drop" id="drop">
     <strong>Drop PNG images or a capture (.pcap / .pcapng) here</strong>
     <div class="sub">Scanned on this computer by every layer, then ranked with everything already scanned. Nothing leaves this machine.</div>
+    <div class="types" role="radiogroup" aria-label="Scan type">
+      <button type="button" class="type" data-type="quick" role="radio">
+        <b>Quick</b><span>Structural checks only: data after the image end, hidden chunks, broken files. Instant.</span>
+      </button>
+      <button type="button" class="type" data-type="standard" role="radio">
+        <b>Standard</b><span>+ chi-square, RS and SPA: finds pixel (LSB) hiding. About a second per image.</span>
+      </button>
+      <button type="button" class="type" data-type="deep" role="radio">
+        <b>Deep</b><span>+ the trained ML model: every layer. Slowest, most thorough.</span>
+      </button>
+    </div>
     <div class="actions">
       <button class="btn primary" type="button" id="pick">Choose files…</button>
       <button class="btn" type="button" id="clearAll">Clear all</button>
@@ -453,7 +480,7 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
     data-proto="{{ prov.get('protocol', '') }}">
               <td><strong>#{{ r.get('rank', '-') }}</strong></td>
               <td><code>{{ aid }}</code></td>
-              <td>{{ fname or '-' }}</td>
+              <td>{{ fname or '-' }}{% if d.get('scan_type') %}<span class="badge scan-badge scan-{{ d.get('scan_type') }}">{{ d.get('scan_type')|upper }}</span>{% endif %}</td>
               <td class="truth">{{ answer_key.get(aid, '') }}</td>
               <td><span class="badge {{ tier_class }}">{{ tier.upper() }}</span></td>
               <td>
@@ -634,8 +661,18 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
 
       var Ls = document.getElementById('dLayers'); Ls.textContent = '';
       var layers = d.layers || [];
-      if (!layers.length) Ls.appendChild(el('div', 'text-muted', 'Per-layer detail not included in this report.'));
+      var NOTE = { quick: 'Quick scan: only structural checks ran. A low score means no structural anomaly, not that the pixels are clean. Re-drop the file with Standard or Deep to test for LSB hiding.',
+                   standard: 'Standard scan: the ML layer did not run. Re-drop the file with Deep to add it.' };
+      if (NOTE[d.scan_type]) Ls.appendChild(el('div', 'partial', NOTE[d.scan_type]));
+      if (!layers.length && !d.scan_type) Ls.appendChild(el('div', 'text-muted', 'Per-layer detail not included in this report.'));
       layers.forEach(function (L) { Ls.appendChild(layerBox(L)); });
+      if (d.scan_type) {
+        var ran = {}; layers.forEach(function (L) { ran[L.layer] = 1; });
+        ['chi_square', 'rs', 'spa', 'ml'].forEach(function (n) {
+          if (!ran[n]) { var b = el('div', 'layer notrun'); var t = el('div', 'layer-top'); t.appendChild(el('span', 'layer-name', n));
+            t.appendChild(el('span', 'text-muted', 'not run in a ' + d.scan_type + ' scan')); b.appendChild(t); Ls.appendChild(b); }
+        });
+      }
 
       var dl = document.getElementById('dProv'); dl.textContent = '';
       addRow(dl, 'SHA-256', r.sha256);
@@ -645,6 +682,8 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
       addRow(dl, 'Size', d.size_bytes != null ? d.size_bytes.toLocaleString() + ' bytes' : null);
       addRow(dl, 'Dimensions', d.width ? d.width + ' × ' + d.height : null);
       addRow(dl, 'Recovery status', d.status);
+      addRow(dl, 'Scan type', d.scan_type ? d.scan_type.charAt(0).toUpperCase() + d.scan_type.slice(1) : null);
+      addRow(dl, 'Scanned by', d.scanned_by);
       var v = d.validation || {};
       addRow(dl, 'Bytes after IEND', v.trailing_bytes); addRow(dl, 'CRC errors', v.crc_errors); addRow(dl, 'PNG chunks', v.chunk_types);
       addRow(dl, 'Capture SHA-256', p.pcap_sha256);
@@ -749,6 +788,7 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
           rows.forEach(function (tr) { paintDecision(tr); tr._hay = haystack(tr); });
           if (st.user) { document.getElementById('whoName').textContent = st.user; document.getElementById('who').hidden = false; }
           else if (!st.login && st.can_setup) document.getElementById('setupLink').hidden = false;
+          if (st.scan_types && window.__netstegTypes) window.__netstegTypes(st.scan_types);
           if (state.open) openDetail(state.open);
           apply();
         }).catch(function () {});
@@ -757,14 +797,33 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
     var drop = document.getElementById('drop');
     if (drop) {
       var input = document.getElementById('files'), status = document.getElementById('upStatus');
+      var typeBtns = Array.prototype.slice.call(document.querySelectorAll('.type'));
+      var scanType = 'standard';
+      try { scanType = localStorage.getItem('netsteg-scan-type') || 'standard'; } catch (e) {}
+      function pickType(t) {
+        var btn = typeBtns.filter(function (b) { return b.dataset.type === t; })[0];
+        if (!btn || btn.disabled) t = 'standard';
+        scanType = t;
+        typeBtns.forEach(function (b) { var on = b.dataset.type === t; b.classList.toggle('on', on); b.setAttribute('aria-checked', on ? 'true' : 'false'); });
+        try { localStorage.setItem('netsteg-scan-type', t); } catch (e) {}
+      }
+      typeBtns.forEach(function (b) { b.addEventListener('click', function () { pickType(b.dataset.type); }); });
+      pickType(scanType);
+      window.__netstegTypes = function (avail) {
+        typeBtns.forEach(function (b) {
+          var ok = avail.indexOf(b.dataset.type) >= 0; b.disabled = !ok;
+          b.title = ok ? '' : 'Needs a trained model: run `netsteg demo` once, then restart netsteg scan.';
+        });
+        pickType(scanType);
+      };
       function say(msg, err) { var d = el('div', err ? 'err' : null, msg); status.appendChild(d); }
       function send(files) {
         files = Array.prototype.slice.call(files); if (!files.length) return;
-        status.textContent = ''; say('Scanning ' + files.length + ' file(s)…');
+        status.textContent = ''; say(scanType.charAt(0).toUpperCase() + scanType.slice(1) + ' scan of ' + files.length + ' file(s)…');
         var ok = 0, chain = Promise.resolve();
         files.forEach(function (f) {
           chain = chain.then(function () {
-            return fetch('/api/scan', { method: 'POST', headers: { 'X-Filename': encodeURIComponent(f.name) }, body: f })
+            return fetch('/api/scan', { method: 'POST', headers: { 'X-Filename': encodeURIComponent(f.name), 'X-Scan-Type': scanType }, body: f })
               .then(function (r) { if (r.status === 401) { location.href = '/login'; throw 'signed out'; } return r.json().then(function (j) { return { r: r, j: j }; }); })
               .then(function (x) {
                 if (x.r.ok) { ok++; say('✓ ' + f.name + ': ' + x.j.message); }
