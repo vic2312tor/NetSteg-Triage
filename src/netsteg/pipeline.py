@@ -75,7 +75,8 @@ def detect_one(path: str | Path, artifact_id: str, ml=None) -> tuple[list[dict],
 
 
 def run_triage(pcap: str | Path, out_dir: str | Path, model: str | Path | None = None,
-               calibration: str | Path | None = None) -> dict:
+               calibration: str | Path | None = None,
+               thresholds: str | Path | None = None) -> dict:
     """Run the whole pipeline on one PCAP and write the report. Returns a summary.
 
     Writes into ``out_dir``: the carved ``artifacts/``, ``artifacts.jsonl`` and
@@ -102,7 +103,14 @@ def run_triage(pcap: str | Path, out_dir: str | Path, model: str | Path | None =
         for d in detections:
             f.write(json.dumps(d) + "\n")
 
-    triage = fuse(detections, artifacts)
+    op_model, op_note = None, None
+    if thresholds:
+        # Per-layer fire points fitted on clean images (T-005); see scoring.operating_points.
+        from netsteg.scoring import operating_points as op
+        op_model = op.load(thresholds)
+        op_note = (f"Layer thresholds from {thresholds}: each fires on about "
+                   f"{op_model['target_fpr']:.0%} of clean images.")
+    triage = fuse(detections, artifacts, operating_points=op_model)
     cal_note = None
     if calibration:
         # Adds a "probability" beside each suspicion; the ranking is not changed (T-028).
@@ -125,7 +133,9 @@ def run_triage(pcap: str | Path, out_dir: str | Path, model: str | Path | None =
         "report_csv": str(out / "report.csv"),
         "triage_jsonl": str(out / "triage.jsonl"),
         "calibrated": bool(calibration),
-        "notes": ([ml_note] if ml_note else []) + ([cal_note] if cal_note else []) + errors,
+        "thresholds": str(thresholds) if thresholds else None,
+        "notes": ([ml_note] if ml_note else []) + ([op_note] if op_note else [])
+                 + ([cal_note] if cal_note else []) + errors,
     }
     (out / "run_summary.json").write_text(json.dumps(summary, indent=2) + "\n")
     return summary

@@ -6,11 +6,14 @@ Usage:
     netsteg extract capture.pcap --out results/C1 [--manifest m.csv --transfer-log t.csv]
     netsteg triage capture.pcap --out reports/run_001 [--model models/ml_layer.joblib]
                                 [--calibration models/calibration.json]
+                                [--thresholds models/thresholds.json]
     netsteg unranked capture.pcap --out results/run_001    (artifacts only, no scoring)
     netsteg report scored-records.json --out reports/scored
     netsteg benchmark capture.pcap --repeats 3 --out results/benchmark.json
     netsteg evaluate reports/run_001 --manifest data/stego/manifest.csv
     netsteg calibrate reports/train_run --manifest data/stego/manifest.csv --out models/calibration.json
+    netsteg thresholds reports/calib_run --manifest data/stego/manifest.csv --out models/thresholds.json
+    netsteg demo [--work demo_run] [--covers DIR] [--fresh]   (end-to-end demo, no download)
 """
 import argparse
 import json
@@ -87,7 +90,8 @@ def _extract(args, protocols=("http", "smtp", "ftp", "smb", "carve")) -> int:
 
 def _triage(args) -> int:
     from netsteg.pipeline import run_triage
-    s = run_triage(args.pcap, args.out, model=args.model, calibration=args.calibration)
+    s = run_triage(args.pcap, args.out, model=args.model, calibration=args.calibration,
+                   thresholds=args.thresholds)
     bt = s["by_tier"]
     print(f"Triaged {s['artifacts']} image(s) from {args.pcap}")
     print(f"  Layers run: {', '.join(s['layers_run'])}")
@@ -113,6 +117,20 @@ def _benchmark(args) -> int:
     return benchmark(args.pcap, args.out, args.repeats)
 
 
+def _thresholds(args) -> int:
+    from netsteg.scoring import operating_points as op
+    model = op.fit_from_run(args.run_dir, args.manifest, args.fpr, args.split)
+    path = op.save(model, args.out)
+    print(f"Layer thresholds at {model['target_fpr']:.1%} false positives "
+          f"(from {model['fitted_on']['clean_images']} clean images):")
+    for layer, spec in model["layers"].items():
+        print(f"  {layer:11s} fires above {spec['threshold']:.4f}  (clean median {spec['clean_median']:.4f})")
+    for w in model["warnings"]:
+        print(f"  Warning: {w}")
+    print(f"  Saved: {path}   (use: netsteg triage capture.pcap --thresholds {path})")
+    return 0
+
+
 def _calibrate(args) -> int:
     from netsteg.scoring import calibration as cal
     split = None if args.split == "all" else args.split
@@ -128,6 +146,12 @@ def _calibrate(args) -> int:
         print(f"  Note: {note}")
     print(f"  Saved: {path}   (use: netsteg triage capture.pcap --calibration {path})")
     return 0
+
+
+def _demo(args) -> int:
+    from netsteg.demo.run import run_demo
+    r = run_demo(args.work, covers_dir=args.covers, fresh=args.fresh)
+    return 0 if r["recovered"] == r["expected"] else 1
 
 
 def _evaluate(args) -> int:
@@ -197,7 +221,16 @@ def main(argv=None) -> int:
     t.add_argument("--out", default="reports/latest", help="output folder (default reports/latest)")
     t.add_argument("--model", help="trained Layer 3 model; without it L3 is skipped")
     t.add_argument("--calibration", help="calibration file from 'netsteg calibrate'; adds a probability")
+    t.add_argument("--thresholds", help="per-layer thresholds from 'netsteg thresholds' (set from clean images)")
     t.set_defaults(func=_triage)
+
+    th = sub.add_parser("thresholds", help="set each layer's fire point from clean images in a labelled run (T-005)")
+    th.add_argument("run_dir", help="output folder of a 'netsteg triage' run on labelled data")
+    th.add_argument("--manifest", required=True, help="dataset manifest (CSV or JSONL) with sha256 and label")
+    th.add_argument("--fpr", type=float, default=0.01, help="share of clean images each layer may fire on")
+    th.add_argument("--split", help="use only this manifest split (default: all)")
+    th.add_argument("--out", default="models/thresholds.json", help="where to write the thresholds file")
+    th.set_defaults(func=_thresholds)
 
     c = sub.add_parser("calibrate", help="fit suspicion-to-probability calibration from a labelled triage run")
     c.add_argument("run_dir", help="output folder of a 'netsteg triage' run on labelled data")
@@ -231,6 +264,12 @@ def main(argv=None) -> int:
     ev.add_argument("--bootstrap", type=int, default=1000, help="bootstrap replicates for the CIs (default 1000)")
     ev.add_argument("--seed", type=int, default=0)
     ev.set_defaults(func=_evaluate)
+
+    dm = sub.add_parser("demo", help="one-command demo: train, set thresholds, build a capture, triage and score it")
+    dm.add_argument("--work", default="demo_run", help="work folder, reused between runs (default demo_run)")
+    dm.add_argument("--covers", help="folder of your own cover photos (e.g. a BOSSbase subset) instead of the built-in ones")
+    dm.add_argument("--fresh", action="store_true", help="rebuild everything instead of reusing the cached model")
+    dm.set_defaults(func=_demo)
 
     args = parser.parse_args(argv)
     if args.command is None:

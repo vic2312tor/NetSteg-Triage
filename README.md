@@ -137,6 +137,23 @@ netsteg --help
 > [!IMPORTANT]
 > Install **tshark** (part of Wireshark) separately for the extraction stage.
 
+### ▶️ See it work in one command
+
+```bash
+pip install -e ".[demo]"     # adds scikit-image for the built-in sample photos
+netsteg demo                 # about 45 s the first time, a few seconds after that
+```
+
+`netsteg demo` trains Layer 3, sets each layer's threshold at 1% false positives
+on clean photos, writes a capture of HTTP downloads and uploads, SMTP mail, FTP
+and SMB transfers carrying 16 PNGs (9 with hidden data), triages it and prints
+each image's rank against the ground truth. Training, threshold and capture
+photos are three separate sets, so nothing is scored on images it was tuned on.
+Use `--covers DIR` for your own photos (e.g. a BOSSbase subset) and `--fresh` to
+rebuild. Outputs land in `demo_run/`; the HTML report is `demo_run/triage/report.html`.
+The demo shows the tool working; the project's measured results come from the
+evaluation on BOSSbase/RAISE. Run-of-show: [docs/demo.md](docs/demo.md).
+
 <details>
 <summary><b>📁 Repository layout</b></summary>
 
@@ -149,7 +166,8 @@ src/netsteg/
   lab/             dataset + stego generation + traffic scripts
   extraction/      PCAP → carved, hashed PNGs
   detection/       structural.py · classical.py · ml.py
-  scoring/         fused suspicion score
+  scoring/         fused suspicion score, thresholds, calibration
+  demo/            `netsteg demo`: capture builder + end-to-end run
   reporting/       HTML/CSV triage report
   evaluation/      metrics, confidence intervals, error analysis
   cli.py           `netsteg` command

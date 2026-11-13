@@ -13,6 +13,7 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest", "pytest-cov"]
+demo = ["scikit-image"]          # sample photos for `netsteg demo` (no download)
 
 [project.scripts]
 netsteg = "netsteg.cli:main"

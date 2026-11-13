@@ -41,3 +41,6 @@ data/lab_runs/
 
 # Evidence store created by `netsteg intake` (working copies + custody log)
 evidence/
+
+# `netsteg demo` work folder (model, capture, reports): regenerate, never commit
+demo_run/

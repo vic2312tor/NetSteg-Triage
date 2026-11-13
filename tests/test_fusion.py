@@ -62,10 +62,14 @@ def test_tiers_follow_thresholds():
 
 def test_provenance_carried_from_artifacts():
     artifacts = [{"artifact_id": "A-000001", "sha256": "deadbeef",
-                  "pcap_sha256": "cafe", "stream_id": 42, "protocol": "http"}]
+                  "pcap_sha256": "cafe", "stream_id": 42, "protocol": "http",
+                  "src": "203.0.113.10:80", "dst": "10.20.0.114:49159", "uri": "/images/a.png"}]
     r = fuse([det("A-000001", "ml", 0.9)], artifacts=artifacts)[0]
     assert r["sha256"] == "deadbeef"
-    assert r["provenance"] == {"pcap_sha256": "cafe", "stream_id": 42, "protocol": "http"}
+    # src/dst fill the report's Source and Destination columns.
+    assert r["provenance"] == {"pcap_sha256": "cafe", "stream_id": 42, "protocol": "http",
+                               "src": "203.0.113.10:80", "dst": "10.20.0.114:49159",
+                               "filename": "/images/a.png"}
 
 
 def test_strongest_score_kept_when_layer_repeats():
