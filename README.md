@@ -162,6 +162,15 @@ only (instant), **Standard** adds chi-square, RS and SPA, **Deep** adds the ML m
 (needs a trained model). Each result is tagged with its type; dropping the same file
 again with a deeper type upgrades it in place.
 
+**Sweep this computer:** on the scan page, type a folder (your home folder by default)
+and press **Start sweep**: every PNG under it is scanned in the background with the
+selected scan type, with live progress and a Cancel button, and high-risk images
+rise to the top. System and application folders, hidden folders and images smaller
+than 64×64 are skipped unless you tick *Include system & app folders* (they are
+mostly icons, which are not evidence and give unreliable pixel statistics). A Deep
+sweep of a whole home folder can take a long time; start with Quick or a single
+folder such as ~/Downloads. Each sweep is recorded in the **Audit log** tab.
+
 **Sign-in:** click **Set up sign-in** (top right of the scan page) to create the first account, or add accounts from the terminal. Once one exists, everyone must sign in:
 
 ```bash

@@ -113,7 +113,7 @@ def report_details(artifacts, detections, triage, op_model=None, out_dir=None) -
                     "width": a.get("width"), "height": a.get("height"),
                     "discovered_by": a.get("discovered_by"), "also_found_by": a.get("also_found_by") or [],
                     "status": a.get("status"), "scan_type": a.get("scan_type"),
-                    "scanned_by": a.get("scanned_by"),
+                    "scanned_by": a.get("scanned_by"), "source_path": a.get("source_path"),
                     "validation": {k: v.get(k) for k in ("trailing_bytes", "crc_errors", "chunk_types")},
                     "layers": layers}
     return out

@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import mimetypes
+import os
 import shutil
 import threading
 import time
@@ -36,7 +37,21 @@ SCAN_TYPES = {
     "deep": ("structural", "classical", "ml"),
 }
 SCAN_LABELS = {"quick": "Quick", "standard": "Standard", "deep": "Deep"}
+# Folders a sweep skips unless asked: operating-system and application resources hold
+# thousands of icons that are not evidence and would drown the ranking.
+SKIP_DIRS = {"Library", "System", "Applications", "Program Files", "Program Files (x86)", "Windows", "AppData",
+             "node_modules", "site-packages", "dist-packages", "__pycache__", "venv", ".venv", "Caches", "proc", "sys",
+             "dev", "usr", "bin", "sbin", "opt", "snap"}
+SKIP_SUFFIXES = (".app", ".framework", ".bundle", ".photoslibrary", ".xcassets", ".appex", ".plugin")
 PCAP_MAGIC = (b"\xd4\xc3\xb2\xa1", b"\xa1\xb2\xc3\xd4", b"\x4d\x3c\xb2\xa1", b"\xa1\xb2\x3c\x4d", b"\x0a\x0d\x0d\x0a")
+
+
+def _short(p: Path) -> str:
+    """A folder as an analyst would say it: ~/Downloads rather than /Users/victor/Downloads."""
+    try:
+        return "~/" + Path(p).resolve().relative_to(Path.home().resolve()).as_posix()
+    except ValueError:
+        return str(p)
 
 
 class ScanSession:
@@ -53,6 +68,9 @@ class ScanSession:
         if thresholds:
             from netsteg.scoring import operating_points as op
             self.op_model = op.load(thresholds)
+        self.sweep_state: dict = {"running": False}
+        self._sweep_cancel = threading.Event()
+        self.counts = {"high": 0, "medium": 0, "low": 0}
         self.artifacts = self._read("artifacts.jsonl")
         self.detections = self._read("detections.jsonl")
         self.render()
@@ -185,6 +203,102 @@ class ScanSession:
             (self.root / "decisions.json").write_text(json.dumps(d, indent=2) + "\n", encoding="utf-8")
             return d[artifact_id]
 
+    # -- sweep: scan every PNG under a folder on this computer, in the background
+    def sweep_start(self, folder: str, scan_type: str, user: str | None = None,
+                    include_system: bool = False, min_side: int = 64) -> dict:
+        root = Path(os.path.expanduser(folder or "~")).resolve()
+        if not root.is_dir():
+            raise ValueError(f"{root} is not a folder on this computer")
+        if scan_type not in self.available_types():
+            raise ValueError("Deep scan needs a trained model: run `netsteg demo` once, or start with --model")
+        if self.sweep_state.get("running"):
+            raise ValueError("a sweep is already running")
+        self._sweep_cancel.clear()
+        self.sweep_state = {"running": True, "root": _short(root), "root_full": str(root), "scan_type": scan_type, "by": user,
+                            "started": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                            "pngs_found": 0, "scanned": 0, "new": 0, "duplicates": 0, "skipped_small": 0,
+                            "errors": 0, "folders": 0, "current": "", "include_system": include_system,
+                            "min_side": min_side}
+        threading.Thread(target=self._sweep, args=(root, scan_type, user, include_system, min_side),
+                         daemon=True).start()
+        return self.sweep_state
+
+    def sweep_cancel(self) -> None:
+        self._sweep_cancel.set()
+
+    def _walk(self, root: Path, include_system: bool):
+        own = self.root.resolve()
+        for dirpath, dirnames, filenames in os.walk(root, onerror=lambda e: None):
+            here = Path(dirpath)
+            keep = []
+            for d in dirnames:
+                full = (here / d)
+                if full.resolve() == own or own in full.resolve().parents:
+                    continue                                   # never sweep our own evidence copies
+                if not include_system and (d.startswith(".") or d in SKIP_DIRS or d.endswith(SKIP_SUFFIXES)):
+                    continue
+                if os.path.islink(full):
+                    continue
+                keep.append(d)
+            dirnames[:] = sorted(keep)
+            self.sweep_state["folders"] += 1
+            for f in sorted(filenames):
+                if f.lower().endswith(".png"):
+                    yield here / f
+            if self._sweep_cancel.is_set():
+                return
+
+    def _sweep(self, root: Path, scan_type: str, user, include_system: bool, min_side: int) -> None:
+        import time as _t
+
+        from netsteg import auth
+        from netsteg.extraction.artifacts import png_size
+
+        st = self.sweep_state
+        auth.audit(self.root, user, "sweep_start", folder=str(root), scan_type=scan_type,
+                   include_system=include_system, min_side=min_side)
+        last_render = _t.time()
+        try:
+            for path in self._walk(root, include_system):
+                if self._sweep_cancel.is_set():
+                    break
+                st["pngs_found"] += 1
+                st["current"] = str(path)
+                try:
+                    if path.stat().st_size > MAX_BYTES:
+                        continue
+                    with open(path, "rb") as fh:
+                        head = fh.read(32)
+                    if not head.startswith(PNG_SIG):
+                        continue
+                    w, h = png_size(head)
+                    if w is not None and min(w, h) < min_side:
+                        st["skipped_small"] += 1
+                        continue
+                    data = path.read_bytes()
+                    origin = {"protocol": "disk", "src": _short(path.parent), "dst": "-", "discovered_by": "sweep",
+                              "source_path": str(path),
+                              "first_seen": datetime.fromtimestamp(path.stat().st_mtime, timezone.utc)
+                              .isoformat(timespec="seconds")}
+                    with self.lock:
+                        r = self._add_png(data, path.name, origin, user, scan_type)
+                        if _t.time() - last_render > 5:
+                            self.render()
+                            last_render = _t.time()
+                    st["scanned"] += 1
+                    st["new"] += r["status"] in ("new", "upgraded")
+                    st["duplicates"] += r["status"] == "duplicate"
+                except (OSError, ValueError):
+                    st["errors"] += 1
+        finally:
+            with self.lock:
+                self.render()
+            st.update({"running": False, "current": "", "cancelled": self._sweep_cancel.is_set(),
+                       "finished": datetime.now(timezone.utc).isoformat(timespec="seconds"), **self.counts})
+            auth.audit(self.root, user, "sweep_done", folder=str(root), scan_type=scan_type,
+                       pngs_found=st["pngs_found"], scanned=st["scanned"], high=self.counts["high"],
+                       cancelled=st["cancelled"])
+
     def reset(self) -> None:
         with self.lock:
             (self.root / "decisions.json").unlink(missing_ok=True)
@@ -200,6 +314,7 @@ class ScanSession:
         from netsteg.scoring.fusion import fuse, write_triage
 
         triage = fuse(self.detections, self.artifacts, operating_points=self.op_model) if self.artifacts else []
+        self.counts = {t: sum(r["tier"] == t for r in triage) for t in ("high", "medium", "low")}
         self._write("artifacts.jsonl", self.artifacts)
         self._write("detections.jsonl", self.detections)
         write_triage(triage, self.root / "triage.jsonl")
@@ -288,7 +403,14 @@ def make_handler(session: ScanSession, users=None, sessions=None):
             if path == "/api/state":
                 return self._json(200, {"user": user, "login": login_required(), "can_setup": users is not None,
                                         "scan_types": session.available_types(),
+                                        "home": str(Path.home()), "sweep": session.sweep_state,
                                         "decisions": session.decisions()})
+            if path == "/api/sweep":
+                return self._json(200, {**session.sweep_state, "counts": session.counts})
+            if path == "/api/audit":
+                p = session.root / "audit.jsonl"
+                rows = [json.loads(x) for x in p.read_text(encoding="utf-8").splitlines() if x.strip()] if p.exists() else []
+                return self._json(200, {"entries": rows[-1000:][::-1]})
             if path in ("/", "/index.html", "/report.html"):
                 target = session.root / "report.html"
             else:
@@ -344,9 +466,23 @@ def make_handler(session: ScanSession, users=None, sessions=None):
             if not ok:
                 return self._json(401, {"error": "sign in first"})
             if path == "/api/reset":
+                if session.sweep_state.get("running"):
+                    return self._json(409, {"error": "stop the sweep first"})
                 session.reset()
                 auth.audit(session.root, user, "reset")
                 return self._json(200, {"message": "cleared"})
+            if path == "/api/sweep":
+                try:
+                    body = json.loads(self.rfile.read(min(n, 65536)) or b"{}")
+                    st = session.sweep_start(str(body.get("path") or "~"),
+                                             str(body.get("scan_type") or "standard").lower(), user,
+                                             bool(body.get("include_system")), int(body.get("min_side", 64)))
+                except (ValueError, json.JSONDecodeError) as exc:
+                    return self._json(400, {"error": str(exc)})
+                return self._json(200, st)
+            if path == "/api/sweep/cancel":
+                session.sweep_cancel()
+                return self._json(200, {"message": "cancelling"})
             if path == "/api/decision":
                 try:
                     body = json.loads(self.rfile.read(min(n, 65536)) or b"{}")

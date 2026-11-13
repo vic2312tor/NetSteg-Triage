@@ -1,5 +1,6 @@
 """`netsteg scan`: the local upload-and-scan page."""
 import io
+from pathlib import Path
 import json
 import threading
 import urllib.error
@@ -174,3 +175,37 @@ def test_scan_types_run_the_right_layers_and_upgrade(tmp_path):
     assert "already scanned" in s.scan("h.png", hidden, scan_type="quick")
     assert s.artifacts[0]["scan_type"] == "standard"
     assert "STANDARD" in (tmp_path / "s" / "report.html").read_text()
+
+
+def test_sweep_finds_pngs_skips_system_tiny_and_own_folder(tmp_path):
+    import time
+
+    from netsteg.structural_variants import make_variant
+
+    home = tmp_path / "home"
+    (home / "Pictures" / "trip").mkdir(parents=True)
+    (home / "Library" / "Icons").mkdir(parents=True)
+    (home / "Tool.app" / "Contents").mkdir(parents=True)
+    (home / ".cache").mkdir()
+    (home / "Pictures" / "a.png").write_bytes(photo_png(20))
+    (home / "Pictures" / "trip" / "b.PNG").write_bytes(make_variant(photo_png(21), "post_iend"))
+    (home / "Pictures" / "tiny.png").write_bytes(photo_png(22, n=16))
+    (home / "Pictures" / "notes.txt").write_text("x")
+    (home / "Pictures" / "fake.png").write_bytes(b"not really a png")
+    for skipped in ("Library/Icons/i.png", "Tool.app/Contents/c.png", ".cache/h.png"):
+        (home / skipped).write_bytes(photo_png(23))
+    s = ScanSession(home / "scan_session")                       # session inside the swept folder
+    s.sweep_start(str(home), "quick", user="victor")
+    for _ in range(100):
+        if not s.sweep_state["running"]:
+            break
+        time.sleep(0.05)
+    st = s.sweep_state
+    assert not st["running"] and st["scanned"] == 2 and st["skipped_small"] == 1
+    assert sorted(a["filename"] for a in s.artifacts) == ["a.png", "b.PNG"]
+    assert st["high"] == 1                                       # the post-IEND payload
+    assert all(a["protocol"] == "disk" and a["scan_type"] == "quick" for a in s.artifacts)
+    with pytest.raises(ValueError):
+        s.sweep_start(str(tmp_path / "nope"), "quick")
+    log = (home / "scan_session" / "audit.jsonl").read_text()
+    assert "sweep_start" in log and "sweep_done" in log
