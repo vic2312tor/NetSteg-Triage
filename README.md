@@ -157,6 +157,18 @@ each is scanned by every layer and ranked in the same interactive report. It use
 the model and thresholds from `demo_run/` if you ran the demo (or pass `--model`
 and `--thresholds`). Only PNG is analysed; other formats are refused, not converted.
 
+**Sign-in:** add an analyst account and the scan page asks everyone to sign in:
+
+```bash
+netsteg users add victor        # prompts for a password (8+ characters)
+netsteg users list
+netsteg users remove victor     # with no accounts left, the page is open again
+```
+
+Passwords are stored only as salted PBKDF2 hashes in `scan_session/users.json`.
+Each scan, decision, sign-in and sign-out is written to `scan_session/audit.jsonl`
+with the analyst's name, and decisions show who made them and when.
+
 The demo shows the tool working; the project's measured results come from the
 evaluation on BOSSbase/RAISE. Run-of-show: [docs/demo.md](docs/demo.md).
 

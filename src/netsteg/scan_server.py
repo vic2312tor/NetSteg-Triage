@@ -19,6 +19,7 @@ import json
 import mimetypes
 import shutil
 import threading
+import time
 import webbrowser
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -70,7 +71,7 @@ class ScanSession:
         return txt
 
     # -- scanning
-    def _add_png(self, data: bytes, filename: str, origin: dict) -> dict | None:
+    def _add_png(self, data: bytes, filename: str, origin: dict, user: str | None = None) -> dict | None:
         import hashlib
 
         from netsteg.extraction.artifacts import png_size
@@ -89,27 +90,28 @@ class ScanSession:
         rec = {"artifact_id": aid, "sha256": sha, "path": str(path), "filename": filename,
                "size_bytes": len(data), "width": w, "height": h, "status": v.status,
                "validation": v.as_dict(), "pcap_sha256": None, "stream_id": None,
-               "first_seen": datetime.now(timezone.utc).isoformat(timespec="seconds"), **origin}
+               "first_seen": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+               "scanned_by": user, **origin}
         dets, errs = detect_one(path, aid, self.ml)
         self.artifacts.append(rec)
         self.detections.extend(dets)
         return {"artifact_id": aid, "errors": errs}
 
-    def scan(self, name: str, data: bytes) -> str:
+    def scan(self, name: str, data: bytes, user: str | None = None) -> str:
         """Scan one uploaded file; returns a one-line summary for the page."""
         with self.lock:
             if data.startswith(PNG_SIG):
                 r = self._add_png(data, name, {"protocol": "upload", "src": "local file", "dst": "-",
-                                               "discovered_by": "upload"})
+                                               "discovered_by": "upload"}, user)
                 msg = "already scanned (same SHA-256)" if r is None else f"scanned as {r['artifact_id']}"
             elif data[:4] in PCAP_MAGIC:
-                msg = self._scan_pcap(name, data)
+                msg = self._scan_pcap(name, data, user)
             else:
                 raise ValueError("not a PNG or a pcap/pcapng capture (JPEG and other formats are not analysed)")
             self.render()
             return msg
 
-    def _scan_pcap(self, name: str, data: bytes) -> str:
+    def _scan_pcap(self, name: str, data: bytes, user: str | None = None) -> str:
         from netsteg.extraction.artifacts import extract_pngs
 
         tmp = self.root / "_pcap"
@@ -127,14 +129,32 @@ class ScanSession:
                                                 "stream_id", "pcap_sha256", "first_seen", "uri")}
                 origin["capture"] = name
                 if self._add_png(body, a.get("filename") or a.get("uri") or f"{name}:{a['artifact_id']}",
-                                 origin) is not None:
+                                 origin, user) is not None:
                     new += 1
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
         return f"{len(found)} PNG(s) carved from the capture, {new} new"
 
+    # -- analyst decisions (kept on the server so they carry the analyst's name)
+    def decisions(self) -> dict:
+        p = self.root / "decisions.json"
+        return json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}
+
+    def decide(self, artifact_id: str, decision: str, note: str, user: str | None) -> dict:
+        if decision not in ("", "escalated", "dismissed"):
+            raise ValueError("decision must be escalated, dismissed or empty")
+        with self.lock:
+            if not any(a["artifact_id"] == artifact_id for a in self.artifacts):
+                raise ValueError("unknown artifact")
+            d = self.decisions()
+            d[artifact_id] = {"decision": decision, "note": note[:4000], "by": user,
+                              "at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+            (self.root / "decisions.json").write_text(json.dumps(d, indent=2) + "\n", encoding="utf-8")
+            return d[artifact_id]
+
     def reset(self) -> None:
         with self.lock:
+            (self.root / "decisions.json").unlink(missing_ok=True)
             shutil.rmtree(self.root / "artifacts", ignore_errors=True)
             (self.root / "artifacts").mkdir(parents=True)
             self.artifacts, self.detections = [], []
@@ -157,28 +177,71 @@ class ScanSession:
         return out
 
 
-def make_handler(session: ScanSession):
+def make_handler(session: ScanSession, users=None, sessions=None):
+    """Request handler. With ``users`` (a non-empty UserStore) every page and API
+    call needs a signed-in analyst; without it the page is open on this machine."""
+    from netsteg import auth
+
+    login_required = bool(users)
+    sessions = sessions or auth.Sessions()
+
     class Handler(BaseHTTPRequestHandler):
         server_version = "NetStegScan/1"
 
         def log_message(self, fmt, *args):      # keep the terminal quiet
             pass
 
-        def _json(self, code, obj):
-            body = json.dumps(obj).encode()
+        # -- helpers
+        def _send(self, code, body: bytes, ctype: str, headers=None):
             self.send_response(code)
-            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Frame-Options", "DENY")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            for k, v in (headers or {}).items():
+                self.send_header(k, v)
             self.end_headers()
             self.wfile.write(body)
+
+        def _json(self, code, obj, headers=None):
+            self._send(code, json.dumps(obj).encode(), "application/json", headers)
+
+        def _redirect(self, where, headers=None):
+            self._send(303, b"", "text/plain", {"Location": where, **(headers or {})})
+
+        def _token(self):
+            from http.cookies import SimpleCookie
+            c = SimpleCookie(self.headers.get("Cookie") or "")
+            return c["netsteg_session"].value if "netsteg_session" in c else None
+
+        def _user(self):
+            """(allowed, user). Open mode: allowed with no user."""
+            if not login_required:
+                return True, None
+            u = sessions.user(self._token())
+            return u is not None, u
 
         def _local_origin(self) -> bool:
             # Refuse requests a web page on another site could make on this machine.
             origin = self.headers.get("Origin")
             return origin is None or urlparse(origin).hostname in ("127.0.0.1", "localhost")
 
+        def _login_page(self, error=""):
+            import html
+            body = auth.LOGIN_PAGE.replace("__ERROR__", html.escape(error)).encode()
+            self._send(200 if not error else 401, body, "text/html; charset=utf-8")
+
+        # -- GET
         def do_GET(self):
             path = unquote(urlparse(self.path).path)
+            if path == "/login":
+                return self._login_page() if login_required else self._redirect("/")
+            ok, user = self._user()
+            if not ok:
+                return self._json(401, {"error": "sign in first"}) if path.startswith("/api/") else self._redirect("/login")
+            if path == "/api/state":
+                return self._json(200, {"user": user, "login": login_required, "decisions": session.decisions()})
             if path in ("/", "/index.html", "/report.html"):
                 target = session.root / "report.html"
             else:
@@ -188,36 +251,72 @@ def make_handler(session: ScanSession):
                     return self._json(404, {"error": "not found"})
             if not target.is_file():
                 return self._json(404, {"error": "not found"})
-            data = target.read_bytes()
-            self.send_response(200)
-            self.send_header("Content-Type", mimetypes.guess_type(target.name)[0] or "application/octet-stream")
-            self.send_header("Content-Length", str(len(data)))
-            self.send_header("Cache-Control", "no-store")
-            self.end_headers()
-            self.wfile.write(data)
+            self._send(200, target.read_bytes(), mimetypes.guess_type(target.name)[0] or "application/octet-stream")
 
+        # -- POST
         def do_POST(self):
             if not self._local_origin():
                 return self._json(403, {"error": "cross-site request refused"})
             path = urlparse(self.path).path
-            if path == "/api/reset":
-                session.reset()
-                return self._json(200, {"message": "cleared"})
-            if path != "/api/scan":
-                return self._json(404, {"error": "not found"})
             n = int(self.headers.get("Content-Length") or 0)
-            if n <= 0:
-                return self._json(400, {"error": "empty file"})
             if n > MAX_BYTES:
                 return self._json(413, {"error": f"file larger than {MAX_BYTES // 2**20} MB"})
+
+            if path == "/login" and login_required:
+                from urllib.parse import parse_qs
+                form = parse_qs(self.rfile.read(min(n, 4096)).decode("utf-8", "replace"))
+                name, pw = (form.get("user") or [""])[0].strip(), (form.get("password") or [""])[0]
+                addr = self.client_address[0]
+                time.sleep(sessions.failure_delay(addr))
+                if users.check(name, pw):
+                    token = sessions.create(name)
+                    auth.audit(session.root, name, "sign_in")
+                    return self._redirect("/", {"Set-Cookie": f"netsteg_session={token}; HttpOnly; "
+                                                              f"SameSite=Strict; Path=/; Max-Age={auth.SESSION_HOURS * 3600}"})
+                sessions.failed(addr)
+                auth.audit(session.root, None, "sign_in_failed", attempted_user=name[:64])
+                return self._login_page("Wrong user name or password.")
+            if path == "/logout":
+                _, user = self._user()
+                sessions.end(self._token())
+                if user:
+                    auth.audit(session.root, user, "sign_out")
+                return self._redirect("/login" if login_required else "/",
+                                      {"Set-Cookie": "netsteg_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0"})
+
+            ok, user = self._user()
+            if not ok:
+                return self._json(401, {"error": "sign in first"})
+            if path == "/api/reset":
+                session.reset()
+                auth.audit(session.root, user, "reset")
+                return self._json(200, {"message": "cleared"})
+            if path == "/api/decision":
+                try:
+                    body = json.loads(self.rfile.read(min(n, 65536)) or b"{}")
+                    rec = session.decide(str(body.get("id", "")), str(body.get("decision", "")),
+                                         str(body.get("note", "")), user)
+                except (ValueError, json.JSONDecodeError) as exc:
+                    return self._json(400, {"error": str(exc)})
+                if not body.get("note_only"):
+                    auth.audit(session.root, user, "decision", artifact_id=body.get("id"), decision=rec["decision"])
+                return self._json(200, rec)
+            if path != "/api/scan":
+                return self._json(404, {"error": "not found"})
+            if n <= 0:
+                return self._json(400, {"error": "empty file"})
             data = self.rfile.read(n)
             name = Path(unquote(self.headers.get("X-Filename") or "upload")).name[:200] or "upload"
             try:
-                return self._json(200, {"message": session.scan(name, data)})
+                msg = session.scan(name, data, user)
             except ValueError as exc:
                 return self._json(415, {"error": str(exc)})
             except Exception as exc:                     # keep the server up; report the failure
                 return self._json(500, {"error": f"scan failed: {exc}"})
+            import hashlib
+            auth.audit(session.root, user, "scan", filename=name, sha256=hashlib.sha256(data).hexdigest(),
+                       bytes=len(data), result=msg)
+            return self._json(200, {"message": msg})
 
     return Handler
 
@@ -232,13 +331,21 @@ def default_model_files(work_dirs=("demo_run",)) -> tuple[str | None, str | None
 
 
 def serve(work="scan_session", model=None, thresholds=None, port=8765, open_browser=True) -> None:
+    from netsteg.auth import UserStore
+
     if model is None and thresholds is None:
         model, thresholds = default_model_files()
     session = ScanSession(work, model=model, thresholds=thresholds)
-    httpd = ThreadingHTTPServer(("127.0.0.1", port), make_handler(session))
+    users = UserStore(Path(work) / "users.json")
+    httpd = ThreadingHTTPServer(("127.0.0.1", port), make_handler(session, users))
     url = f"http://127.0.0.1:{httpd.server_address[1]}/"
     print(f"NetSteg scan page: {url}")
     print(f"  {session.describe()}")
+    if users:
+        print(f"  Sign-in required ({len(users.users)} account(s)). Manage with `netsteg users`.")
+    else:
+        print("  No accounts yet, so the page is open on this computer. "
+              f"Add one with: netsteg users add <name> --work {work}")
     if session.ml_note:
         print(f"  {session.ml_note}  (run `netsteg demo` once to train a model)")
     if not session.op_model:

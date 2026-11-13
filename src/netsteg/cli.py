@@ -15,6 +15,7 @@ Usage:
     netsteg thresholds reports/calib_run --manifest data/stego/manifest.csv --out models/thresholds.json
     netsteg demo [--work demo_run] [--covers DIR] [--fresh]   (end-to-end demo, no download)
     netsteg scan [--model M --thresholds T] [--port 8765]     (drop in your own PNGs/captures)
+    netsteg users add|remove|list [name]                      (accounts for netsteg scan)
 """
 import argparse
 import json
@@ -162,6 +163,35 @@ def _scan(args) -> int:
     return 0
 
 
+def _users(args) -> int:
+    from pathlib import Path
+
+    from netsteg.auth import UserStore
+    store = UserStore(Path(args.work) / "users.json")
+    if args.action == "list":
+        if not store.users:
+            print("No accounts: `netsteg scan` is open on this computer.")
+        for name, u in sorted(store.users.items()):
+            print(f"  {name:20s} {u.get('role', 'analyst'):10s} created {u.get('created', '?')}")
+        return 0
+    if not args.name:
+        raise ValueError("give a user name, e.g. netsteg users add victor")
+    if args.action == "remove":
+        print(f"Removed {args.name}." if store.remove(args.name) else f"No account named {args.name}.")
+        return 0
+    if args.password_stdin:
+        pw = sys.stdin.readline().rstrip("\n")
+    else:
+        import getpass
+        pw = getpass.getpass(f"Password for {args.name}: ")
+        if getpass.getpass("Again: ") != pw:
+            raise ValueError("passwords do not match")
+    existed = args.name in store.users
+    store.add(args.name, pw, args.role)
+    print(f"{'Updated' if existed else 'Added'} {args.name}. Sign-in is now required for netsteg scan --work {args.work}.")
+    return 0
+
+
 def _evaluate(args) -> int:
     from netsteg.evaluation.harness import evaluate_run
     r = evaluate_run(args.run_dir, args.manifest, args.out, n_boot=args.bootstrap, seed=args.seed)
@@ -286,6 +316,14 @@ def main(argv=None) -> int:
     sc.add_argument("--port", type=int, default=8765)
     sc.add_argument("--no-browser", action="store_true", help="do not open the browser automatically")
     sc.set_defaults(func=_scan)
+
+    us = sub.add_parser("users", help="manage analyst accounts for `netsteg scan` (sign-in is required once one exists)")
+    us.add_argument("action", choices=("add", "remove", "list"))
+    us.add_argument("name", nargs="?")
+    us.add_argument("--work", default="scan_session", help="scan folder holding users.json (default scan_session)")
+    us.add_argument("--role", default="analyst")
+    us.add_argument("--password-stdin", action="store_true", help="read the password from standard input (scripts)")
+    us.set_defaults(func=_users)
 
     args = parser.parse_args(argv)
     if args.command is None:

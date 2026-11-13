@@ -64,3 +64,63 @@ def test_http_upload_and_cross_site_refusal(tmp_path):
     finally:
         httpd.shutdown()
         httpd.server_close()
+
+
+def test_users_store_hashes_and_checks(tmp_path):
+    from netsteg.auth import UserStore
+
+    st = UserStore(tmp_path / "users.json")
+    with pytest.raises(ValueError):
+        st.add("victor", "short")
+    st.add("victor", "correct horse battery")
+    raw = (tmp_path / "users.json").read_text()
+    assert "correct horse" not in raw                      # only a salted hash is stored
+    again = UserStore(tmp_path / "users.json")
+    assert again.check("victor", "correct horse battery")
+    assert not again.check("victor", "wrong password!")
+    assert not again.check("nobody", "correct horse battery")
+
+
+def test_sign_in_is_required_and_actions_are_attributed(tmp_path):
+    import http.cookiejar
+    from http.server import ThreadingHTTPServer
+    from urllib.parse import urlencode
+
+    from netsteg.auth import UserStore
+
+    users = UserStore(tmp_path / "s" / "users.json")
+    users.add("victor", "correct horse battery")
+    sess = ScanSession(tmp_path / "s")
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(sess, users))
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{httpd.server_address[1]}"
+    jar = http.cookiejar.CookieJar()
+    web = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
+    try:
+        assert "Sign in" in web.open(base + "/").read().decode()          # redirected to the login page
+        with pytest.raises(urllib.error.HTTPError) as e:
+            web.open(urllib.request.Request(base + "/api/scan", data=photo_png(5), method="POST"))
+        assert e.value.code == 401
+        with pytest.raises(urllib.error.HTTPError) as e:
+            web.open(base + "/login", data=urlencode({"user": "victor", "password": "nope-nope"}).encode())
+        assert e.value.code == 401
+        page = web.open(base + "/login", data=urlencode({"user": "victor", "password": "correct horse battery"}).encode())
+        assert 'id="drop"' in page.read().decode()
+        web.open(urllib.request.Request(base + "/api/scan", data=photo_png(5), method="POST",
+                                        headers={"X-Filename": "x.png"}))
+        rec = json.loads(web.open(urllib.request.Request(
+            base + "/api/decision", method="POST", headers={"Content-Type": "application/json"},
+            data=json.dumps({"id": "U-000001", "decision": "escalated", "note": "check"}).encode())).read())
+        assert rec["by"] == "victor" and rec["decision"] == "escalated"
+        st = json.loads(web.open(base + "/api/state").read())
+        assert st["user"] == "victor" and st["decisions"]["U-000001"]["note"] == "check"
+        assert sess.artifacts[0]["scanned_by"] == "victor"
+        log = [json.loads(x) for x in (tmp_path / "s" / "audit.jsonl").read_text().splitlines()]
+        assert [x["action"] for x in log] == ["sign_in_failed", "sign_in", "scan", "decision"]
+        web.open(urllib.request.Request(base + "/logout", data=b"", method="POST"))
+        with pytest.raises(urllib.error.HTTPError) as e:
+            web.open(base + "/api/state")
+        assert e.value.code == 401
+    finally:
+        httpd.shutdown()
+        httpd.server_close()

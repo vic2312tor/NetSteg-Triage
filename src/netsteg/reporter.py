@@ -351,13 +351,25 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
     .drop .btn.primary { border-color: var(--accent); color: var(--accent); }
     #upStatus { margin-top: .8rem; font-size: .85rem; color: var(--text-muted); white-space: pre-line; }
     #upStatus .err { color: var(--high); }
+    header.top { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; flex-wrap: wrap; }
+    #who { display: flex; align-items: center; gap: .6rem; font-size: .9rem; }
+    #who[hidden] { display: none; }
+    #dBy { font-size: .8rem; margin-top: .5rem; min-height: 1em; }
     @media (max-width: 720px) { body { padding: 1.25rem 1rem; } dl { grid-template-columns: 1fr; } }
   </style>
 </head>
 <body>
-  <header>
-    <h1>{{ title }}</h1>
-    <div class="subtitle">{{ subtitle_text }}</div>
+  <header class="top">
+    <div>
+      <h1>{{ title }}</h1>
+      <div class="subtitle">{{ subtitle_text }}</div>
+    </div>
+{% if upload %}
+    <form id="who" method="post" action="/logout" hidden>
+      <span class="text-muted">Signed in as</span> <strong id="whoName"></strong>
+      <button class="btn" type="submit">Sign out</button>
+    </form>
+{% endif %}
   </header>
 
 {% if upload %}
@@ -479,7 +491,8 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
         <button class="btn" id="bDis" type="button">Dismiss (D)</button>
         <button class="btn" id="bClr" type="button">Clear</button>
       </div>
-      <textarea id="dNote" placeholder="Notes (saved in this browser)"></textarea>
+      <textarea id="dNote" placeholder="{% if upload %}Notes (saved with your name){% else %}Notes (saved in this browser){% endif %}"></textarea>
+      <div id="dBy" class="text-muted"></div>
     </div>
 
     <div class="d-section">
@@ -505,8 +518,24 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
     var state = { tier: '', proto: '', decision: '', q: '', sort: 'rank', dir: 1, open: null };
 
     function load() { try { return JSON.parse(localStorage.getItem(STORE) || '{}'); } catch (e) { return {}; } }
-    var decisions = load();
-    function save() { try { localStorage.setItem(STORE, JSON.stringify(decisions)); } catch (e) {} }
+    var SERVER = !!document.getElementById('drop');      // netsteg scan: decisions live on the server
+    var decisions = SERVER ? {} : load();
+    function save() { if (SERVER) return; try { localStorage.setItem(STORE, JSON.stringify(decisions)); } catch (e) {} }
+    var noteTimer = null;
+    function push(id, noteOnly) {
+      if (!SERVER) return;
+      var cur = decisions[id] || {};
+      fetch('/api/decision', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: id, decision: cur.decision || '', note: cur.note || '', note_only: !!noteOnly }) })
+        .then(function (r) { if (r.status === 401) { location.href = '/login'; return null; } return r.json(); })
+        .then(function (rec) { if (rec && rec.at) { decisions[id] = rec; if (state.open === id) showBy(id); } })
+        .catch(function () {});
+    }
+    function showBy(id) {
+      var c = decisions[id] || {}, box = document.getElementById('dBy');
+      box.textContent = c.by ? ((c.decision ? c.decision.charAt(0).toUpperCase() + c.decision.slice(1) : 'Last edited') +
+        ' by ' + c.by + ' · ' + (c.at || '').replace('T', ' ').replace('+00:00', ' UTC')) : '';
+    }
 
     function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
     function tierClass(t) { return t === 'high' ? 'badge-high' : t === 'medium' ? 'badge-med' : 'badge-low'; }
@@ -623,6 +652,7 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
       document.getElementById('bEsc').classList.toggle('on', cur.decision === 'escalated');
       document.getElementById('bDis').classList.toggle('on', cur.decision === 'dismissed');
       document.getElementById('dNote').value = cur.note || '';
+      showBy(id);
 
       document.getElementById('drawer').classList.add('open');
       document.getElementById('drawer').setAttribute('aria-hidden', 'false');
@@ -640,7 +670,7 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
       var cur = decisions[id] || {};
       cur.decision = (dec && cur.decision !== dec) ? dec : '';
       cur.note = document.getElementById('dNote').value;
-      decisions[id] = cur; save();
+      decisions[id] = cur; save(); push(id, false);
       var tr = rows.filter(function (x) { return x.dataset.id === id; })[0];
       if (tr) { paintDecision(tr); tr._hay = haystack(tr); }
       openDetail(id); apply();
@@ -681,10 +711,14 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
     document.getElementById('bDis').addEventListener('click', function () { setDecision('dismissed'); });
     document.getElementById('bClr').addEventListener('click', function () { setDecision(''); });
     document.getElementById('dNote').addEventListener('input', function (e) {
-      if (!state.open) return; var cur = decisions[state.open] || {}; cur.note = e.target.value; decisions[state.open] = cur; save();
+      if (!state.open) return; var id = state.open, cur = decisions[id] || {}; cur.note = e.target.value; decisions[id] = cur; save();
+      clearTimeout(noteTimer); noteTimer = setTimeout(function () { push(id, true); }, 600);
     });
     document.addEventListener('keydown', function (e) {
-      if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT') { if (e.key === 'Escape') e.target.blur(); return; }
+      if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT') {
+        if (e.key === 'Escape') { e.target.blur(); if (e.target.tagName === 'TEXTAREA') closeDetail(); }
+        return;
+      }
       if (e.key === 'Escape') closeDetail();
       else if (e.key === 'ArrowDown' || e.key === 'j') { e.preventDefault(); step(1); }
       else if (e.key === 'ArrowUp' || e.key === 'k') { e.preventDefault(); step(-1); }
@@ -693,10 +727,10 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
     });
     document.getElementById('exportBtn').addEventListener('click', function () {
       function c(x) { x = x == null ? '' : String(x); return /[",\n]/.test(x) ? '"' + x.replace(/"/g, '""') + '"' : x; }
-      var lines = ['rank,artifact_id,sha256,tier,suspicion,protocol,src,dst,decision,note'];
+      var lines = ['rank,artifact_id,sha256,tier,suspicion,protocol,src,dst,decision,note,decided_by,decided_at'];
       DATA.records.forEach(function (r) {
         var p = r.provenance || {}, dc = decisions[r.artifact_id] || {};
-        lines.push([r.rank, r.artifact_id, r.sha256, r.tier, r.suspicion, p.protocol, p.src, p.dst, dc.decision || '', dc.note || ''].map(c).join(','));
+        lines.push([r.rank, r.artifact_id, r.sha256, r.tier, r.suspicion, p.protocol, p.src, p.dst, dc.decision || '', dc.note || '', dc.by || '', dc.at || ''].map(c).join(','));
       });
       var a = document.createElement('a');
       a.href = URL.createObjectURL(new Blob([lines.join('\n') + '\n'], { type: 'text/csv' }));
@@ -704,6 +738,18 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
     });
 
     sortRows(); apply();
+
+    if (SERVER) {
+      fetch('/api/state').then(function (r) { if (r.status === 401) { location.href = '/login'; return null; } return r.json(); })
+        .then(function (st) {
+          if (!st) return;
+          decisions = st.decisions || {};
+          rows.forEach(function (tr) { paintDecision(tr); tr._hay = haystack(tr); });
+          if (st.user) { document.getElementById('whoName').textContent = st.user; document.getElementById('who').hidden = false; }
+          if (state.open) openDetail(state.open);
+          apply();
+        }).catch(function () {});
+    }
 
     var drop = document.getElementById('drop');
     if (drop) {
@@ -716,7 +762,7 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
         files.forEach(function (f) {
           chain = chain.then(function () {
             return fetch('/api/scan', { method: 'POST', headers: { 'X-Filename': encodeURIComponent(f.name) }, body: f })
-              .then(function (r) { return r.json().then(function (j) { return { r: r, j: j }; }); })
+              .then(function (r) { if (r.status === 401) { location.href = '/login'; throw 'signed out'; } return r.json().then(function (j) { return { r: r, j: j }; }); })
               .then(function (x) {
                 if (x.r.ok) { ok++; say('✓ ' + f.name + ': ' + x.j.message); }
                 else say('✗ ' + f.name + ': ' + (x.j.error || x.r.status), true);
