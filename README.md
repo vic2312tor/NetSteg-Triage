@@ -157,7 +157,7 @@ each is scanned by every layer and ranked in the same interactive report. It use
 the model and thresholds from `demo_run/` if you ran the demo (or pass `--model`
 and `--thresholds`). Only PNG is analysed; other formats are refused, not converted.
 
-**Sign-in:** add an analyst account and the scan page asks everyone to sign in:
+**Sign-in:** click **Set up sign-in** (top right of the scan page) to create the first account, or add accounts from the terminal. Once one exists, everyone must sign in:
 
 ```bash
 netsteg users add victor        # prompts for a password (8+ characters)

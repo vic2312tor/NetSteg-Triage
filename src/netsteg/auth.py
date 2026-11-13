@@ -156,3 +156,14 @@ LOGIN_PAGE = """<!DOCTYPE html>
   <div class="foot">M.S. Cybersecurity Capstone · Group 6</div>
 </form></body></html>
 """
+
+
+SETUP_PAGE = LOGIN_PAGE.replace("<title>NetSteg Scan · Sign in</title>", "<title>NetSteg Scan · Set up sign-in</title>") \
+    .replace('<form method="post" action="/login" autocomplete="on">', '<form method="post" action="/setup" autocomplete="off">') \
+    .replace("<p>Sign in to scan evidence. Every scan and decision is recorded under your name.</p>",
+             "<p>Create the first analyst account. From then on everyone must sign in, and every scan "
+             "and decision is recorded under their name. Add teammates later with <code>netsteg users add</code>.</p>") \
+    .replace('autocomplete="current-password" required>',
+             'autocomplete="new-password" required minlength="8">\n  <label for="p2">Confirm password</label>'
+             '<input id="p2" name="password2" type="password" autocomplete="new-password" required minlength="8">') \
+    .replace('<button type="submit">Sign in</button>', '<button type="submit">Create account and sign in</button>')

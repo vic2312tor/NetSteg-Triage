@@ -353,7 +353,8 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
     #upStatus .err { color: var(--high); }
     header.top { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; flex-wrap: wrap; }
     #who { display: flex; align-items: center; gap: .6rem; font-size: .9rem; }
-    #who[hidden] { display: none; }
+    #who[hidden], #setupLink[hidden] { display: none; }
+    .primary-link { border-color: var(--accent); color: var(--accent); text-decoration: none; }
     #dBy { font-size: .8rem; margin-top: .5rem; min-height: 1em; }
     @media (max-width: 720px) { body { padding: 1.25rem 1rem; } dl { grid-template-columns: 1fr; } }
   </style>
@@ -365,6 +366,7 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
       <div class="subtitle">{{ subtitle_text }}</div>
     </div>
 {% if upload %}
+    <a id="setupLink" class="btn primary-link" href="/setup" hidden>Set up sign-in</a>
     <form id="who" method="post" action="/logout" hidden>
       <span class="text-muted">Signed in as</span> <strong id="whoName"></strong>
       <button class="btn" type="submit">Sign out</button>
@@ -746,6 +748,7 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
           decisions = st.decisions || {};
           rows.forEach(function (tr) { paintDecision(tr); tr._hay = haystack(tr); });
           if (st.user) { document.getElementById('whoName').textContent = st.user; document.getElementById('who').hidden = false; }
+          else if (!st.login && st.can_setup) document.getElementById('setupLink').hidden = false;
           if (state.open) openDetail(state.open);
           apply();
         }).catch(function () {});

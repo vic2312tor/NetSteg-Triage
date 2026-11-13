@@ -182,8 +182,10 @@ def make_handler(session: ScanSession, users=None, sessions=None):
     call needs a signed-in analyst; without it the page is open on this machine."""
     from netsteg import auth
 
-    login_required = bool(users)
     sessions = sessions or auth.Sessions()
+
+    def login_required() -> bool:            # sign-in starts as soon as an account exists
+        return bool(users)
 
     class Handler(BaseHTTPRequestHandler):
         server_version = "NetStegScan/1"
@@ -217,7 +219,7 @@ def make_handler(session: ScanSession, users=None, sessions=None):
 
         def _user(self):
             """(allowed, user). Open mode: allowed with no user."""
-            if not login_required:
+            if not login_required():
                 return True, None
             u = sessions.user(self._token())
             return u is not None, u
@@ -227,21 +229,32 @@ def make_handler(session: ScanSession, users=None, sessions=None):
             origin = self.headers.get("Origin")
             return origin is None or urlparse(origin).hostname in ("127.0.0.1", "localhost")
 
-        def _login_page(self, error=""):
+        def _login_page(self, error="", page=None):
             import html
-            body = auth.LOGIN_PAGE.replace("__ERROR__", html.escape(error)).encode()
+            body = (page or auth.LOGIN_PAGE).replace("__ERROR__", html.escape(error)).encode()
             self._send(200 if not error else 401, body, "text/html; charset=utf-8")
+
+        def _start_session(self, name, action):
+            token = sessions.create(name)
+            auth.audit(session.root, name, action)
+            return self._redirect("/", {"Set-Cookie": f"netsteg_session={token}; HttpOnly; "
+                                                      f"SameSite=Strict; Path=/; Max-Age={auth.SESSION_HOURS * 3600}"})
 
         # -- GET
         def do_GET(self):
             path = unquote(urlparse(self.path).path)
             if path == "/login":
-                return self._login_page() if login_required else self._redirect("/")
+                return self._login_page() if login_required() else self._redirect("/setup")
+            if path == "/setup":
+                if users is None or login_required():
+                    return self._redirect("/")
+                return self._login_page(page=auth.SETUP_PAGE)
             ok, user = self._user()
             if not ok:
                 return self._json(401, {"error": "sign in first"}) if path.startswith("/api/") else self._redirect("/login")
             if path == "/api/state":
-                return self._json(200, {"user": user, "login": login_required, "decisions": session.decisions()})
+                return self._json(200, {"user": user, "login": login_required(), "can_setup": users is not None,
+                                        "decisions": session.decisions()})
             if path in ("/", "/index.html", "/report.html"):
                 target = session.root / "report.html"
             else:
@@ -262,17 +275,26 @@ def make_handler(session: ScanSession, users=None, sessions=None):
             if n > MAX_BYTES:
                 return self._json(413, {"error": f"file larger than {MAX_BYTES // 2**20} MB"})
 
-            if path == "/login" and login_required:
+            if path == "/setup" and users is not None and not login_required():
+                from urllib.parse import parse_qs
+                form = parse_qs(self.rfile.read(min(n, 4096)).decode("utf-8", "replace"))
+                name = (form.get("user") or [""])[0].strip()
+                pw, pw2 = (form.get("password") or [""])[0], (form.get("password2") or [""])[0]
+                if pw != pw2:
+                    return self._login_page("The two passwords do not match.", auth.SETUP_PAGE)
+                try:
+                    users.add(name, pw, role="admin")
+                except ValueError as exc:
+                    return self._login_page(str(exc).capitalize() + ".", auth.SETUP_PAGE)
+                return self._start_session(name, "account_created")
+            if path == "/login" and login_required():
                 from urllib.parse import parse_qs
                 form = parse_qs(self.rfile.read(min(n, 4096)).decode("utf-8", "replace"))
                 name, pw = (form.get("user") or [""])[0].strip(), (form.get("password") or [""])[0]
                 addr = self.client_address[0]
                 time.sleep(sessions.failure_delay(addr))
                 if users.check(name, pw):
-                    token = sessions.create(name)
-                    auth.audit(session.root, name, "sign_in")
-                    return self._redirect("/", {"Set-Cookie": f"netsteg_session={token}; HttpOnly; "
-                                                              f"SameSite=Strict; Path=/; Max-Age={auth.SESSION_HOURS * 3600}"})
+                    return self._start_session(name, "sign_in")
                 sessions.failed(addr)
                 auth.audit(session.root, None, "sign_in_failed", attempted_user=name[:64])
                 return self._login_page("Wrong user name or password.")
@@ -281,7 +303,7 @@ def make_handler(session: ScanSession, users=None, sessions=None):
                 sessions.end(self._token())
                 if user:
                     auth.audit(session.root, user, "sign_out")
-                return self._redirect("/login" if login_required else "/",
+                return self._redirect("/login" if login_required() else "/",
                                       {"Set-Cookie": "netsteg_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0"})
 
             ok, user = self._user()
@@ -344,8 +366,8 @@ def serve(work="scan_session", model=None, thresholds=None, port=8765, open_brow
     if users:
         print(f"  Sign-in required ({len(users.users)} account(s)). Manage with `netsteg users`.")
     else:
-        print("  No accounts yet, so the page is open on this computer. "
-              f"Add one with: netsteg users add <name> --work {work}")
+        print("  Sign-in is not set up yet: click \"Set up sign-in\" on the page "
+              f"(or run: netsteg users add <name> --work {work})")
     if session.ml_note:
         print(f"  {session.ml_note}  (run `netsteg demo` once to train a model)")
     if not session.op_model:

@@ -124,3 +124,35 @@ def test_sign_in_is_required_and_actions_are_attributed(tmp_path):
     finally:
         httpd.shutdown()
         httpd.server_close()
+
+
+def test_first_account_can_be_created_from_the_page(tmp_path):
+    import http.cookiejar
+    from http.server import ThreadingHTTPServer
+    from urllib.parse import urlencode
+
+    from netsteg.auth import UserStore
+
+    users = UserStore(tmp_path / "s" / "users.json")
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(ScanSession(tmp_path / "s"), users))
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{httpd.server_address[1]}"
+    web = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+    try:
+        st = json.loads(web.open(base + "/api/state").read())
+        assert st["login"] is False and st["can_setup"] is True
+        assert "Set up sign-in" in web.open(base + "/").read().decode()
+        with pytest.raises(urllib.error.HTTPError):          # mismatched confirmation
+            web.open(base + "/setup", data=urlencode({"user": "victor", "password": "abcdefgh1",
+                                                      "password2": "different1"}).encode())
+        page = web.open(base + "/setup", data=urlencode({"user": "victor", "password": "abcdefgh1",
+                                                         "password2": "abcdefgh1"}).encode()).read().decode()
+        assert 'id="drop"' in page
+        assert json.loads(web.open(base + "/api/state").read())["user"] == "victor"
+        assert UserStore(tmp_path / "s" / "users.json").check("victor", "abcdefgh1")
+        # Once an account exists, /setup cannot add another one.
+        fresh = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+        assert "Sign in" in fresh.open(base + "/setup").read().decode()
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
