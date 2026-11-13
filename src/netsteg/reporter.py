@@ -191,10 +191,19 @@ class TriageReporter:
         self,
         output_path: Union[str, Path],
         title: str = "NetSteg Triage Dashboard",
-        pcap_name: Optional[str] = None
+        pcap_name: Optional[str] = None,
+        details: Optional[Dict[str, Dict[str, Any]]] = None,
+        answer_key: Optional[Dict[str, str]] = None,
     ) -> Path:
         """
-        Generates a standalone, dark-themed HTML report with summary analytics.
+        Generates a standalone, interactive HTML report (no network, no server).
+
+        ``details`` (optional) maps artifact_id to extra evidence shown when an
+        analyst clicks a row: ``image`` (path relative to the report), ``filename``,
+        ``first_seen``, ``size_bytes``, ``width``/``height``, ``discovered_by``,
+        ``status``, ``validation`` and ``layers`` (each layer's score, threshold,
+        flags and explanation). ``answer_key`` (optional, demos only) maps
+        artifact_id to the ground truth and adds a hidden "answer key" column.
         """
         out = Path(output_path)
         out.parent.mkdir(parents=True, exist_ok=True)
@@ -203,15 +212,20 @@ class TriageReporter:
         high = sum(1 for r in self.records if str(r.get("tier", "")).lower() == "high")
         medium = sum(1 for r in self.records if str(r.get("tier", "")).lower() == "medium")
         low = sum(1 for r in self.records if str(r.get("tier", "")).lower() == "low")
+        protocols = sorted({str((r.get("provenance") or {}).get("protocol") or "")
+                            for r in self.records} - {""})
 
         subtitle_text = f"PCAP: {pcap_name} | " if pcap_name else ""
         subtitle_text += "M.S. Cybersecurity Capstone - Group 6 (Fall 2026)"
-        # Autoescape every value from capture metadata and report records.
+        # Autoescape every value from capture metadata and report records; data for the
+        # script goes through |tojson, which escapes <, > and & inside <script>.
         env = Environment(autoescape=True, undefined=StrictUndefined)
         template = env.from_string(_HTML_TEMPLATE)
         html = template.render(title=title, subtitle_text=subtitle_text,
                                total=total, high=high, medium=medium, low=low,
-                               records=self.records)
+                               records=self.records, protocols=protocols,
+                               details=details or {}, answer_key=answer_key or {},
+                               storage_key="netsteg:" + (pcap_name or title))
         out.write_text(html, encoding="utf-8")
         return out
 
@@ -220,104 +234,112 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{{ title }}</title>
   <style>
     :root {
-      --bg: #0b0f19;
-      --card-bg: #151d30;
-      --text: #f8fafc;
-      --text-muted: #94a3b8;
-      --border: #243049;
-      --high: #ef4444;
-      --med: #f59e0b;
-      --low: #10b981;
+      --bg: #0b0f19; --card-bg: #151d30; --panel: #111827; --text: #f8fafc; --text-muted: #94a3b8;
+      --border: #243049; --accent: #38bdf8; --high: #ef4444; --med: #f59e0b; --low: #10b981;
     }
-    body {
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-      background: var(--bg);
-      color: var(--text);
-      margin: 0;
-      padding: 2.5rem 3rem;
-    }
-    header {
-      margin-bottom: 2rem;
-      border-bottom: 1px solid var(--border);
-      padding-bottom: 1.25rem;
-    }
+    * { box-sizing: border-box; }
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+           background: var(--bg); color: var(--text); margin: 0; padding: 2.5rem 3rem; }
+    header { margin-bottom: 2rem; border-bottom: 1px solid var(--border); padding-bottom: 1.25rem; }
     h1 { margin: 0 0 0.5rem 0; font-size: 1.85rem; font-weight: 700; }
     .subtitle { color: var(--text-muted); font-size: 0.9rem; }
-    .stats-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-      gap: 1.25rem;
-      margin-bottom: 2.5rem;
-    }
-    .stat-card {
-      background: var(--card-bg);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 1.25rem;
-      text-align: center;
-    }
+    .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 1.25rem; margin-bottom: 1.5rem; }
+    .stat-card { background: var(--card-bg); border: 1px solid var(--border); border-radius: 8px; padding: 1.25rem;
+                 text-align: center; cursor: pointer; transition: border-color .15s, transform .15s; font: inherit; color: inherit; }
+    .stat-card:hover { border-color: #3b4a6b; transform: translateY(-1px); }
+    .stat-card.active { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
     .stat-card .num { font-size: 2.25rem; font-weight: 800; margin-bottom: 0.25rem; }
-    .stat-card.total .num { color: #38bdf8; }
+    .stat-card.total .num { color: var(--accent); }
     .stat-card.high .num { color: var(--high); }
     .stat-card.med .num { color: var(--med); }
     .stat-card.low .num { color: var(--low); }
     .stat-card .lbl { color: var(--text-muted); font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.05em; }
-    .table-container {
-      background: var(--card-bg);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      overflow-x: auto;
-    }
-    table {
-      width: 100%;
-      border-collapse: collapse;
-      text-align: left;
-    }
-    th, td {
-      padding: 0.85rem 1.1rem;
-      border-bottom: 1px solid var(--border);
-      font-size: 0.875rem;
-    }
-    th {
-      background: #101726;
-      color: var(--text-muted);
-      text-transform: uppercase;
-      font-size: 0.75rem;
-      letter-spacing: 0.05em;
-    }
+    .toolbar { display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; margin-bottom: 1rem; }
+    .toolbar input, .toolbar select, .btn { background: var(--card-bg); color: var(--text); border: 1px solid var(--border);
+      border-radius: 6px; padding: .55rem .8rem; font: inherit; font-size: .875rem; }
+    .toolbar input { flex: 1 1 260px; min-width: 200px; }
+    .btn { cursor: pointer; }
+    .btn:hover { border-color: #3b4a6b; }
+    .btn.on { border-color: var(--accent); color: var(--accent); }
+    .count { color: var(--text-muted); font-size: .85rem; margin-left: auto; }
+    .hint { color: var(--text-muted); font-size: .8rem; margin: -.25rem 0 1rem; }
+    .table-container { background: var(--card-bg); border: 1px solid var(--border); border-radius: 8px; overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; text-align: left; }
+    th, td { padding: 0.8rem 1rem; border-bottom: 1px solid var(--border); font-size: 0.875rem; white-space: nowrap; }
+    th { background: #101726; color: var(--text-muted); text-transform: uppercase; font-size: 0.72rem; letter-spacing: 0.05em; }
+    th.sortable { cursor: pointer; user-select: none; }
+    th.sortable:hover { color: var(--text); }
+    th .arrow { opacity: .8; margin-left: .25rem; }
+    tbody tr { cursor: pointer; }
+    tbody tr:hover { background: rgba(56, 189, 248, 0.06); }
+    tbody tr.selected { background: rgba(56, 189, 248, 0.12); }
+    tbody tr.dismissed { opacity: .45; }
     tr:last-child td { border-bottom: none; }
-    tr:hover { background: rgba(255, 255, 255, 0.015); }
-    code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: #38bdf8; }
+    code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--accent); }
     .hash { color: var(--text-muted); }
     .text-muted { color: var(--text-muted); }
-    .badge {
-      display: inline-block;
-      padding: 0.25rem 0.6rem;
-      border-radius: 9999px;
-      font-size: 0.75rem;
-      font-weight: 700;
-    }
+    .badge { display: inline-block; padding: 0.22rem 0.6rem; border-radius: 9999px; font-size: 0.72rem; font-weight: 700; }
     .badge-high { background: rgba(239, 68, 68, 0.15); color: var(--high); border: 1px solid var(--high); }
     .badge-med { background: rgba(245, 158, 11, 0.15); color: var(--med); border: 1px solid var(--med); }
     .badge-low { background: rgba(16, 185, 129, 0.15); color: var(--low); border: 1px solid var(--low); }
     .layer-badge { background: #1e293b; color: #cbd5e1; margin-right: 0.25rem; font-weight: 500; }
-    .progress-bar-bg {
-      background: #243049;
-      border-radius: 4px;
-      height: 6px;
-      width: 80px;
-      display: inline-block;
-      vertical-align: middle;
-      margin-right: 8px;
-      overflow: hidden;
-    }
+    .decision { font-size: .72rem; font-weight: 700; }
+    .decision.escalated { color: var(--high); }
+    .decision.dismissed { color: var(--text-muted); }
+    .truth { display: none; }
+    body.show-truth .truth { display: table-cell; color: #fde68a; font-size: .8rem; }
+    .truth .hit { color: var(--low); } .truth .bad { color: var(--high); }
+    .progress-bar-bg { background: #243049; border-radius: 4px; height: 6px; width: 80px; display: inline-block;
+                       vertical-align: middle; margin-right: 8px; overflow: hidden; }
     .progress-bar-fill { height: 100%; }
     .progress-bar-fill.badge-high { background: var(--high); }
     .progress-bar-fill.badge-med { background: var(--med); }
     .progress-bar-fill.badge-low { background: var(--low); }
+    .empty { text-align: center; color: var(--text-muted); padding: 2rem; }
+
+    /* detail drawer */
+    .scrim { position: fixed; inset: 0; background: rgba(0,0,0,.45); opacity: 0; pointer-events: none; transition: opacity .2s; }
+    .scrim.open { opacity: 1; pointer-events: auto; }
+    aside { position: fixed; top: 0; right: 0; height: 100vh; width: min(560px, 100vw); background: var(--panel);
+            border-left: 1px solid var(--border); transform: translateX(100%); transition: transform .22s ease;
+            overflow-y: auto; padding: 1.5rem 1.75rem 3rem; z-index: 10; }
+    aside.open { transform: none; }
+    .d-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; }
+    .d-head h2 { margin: 0; font-size: 1.25rem; word-break: break-all; }
+    .d-sub { color: var(--text-muted); font-size: .85rem; margin-top: .3rem; }
+    .close { background: none; border: 1px solid var(--border); color: var(--text); border-radius: 6px; width: 34px; height: 34px;
+             cursor: pointer; font-size: 1.1rem; flex: none; }
+    .d-score { display: flex; align-items: center; gap: .75rem; margin: 1rem 0; }
+    .d-score .big { font-size: 1.9rem; font-weight: 800; }
+    .imgbox { background: repeating-conic-gradient(#1b2436 0% 25%, #141b2b 0% 50%) 50% / 16px 16px; border: 1px solid var(--border);
+              border-radius: 8px; display: flex; justify-content: center; align-items: center; min-height: 140px; margin-bottom: .5rem; }
+    .imgbox img { max-width: 100%; max-height: 300px; display: block; image-rendering: auto; }
+    .imgbox .noimg { color: var(--text-muted); font-size: .85rem; padding: 2rem; }
+    .d-section { margin-top: 1.4rem; }
+    .d-section h3 { font-size: .72rem; text-transform: uppercase; letter-spacing: .06em; color: var(--text-muted); margin: 0 0 .6rem; }
+    .layer { border: 1px solid var(--border); border-radius: 8px; padding: .7rem .85rem; margin-bottom: .55rem; background: var(--card-bg); }
+    .layer.fired { border-color: rgba(239,68,68,.55); }
+    .layer-top { display: flex; justify-content: space-between; align-items: center; gap: .5rem; font-size: .875rem; }
+    .layer-name { font-weight: 700; }
+    .meter { position: relative; height: 6px; background: #243049; border-radius: 3px; margin: .5rem 0 .4rem; }
+    .meter .fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 3px; background: var(--accent); }
+    .layer.fired .meter .fill { background: var(--high); }
+    .meter .mark { position: absolute; top: -4px; bottom: -4px; width: 2px; background: #e2e8f0; }
+    .layer-expl { color: #cbd5e1; font-size: .82rem; line-height: 1.45; white-space: normal; }
+    .layer-flags { margin-top: .35rem; }
+    dl { display: grid; grid-template-columns: 130px 1fr; gap: .45rem .75rem; margin: 0; font-size: .85rem; }
+    dt { color: var(--text-muted); } dd { margin: 0; word-break: break-all; }
+    .row-actions { display: flex; gap: .5rem; flex-wrap: wrap; }
+    .row-actions .btn.esc.on { border-color: var(--high); color: var(--high); }
+    textarea { width: 100%; min-height: 70px; margin-top: .6rem; background: var(--card-bg); color: var(--text);
+               border: 1px solid var(--border); border-radius: 6px; padding: .6rem; font: inherit; font-size: .85rem; resize: vertical; }
+    .truthbox { margin-top: 1rem; padding: .6rem .8rem; border: 1px dashed var(--border); border-radius: 8px; font-size: .85rem; display: none; }
+    body.show-truth .truthbox.has { display: block; }
+    @media (max-width: 720px) { body { padding: 1.25rem 1rem; } dl { grid-template-columns: 1fr; } }
   </style>
 </head>
 <body>
@@ -327,49 +349,74 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
   </header>
 
   <div class="stats-grid">
-    <div class="stat-card total">
+    <button class="stat-card total active" data-tier="">
       <div class="num">{{ total }}</div>
       <div class="lbl">Total Artifacts</div>
-    </div>
-    <div class="stat-card high">
+    </button>
+    <button class="stat-card high" data-tier="high">
       <div class="num">{{ high }}</div>
       <div class="lbl">High Suspicion</div>
-    </div>
-    <div class="stat-card med">
+    </button>
+    <button class="stat-card med" data-tier="medium">
       <div class="num">{{ medium }}</div>
       <div class="lbl">Medium Suspicion</div>
-    </div>
-    <div class="stat-card low">
+    </button>
+    <button class="stat-card low" data-tier="low">
       <div class="num">{{ low }}</div>
       <div class="lbl">Clean / Low</div>
-    </div>
+    </button>
   </div>
+
+  <div class="toolbar">
+    <input id="q" type="search" placeholder="Search file, address, hash, layer…" aria-label="Search">
+    <select id="proto" aria-label="Protocol">
+      <option value="">All protocols</option>
+      {% for p in protocols %}<option value="{{ p }}">{{ p }}</option>{% endfor %}
+    </select>
+    <select id="decision" aria-label="Decision">
+      <option value="">Any decision</option>
+      <option value="open">Not reviewed</option>
+      <option value="escalated">Escalated</option>
+      <option value="dismissed">Dismissed</option>
+    </select>
+    {% if answer_key %}<button class="btn" id="truthBtn" type="button">Show answer key</button>{% endif %}
+    <button class="btn" id="exportBtn" type="button">Export decisions (CSV)</button>
+    <span class="count" id="count"></span>
+  </div>
+  <div class="hint">Click a row for the image and the evidence behind its score. Keys: ↑ ↓ to move, E escalate, D dismiss, Esc to close.</div>
 
   <div class="table-container">
     <table>
       <thead>
         <tr>
-          <th>Rank</th>
+          <th class="sortable" data-sort="rank">Rank<span class="arrow"></span></th>
           <th>Artifact ID</th>
+          <th>File</th>
+          <th class="truth">Answer key</th>
           <th>Tier</th>
-          <th>Suspicion Score</th>
+          <th class="sortable" data-sort="score">Suspicion Score<span class="arrow"></span></th>
           <th>Fired Layers</th>
-          <th>SHA-256</th>
-          <th>Proto</th>
+          <th class="sortable" data-sort="proto">Proto<span class="arrow"></span></th>
           <th>Source</th>
           <th>Destination</th>
-          <th>Stream ID</th>
+          <th>Decision</th>
         </tr>
       </thead>
-      <tbody>
+      <tbody id="rows">
         {% for r in records %}
 {% set tier = r.get('tier', 'low')|lower %}
 {% set tier_class = 'badge-high' if tier == 'high' else ('badge-med' if tier == 'medium' else 'badge-low') %}
 {% set prov = r.get('provenance') or {} %}
 {% set suspicion = r.get('suspicion', 0.0)|float %}
-<tr>
+{% set aid = r.get('artifact_id', '') %}
+{% set d = details.get(aid, {}) %}
+{% set fname = d.get('filename') or prov.get('filename') or '' %}
+<tr data-id="{{ aid }}" data-rank="{{ r.get('rank', 0) }}" data-score="{{ suspicion }}" data-tier="{{ tier }}"
+    data-proto="{{ prov.get('protocol', '') }}">
               <td><strong>#{{ r.get('rank', '-') }}</strong></td>
-              <td><code>{{ r.get('artifact_id', '') }}</code></td>
+              <td><code>{{ aid }}</code></td>
+              <td>{{ fname or '-' }}</td>
+              <td class="truth">{{ answer_key.get(aid, '') }}</td>
               <td><span class="badge {{ tier_class }}">{{ tier.upper() }}</span></td>
               <td>
                 <div class="progress-bar-bg">
@@ -378,15 +425,263 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
                 <small>{{ '%.4f'|format(suspicion) }}</small>
               </td>
               <td>{% for layer in r.get('fired_layers', []) %}<span class="badge layer-badge">{{ layer }}</span>{% else %}<span class="text-muted">None</span>{% endfor %}</td>
-              <td><code class="hash">{{ r.get('sha256', '')[:12] }}...</code></td>
               <td>{{ prov.get('protocol', 'N/A') }}</td>
               <td><small>{{ prov.get('src', '-') }}</small></td>
               <td><small>{{ prov.get('dst', '-') }}</small></td>
-              <td>{{ prov.get('stream_id', '-') }}</td>
-            </tr>{% else %}<tr><td colspan="10" style="text-align:center;">No records available.</td></tr>{% endfor %}
+              <td class="dcell"><span class="text-muted">–</span></td>
+            </tr>{% else %}<tr><td colspan="11" style="text-align:center;">No records available.</td></tr>{% endfor %}
       </tbody>
     </table>
+    <div class="empty" id="noMatch" hidden>No artifacts match these filters.</div>
   </div>
+
+  <div class="scrim" id="scrim"></div>
+  <aside id="drawer" aria-hidden="true" aria-label="Artifact details">
+    <div class="d-head">
+      <div>
+        <h2 id="dTitle"></h2>
+        <div class="d-sub" id="dSub"></div>
+      </div>
+      <button class="close" id="dClose" type="button" aria-label="Close">×</button>
+    </div>
+    <div class="d-score"><span class="big" id="dScore"></span><span id="dTier"></span><span id="dRank" class="text-muted"></span></div>
+    <div class="imgbox" id="dImg"></div>
+    <div class="truthbox" id="dTruth"></div>
+
+    <div class="d-section">
+      <h3>Analyst decision</h3>
+      <div class="row-actions">
+        <button class="btn esc" id="bEsc" type="button">Escalate (E)</button>
+        <button class="btn" id="bDis" type="button">Dismiss (D)</button>
+        <button class="btn" id="bClr" type="button">Clear</button>
+      </div>
+      <textarea id="dNote" placeholder="Notes (saved in this browser)"></textarea>
+    </div>
+
+    <div class="d-section">
+      <h3>Why this score — every layer</h3>
+      <div id="dLayers"></div>
+      <div class="text-muted" style="font-size:.78rem">Bar: the layer's score. White mark: where that layer fires (set from clean images). A layer that fires is outlined red.</div>
+    </div>
+
+    <div class="d-section">
+      <h3>Evidence and provenance</h3>
+      <dl id="dProv"></dl>
+    </div>
+  </aside>
+
+  <script id="report-data" type="application/json">{{ {"records": records, "details": details, "truth": answer_key}|tojson }}</script>
+  <script>
+  (function () {
+    var DATA = JSON.parse(document.getElementById('report-data').textContent);
+    var STORE = {{ storage_key|tojson }};
+    var byId = {};
+    DATA.records.forEach(function (r) { byId[r.artifact_id] = r; });
+    var rows = Array.prototype.slice.call(document.querySelectorAll('#rows tr[data-id]'));
+    var state = { tier: '', proto: '', decision: '', q: '', sort: 'rank', dir: 1, open: null };
+
+    function load() { try { return JSON.parse(localStorage.getItem(STORE) || '{}'); } catch (e) { return {}; } }
+    var decisions = load();
+    function save() { try { localStorage.setItem(STORE, JSON.stringify(decisions)); } catch (e) {} }
+
+    function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+    function tierClass(t) { return t === 'high' ? 'badge-high' : t === 'medium' ? 'badge-med' : 'badge-low'; }
+    function fmt(x, n) { return (typeof x === 'number') ? x.toFixed(n == null ? 3 : n) : '–'; }
+
+    function haystack(tr) {
+      var r = byId[tr.dataset.id] || {}, d = DATA.details[tr.dataset.id] || {};
+      return [tr.textContent, r.sha256, d.filename, (decisions[tr.dataset.id] || {}).note].join(' ').toLowerCase();
+    }
+    rows.forEach(function (tr) { tr._hay = haystack(tr); });
+
+    function paintDecision(tr) {
+      var dec = (decisions[tr.dataset.id] || {}).decision || '';
+      var cell = tr.querySelector('.dcell');
+      cell.textContent = '';
+      if (dec) cell.appendChild(el('span', 'decision ' + dec, dec.toUpperCase()));
+      else cell.appendChild(el('span', 'text-muted', '–'));
+      tr.classList.toggle('dismissed', dec === 'dismissed');
+    }
+
+    function apply() {
+      var shown = 0, q = state.q.toLowerCase();
+      rows.forEach(function (tr) {
+        var dec = (decisions[tr.dataset.id] || {}).decision || 'open';
+        var ok = (!state.tier || tr.dataset.tier === state.tier) && (!state.proto || tr.dataset.proto === state.proto)
+          && (!state.decision || dec === state.decision) && (!q || tr._hay.indexOf(q) >= 0);
+        tr.hidden = !ok; if (ok) shown++;
+      });
+      document.getElementById('count').textContent = shown + ' of ' + rows.length + ' shown';
+      document.getElementById('noMatch').hidden = shown > 0 || rows.length === 0;
+    }
+
+    function sortRows() {
+      var k = state.sort, dir = state.dir;
+      rows.sort(function (a, b) {
+        var x, y;
+        if (k === 'proto') { x = a.dataset.proto; y = b.dataset.proto; return dir * (x < y ? -1 : x > y ? 1 : (+a.dataset.rank - +b.dataset.rank)); }
+        x = +a.dataset[k]; y = +b.dataset[k]; return dir * (x - y);
+      });
+      var body = document.getElementById('rows');
+      rows.forEach(function (tr) { body.appendChild(tr); });
+      document.querySelectorAll('th.sortable').forEach(function (th) {
+        th.querySelector('.arrow').textContent = th.dataset.sort === k ? (dir > 0 ? '▲' : '▼') : '';
+      });
+    }
+
+    function layerBox(L) {
+      var box = el('div', 'layer' + (L.fired ? ' fired' : ''));
+      var top = el('div', 'layer-top');
+      top.appendChild(el('span', 'layer-name', L.layer));
+      var right = L.layer === 'structural'
+        ? (L.score >= 1 ? 'anomaly found' : 'no anomaly')
+        : 'score ' + fmt(L.score) + (L.threshold != null ? ' · fires above ' + fmt(L.threshold) : '');
+      top.appendChild(el('span', L.fired ? 'badge badge-high' : 'text-muted', L.fired ? 'FIRED · ' + right : right));
+      box.appendChild(top);
+      if (L.layer !== 'structural' && typeof L.score === 'number') {
+        var m = el('div', 'meter'), f = el('div', 'fill');
+        f.style.width = Math.max(0, Math.min(100, L.score * 100)) + '%'; m.appendChild(f);
+        if (L.threshold != null) { var mk = el('div', 'mark'); mk.style.left = Math.min(100, L.threshold * 100) + '%'; m.appendChild(mk); }
+        box.appendChild(m);
+      }
+      if (L.explanation) box.appendChild(el('div', 'layer-expl', L.explanation));
+      if (L.flags && L.flags.length) {
+        var fl = el('div', 'layer-flags');
+        L.flags.forEach(function (x) { fl.appendChild(el('span', 'badge layer-badge', x)); });
+        box.appendChild(fl);
+      }
+      if (L.error) box.appendChild(el('div', 'layer-expl', 'Error: ' + L.error));
+      return box;
+    }
+
+    function addRow(dl, k, v) { if (v == null || v === '' || (Array.isArray(v) && !v.length)) return; dl.appendChild(el('dt', null, k)); dl.appendChild(el('dd', null, Array.isArray(v) ? v.join(', ') : String(v))); }
+
+    function openDetail(id) {
+      var r = byId[id]; if (!r) return;
+      var d = DATA.details[id] || {}, p = r.provenance || {};
+      state.open = id;
+      rows.forEach(function (tr) { tr.classList.toggle('selected', tr.dataset.id === id); });
+      document.getElementById('dTitle').textContent = d.filename || p.filename || id;
+      document.getElementById('dSub').textContent = id + ' · ' + (p.protocol || '?') + ' · ' + (p.src || '?') + ' → ' + (p.dst || '?');
+      document.getElementById('dScore').textContent = fmt(r.suspicion, 2);
+      var tb = document.getElementById('dTier'); tb.textContent = ''; tb.appendChild(el('span', 'badge ' + tierClass(r.tier), (r.tier || '').toUpperCase()));
+      document.getElementById('dRank').textContent = 'rank #' + r.rank + ' of ' + DATA.records.length;
+
+      var ib = document.getElementById('dImg'); ib.textContent = '';
+      if (d.image) {
+        var img = document.createElement('img'); img.alt = 'Carved image ' + id; img.src = d.image;
+        img.onerror = function () { ib.textContent = ''; ib.appendChild(el('div', 'noimg', 'Image file not found next to the report (' + d.image + ').')); };
+        ib.appendChild(img);
+      } else ib.appendChild(el('div', 'noimg', 'No image path recorded for this artifact.'));
+
+      var tbx = document.getElementById('dTruth'), t = (DATA.truth || {})[id];
+      tbx.classList.toggle('has', !!t); tbx.textContent = t ? 'Answer key: ' + t : '';
+
+      var Ls = document.getElementById('dLayers'); Ls.textContent = '';
+      var layers = d.layers || [];
+      if (!layers.length) Ls.appendChild(el('div', 'text-muted', 'Per-layer detail not included in this report.'));
+      layers.forEach(function (L) { Ls.appendChild(layerBox(L)); });
+
+      var dl = document.getElementById('dProv'); dl.textContent = '';
+      addRow(dl, 'SHA-256', r.sha256);
+      addRow(dl, 'Protocol', p.protocol); addRow(dl, 'Source', p.src); addRow(dl, 'Destination', p.dst);
+      addRow(dl, 'File / URI', d.filename || p.filename); addRow(dl, 'First seen (UTC)', d.first_seen);
+      addRow(dl, 'Stream', p.stream_id); addRow(dl, 'Found by', d.discovered_by); addRow(dl, 'Also found by', d.also_found_by);
+      addRow(dl, 'Size', d.size_bytes != null ? d.size_bytes.toLocaleString() + ' bytes' : null);
+      addRow(dl, 'Dimensions', d.width ? d.width + ' × ' + d.height : null);
+      addRow(dl, 'Recovery status', d.status);
+      var v = d.validation || {};
+      addRow(dl, 'Bytes after IEND', v.trailing_bytes); addRow(dl, 'CRC errors', v.crc_errors); addRow(dl, 'PNG chunks', v.chunk_types);
+      addRow(dl, 'Capture SHA-256', p.pcap_sha256);
+      if (r.probability != null) addRow(dl, 'Calibrated probability', fmt(r.probability, 2));
+
+      var cur = decisions[id] || {};
+      document.getElementById('bEsc').classList.toggle('on', cur.decision === 'escalated');
+      document.getElementById('bDis').classList.toggle('on', cur.decision === 'dismissed');
+      document.getElementById('dNote').value = cur.note || '';
+
+      document.getElementById('drawer').classList.add('open');
+      document.getElementById('drawer').setAttribute('aria-hidden', 'false');
+      document.getElementById('scrim').classList.add('open');
+    }
+    function closeDetail() {
+      state.open = null;
+      rows.forEach(function (tr) { tr.classList.remove('selected'); });
+      document.getElementById('drawer').classList.remove('open');
+      document.getElementById('drawer').setAttribute('aria-hidden', 'true');
+      document.getElementById('scrim').classList.remove('open');
+    }
+    function setDecision(dec) {
+      var id = state.open; if (!id) return;
+      var cur = decisions[id] || {};
+      cur.decision = (dec && cur.decision !== dec) ? dec : '';
+      cur.note = document.getElementById('dNote').value;
+      decisions[id] = cur; save();
+      var tr = rows.filter(function (x) { return x.dataset.id === id; })[0];
+      if (tr) { paintDecision(tr); tr._hay = haystack(tr); }
+      openDetail(id); apply();
+    }
+    function step(delta) {
+      var vis = rows.filter(function (tr) { return !tr.hidden; });
+      if (!vis.length) return;
+      var i = vis.findIndex(function (tr) { return tr.dataset.id === state.open; });
+      var n = vis[Math.max(0, Math.min(vis.length - 1, i < 0 ? 0 : i + delta))];
+      openDetail(n.dataset.id); n.scrollIntoView({ block: 'nearest' });
+    }
+
+    rows.forEach(function (tr) { paintDecision(tr); tr.addEventListener('click', function () { openDetail(tr.dataset.id); }); });
+    document.querySelectorAll('.stat-card').forEach(function (b) {
+      b.addEventListener('click', function () {
+        state.tier = b.dataset.tier;
+        document.querySelectorAll('.stat-card').forEach(function (x) { x.classList.toggle('active', x === b); });
+        apply();
+      });
+    });
+    document.getElementById('q').addEventListener('input', function (e) { state.q = e.target.value; apply(); });
+    document.getElementById('proto').addEventListener('change', function (e) { state.proto = e.target.value; apply(); });
+    document.getElementById('decision').addEventListener('change', function (e) { state.decision = e.target.value; apply(); });
+    document.querySelectorAll('th.sortable').forEach(function (th) {
+      th.addEventListener('click', function () {
+        state.dir = state.sort === th.dataset.sort ? -state.dir : (th.dataset.sort === 'score' ? -1 : 1);
+        state.sort = th.dataset.sort; sortRows();
+      });
+    });
+    var tbtn = document.getElementById('truthBtn');
+    if (tbtn) tbtn.addEventListener('click', function () {
+      var on = document.body.classList.toggle('show-truth'); tbtn.classList.toggle('on', on);
+      tbtn.textContent = on ? 'Hide answer key' : 'Show answer key';
+    });
+    document.getElementById('dClose').addEventListener('click', closeDetail);
+    document.getElementById('scrim').addEventListener('click', closeDetail);
+    document.getElementById('bEsc').addEventListener('click', function () { setDecision('escalated'); });
+    document.getElementById('bDis').addEventListener('click', function () { setDecision('dismissed'); });
+    document.getElementById('bClr').addEventListener('click', function () { setDecision(''); });
+    document.getElementById('dNote').addEventListener('input', function (e) {
+      if (!state.open) return; var cur = decisions[state.open] || {}; cur.note = e.target.value; decisions[state.open] = cur; save();
+    });
+    document.addEventListener('keydown', function (e) {
+      if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT') { if (e.key === 'Escape') e.target.blur(); return; }
+      if (e.key === 'Escape') closeDetail();
+      else if (e.key === 'ArrowDown' || e.key === 'j') { e.preventDefault(); step(1); }
+      else if (e.key === 'ArrowUp' || e.key === 'k') { e.preventDefault(); step(-1); }
+      else if ((e.key === 'e' || e.key === 'E') && state.open) setDecision('escalated');
+      else if ((e.key === 'd' || e.key === 'D') && state.open) setDecision('dismissed');
+    });
+    document.getElementById('exportBtn').addEventListener('click', function () {
+      function c(x) { x = x == null ? '' : String(x); return /[",\n]/.test(x) ? '"' + x.replace(/"/g, '""') + '"' : x; }
+      var lines = ['rank,artifact_id,sha256,tier,suspicion,protocol,src,dst,decision,note'];
+      DATA.records.forEach(function (r) {
+        var p = r.provenance || {}, dc = decisions[r.artifact_id] || {};
+        lines.push([r.rank, r.artifact_id, r.sha256, r.tier, r.suspicion, p.protocol, p.src, p.dst, dc.decision || '', dc.note || ''].map(c).join(','));
+      });
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([lines.join('\n') + '\n'], { type: 'text/csv' }));
+      a.download = 'triage_decisions.csv'; document.body.appendChild(a); a.click(); a.remove();
+    });
+
+    sortRows(); apply();
+  })();
+  </script>
 </body>
 </html>
 """

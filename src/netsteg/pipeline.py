@@ -74,6 +74,43 @@ def detect_one(path: str | Path, artifact_id: str, ml=None) -> tuple[list[dict],
     return records, errors
 
 
+def report_details(artifacts, detections, triage, op_model=None, out_dir=None) -> dict:
+    """Per-artifact evidence for the interactive report: the image, every layer's
+    raw score against the point where it fires, and the recovery metadata."""
+    from netsteg.scoring.fusion import FIRE_THRESHOLD as fire_default
+
+    thresholds = {k: v["threshold"] for k, v in (op_model or {}).get("layers", {}).items()}
+    fired = {t["artifact_id"]: set(t.get("fired_layers", [])) for t in triage}
+    by_art: dict[str, list] = {}
+    for d in detections:
+        by_art.setdefault(d["artifact_id"], []).append(d)
+    order = {"structural": 0, "chi_square": 1, "rs": 2, "spa": 3, "ml": 4}
+    out = {}
+    for a in artifacts:
+        aid = a["artifact_id"]
+        img = Path(a.get("path", ""))
+        try:
+            rel = img.resolve().relative_to(Path(out_dir).resolve()).as_posix() if out_dir else str(img)
+        except ValueError:
+            rel = img.as_posix()
+        layers = []
+        for d in sorted(by_art.get(aid, []), key=lambda d: order.get(d["layer"], 9)):
+            layer = d["layer"]
+            layers.append({"layer": layer, "score": d.get("score"), "flags": d.get("flags") or [],
+                           "explanation": d.get("explanation", ""),
+                           "threshold": None if layer == "structural" else thresholds.get(layer, fire_default),
+                           "fired": layer in fired.get(aid, set())})
+        v = a.get("validation") or {}
+        out[aid] = {"image": rel, "filename": a.get("filename") or a.get("uri"),
+                    "first_seen": a.get("first_seen"), "size_bytes": a.get("size_bytes"),
+                    "width": a.get("width"), "height": a.get("height"),
+                    "discovered_by": a.get("discovered_by"), "also_found_by": a.get("also_found_by") or [],
+                    "status": a.get("status"),
+                    "validation": {k: v.get(k) for k in ("trailing_bytes", "crc_errors", "chunk_types")},
+                    "layers": layers}
+    return out
+
+
 def run_triage(pcap: str | Path, out_dir: str | Path, model: str | Path | None = None,
                calibration: str | Path | None = None,
                thresholds: str | Path | None = None) -> dict:
@@ -120,7 +157,8 @@ def run_triage(pcap: str | Path, out_dir: str | Path, model: str | Path | None =
         cal_note = f"Probabilities calibrated with {cal_model['method']} scaling from {calibration}."
     write_triage(triage, out / "triage.jsonl")
     reporter = TriageReporter(triage)
-    reporter.to_html(out / "report.html")
+    reporter.to_html(out / "report.html", pcap_name=Path(pcap).name,
+                     details=report_details(artifacts, detections, triage, op_model, out))
     reporter.to_csv(out / "report.csv")
 
     summary = {

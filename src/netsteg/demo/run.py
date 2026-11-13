@@ -179,6 +179,33 @@ def scorecard(run_dir: Path, truth_csv: Path) -> dict:
     }
 
 
+def add_answer_key(run_dir: Path, truth_csv: Path, pcap: Path, thresholds: Path) -> Path:
+    """Re-render the report with a hidden "answer key" column (demo only)."""
+    from netsteg.pipeline import report_details
+    from netsteg.reporter import TriageReporter
+    from netsteg.scoring import operating_points as op
+
+    def jl(name):
+        return [json.loads(x) for x in (run_dir / name).read_text(encoding="utf-8").splitlines() if x.strip()]
+
+    truth = {r["sha256"]: r for r in csv.DictReader(open(truth_csv, encoding="utf-8"))}
+    triage, artifacts, detections = jl("triage.jsonl"), jl("artifacts.jsonl"), jl("detections.jsonl")
+    key = {}
+    for t in triage:
+        g = truth.get(t.get("sha256"))
+        if g is None:
+            continue
+        hidden = g["label"] == "1"
+        what = ("clean" if not hidden else
+                f"{g['method']} {float(g['payload_bpp']):g} bpp" if float(g["payload_bpp"] or 0) else g["method"])
+        flagged = t["tier"] in ("high", "medium")
+        verdict = "correct" if flagged == hidden else ("missed" if hidden else "false alarm")
+        key[t["artifact_id"]] = f"{what} - {verdict}"
+    details = report_details(artifacts, detections, triage, op.load(thresholds), run_dir)
+    return TriageReporter(triage).to_html(run_dir / "report.html", pcap_name=Path(pcap).name,
+                                          details=details, answer_key=key)
+
+
 def print_scorecard(sc: dict, log=_log) -> None:
     log("")
     log(f"  {'#':>2}  {'tier':6} {'score':>5}  {'protocol':11} {'file':20} {'truth':24} fired")
@@ -221,6 +248,7 @@ def run_demo(work: str | Path = "demo_run", covers_dir=None, fresh: bool = False
         shutil.rmtree(run_dir)
     summary = run_triage(pcap, run_dir, model=model, thresholds=thresholds)
     sc = scorecard(run_dir, truth)
+    add_answer_key(run_dir, truth, pcap, thresholds)
     print_scorecard(sc, log)
     log(f"\n  report: {run_dir / 'report.html'}")
     log(f"  same thing by hand: netsteg triage {pcap} --out {run_dir} --model {model} --thresholds {thresholds}")

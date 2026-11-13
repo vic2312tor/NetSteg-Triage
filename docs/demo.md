@@ -20,9 +20,9 @@ Check the last lines read `recovered 16/16` and `8/9 flagged`. Open
 | 0:00 | Victor | Wireshark on `demo_traffic.pcap` | "An office network: web downloads and an upload, mail with attachments, FTP, a Windows file share. 16 images, 9 of them hide data. Which ones?" |
 | 1:00 | Victor | `netsteg demo` (cached, ~3 s) | "One command carves every image out of the traffic, runs three layers of detection and ranks them." |
 | 2:00 | Owen | The scorecard in the terminal | Walk the table top to bottom: the truth column is ground truth the tool never saw. |
-| 3:30 | Bridget | `report.html` | The analyst view: tier, score, which layer fired, source and destination, SHA-256 for chain of custody. |
+| 3:30 | Bridget | `report.html`: click **High Suspicion**, then row #1; press ↓ to step through, **E** to escalate | The analyst view: click any image to see it, every layer's score against where it fires, source → destination and the SHA-256 for chain of custody. Escalate or dismiss, then **Export decisions (CSV)**. |
 | 5:00 | Audrey | Rows 3–5 (structural) | "Data after the image end, a private chunk, a big text chunk: decisive on their own, caught every time, including inside an HTTP upload." |
-| 6:00 | Natasha / Shiella | The misses | Row 6: a clean image flagged by chi-square. Row 10: two-bit LSB at 0.2 bpp missed. LSB matching at 0.1 bpp only medium. "This is why thresholds are set from data, and why our evaluation reports rates with confidence intervals." |
+| 6:00 | Natasha / Shiella | **Show answer key**, click rows #6 and #10 | Row 6: a clean image flagged by chi-square. Row 10: two-bit LSB at 0.2 bpp missed. LSB matching at 0.1 bpp only medium. "This is why thresholds are set from data, and why our evaluation reports rates with confidence intervals." |
 | 7:00 | Victor | Close | Results on BOSSbase/RAISE come in the report; what's next. |
 
 ## What the numbers mean (say it if asked)
