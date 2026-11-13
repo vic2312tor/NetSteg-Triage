@@ -194,6 +194,7 @@ class TriageReporter:
         pcap_name: Optional[str] = None,
         details: Optional[Dict[str, Dict[str, Any]]] = None,
         answer_key: Optional[Dict[str, str]] = None,
+        upload: bool = False,
     ) -> Path:
         """
         Generates a standalone, interactive HTML report (no network, no server).
@@ -204,6 +205,8 @@ class TriageReporter:
         ``status``, ``validation`` and ``layers`` (each layer's score, threshold,
         flags and explanation). ``answer_key`` (optional, demos only) maps
         artifact_id to the ground truth and adds a hidden "answer key" column.
+        ``upload`` adds a drop zone that posts files to ``/api/scan``; only
+        ``netsteg scan`` (the local server) sets it.
         """
         out = Path(output_path)
         out.parent.mkdir(parents=True, exist_ok=True)
@@ -215,7 +218,7 @@ class TriageReporter:
         protocols = sorted({str((r.get("provenance") or {}).get("protocol") or "")
                             for r in self.records} - {""})
 
-        subtitle_text = f"PCAP: {pcap_name} | " if pcap_name else ""
+        subtitle_text = (f"{pcap_name} | " if upload else f"PCAP: {pcap_name} | ") if pcap_name else ""
         subtitle_text += "M.S. Cybersecurity Capstone - Group 6 (Fall 2026)"
         # Autoescape every value from capture metadata and report records; data for the
         # script goes through |tojson, which escapes <, > and & inside <script>.
@@ -225,7 +228,7 @@ class TriageReporter:
                                total=total, high=high, medium=medium, low=low,
                                records=self.records, protocols=protocols,
                                details=details or {}, answer_key=answer_key or {},
-                               storage_key="netsteg:" + (pcap_name or title))
+                               upload=upload, storage_key="netsteg:" + (pcap_name or title))
         out.write_text(html, encoding="utf-8")
         return out
 
@@ -339,6 +342,15 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
                border: 1px solid var(--border); border-radius: 6px; padding: .6rem; font: inherit; font-size: .85rem; resize: vertical; }
     .truthbox { margin-top: 1rem; padding: .6rem .8rem; border: 1px dashed var(--border); border-radius: 8px; font-size: .85rem; display: none; }
     body.show-truth .truthbox.has { display: block; }
+    .drop { border: 2px dashed #3b4a6b; border-radius: 10px; padding: 1.6rem; text-align: center; margin-bottom: 1.5rem;
+            background: rgba(56,189,248,.04); transition: border-color .15s, background .15s; }
+    .drop.over { border-color: var(--accent); background: rgba(56,189,248,.1); }
+    .drop strong { font-size: 1.05rem; }
+    .drop .sub { color: var(--text-muted); font-size: .85rem; margin: .35rem 0 .9rem; }
+    .drop .actions { display: flex; gap: .6rem; justify-content: center; flex-wrap: wrap; }
+    .drop .btn.primary { border-color: var(--accent); color: var(--accent); }
+    #upStatus { margin-top: .8rem; font-size: .85rem; color: var(--text-muted); white-space: pre-line; }
+    #upStatus .err { color: var(--high); }
     @media (max-width: 720px) { body { padding: 1.25rem 1rem; } dl { grid-template-columns: 1fr; } }
   </style>
 </head>
@@ -348,6 +360,18 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
     <div class="subtitle">{{ subtitle_text }}</div>
   </header>
 
+{% if upload %}
+  <section class="drop" id="drop">
+    <strong>Drop PNG images or a capture (.pcap / .pcapng) here</strong>
+    <div class="sub">Scanned on this computer by every layer, then ranked with everything already scanned. Nothing leaves this machine.</div>
+    <div class="actions">
+      <button class="btn primary" type="button" id="pick">Choose files…</button>
+      <button class="btn" type="button" id="clearAll">Clear all</button>
+      <input type="file" id="files" multiple accept=".png,.pcap,.pcapng,.cap,image/png" hidden>
+    </div>
+    <div id="upStatus"></div>
+  </section>
+{% endif %}
   <div class="stats-grid">
     <button class="stat-card total active" data-tier="">
       <div class="num">{{ total }}</div>
@@ -429,7 +453,7 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
               <td><small>{{ prov.get('src', '-') }}</small></td>
               <td><small>{{ prov.get('dst', '-') }}</small></td>
               <td class="dcell"><span class="text-muted">–</span></td>
-            </tr>{% else %}<tr><td colspan="11" style="text-align:center;">No records available.</td></tr>{% endfor %}
+            </tr>{% else %}<tr><td colspan="11" style="text-align:center;">{% if upload %}Nothing scanned yet: drop images above.{% else %}No records available.{% endif %}</td></tr>{% endfor %}
       </tbody>
     </table>
     <div class="empty" id="noMatch" hidden>No artifacts match these filters.</div>
@@ -680,6 +704,48 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
     });
 
     sortRows(); apply();
+
+    var drop = document.getElementById('drop');
+    if (drop) {
+      var input = document.getElementById('files'), status = document.getElementById('upStatus');
+      function say(msg, err) { var d = el('div', err ? 'err' : null, msg); status.appendChild(d); }
+      function send(files) {
+        files = Array.prototype.slice.call(files); if (!files.length) return;
+        status.textContent = ''; say('Scanning ' + files.length + ' file(s)…');
+        var ok = 0, chain = Promise.resolve();
+        files.forEach(function (f) {
+          chain = chain.then(function () {
+            return fetch('/api/scan', { method: 'POST', headers: { 'X-Filename': encodeURIComponent(f.name) }, body: f })
+              .then(function (r) { return r.json().then(function (j) { return { r: r, j: j }; }); })
+              .then(function (x) {
+                if (x.r.ok) { ok++; say('✓ ' + f.name + ': ' + x.j.message); }
+                else say('✗ ' + f.name + ': ' + (x.j.error || x.r.status), true);
+              })
+              .catch(function (e) { say('✗ ' + f.name + ': ' + e, true); });
+          });
+        });
+        chain.then(function () {
+          if (!ok) return;
+          try { sessionStorage.setItem('netsteg-upload-log', status.innerHTML); } catch (e) {}
+          location.reload();
+        });
+      }
+      try {
+        var prev = sessionStorage.getItem('netsteg-upload-log');
+        if (prev) { status.innerHTML = prev; sessionStorage.removeItem('netsteg-upload-log'); }
+      } catch (e) {}
+      document.getElementById('pick').addEventListener('click', function () { input.click(); });
+      input.addEventListener('change', function () { send(input.files); input.value = ''; });
+      ['dragenter', 'dragover'].forEach(function (t) { drop.addEventListener(t, function (e) { e.preventDefault(); drop.classList.add('over'); }); });
+      ['dragleave', 'drop'].forEach(function (t) { drop.addEventListener(t, function (e) { e.preventDefault(); drop.classList.remove('over'); }); });
+      drop.addEventListener('drop', function (e) { send(e.dataTransfer.files); });
+      document.addEventListener('dragover', function (e) { e.preventDefault(); });
+      document.addEventListener('drop', function (e) { e.preventDefault(); });
+      document.getElementById('clearAll').addEventListener('click', function () {
+        if (!rows.length) return;
+        fetch('/api/reset', { method: 'POST' }).then(function () { location.reload(); });
+      });
+    }
   })();
   </script>
 </body>

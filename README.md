@@ -151,6 +151,12 @@ each image's rank against the ground truth. Training, threshold and capture
 photos are three separate sets, so nothing is scored on images it was tuned on.
 Use `--covers DIR` for your own photos (e.g. a BOSSbase subset) and `--fresh` to
 rebuild. Outputs land in `demo_run/`; the HTML report is `demo_run/triage/report.html`.
+**Scan your own files:** `netsteg scan` opens a page on this computer
+(http://127.0.0.1:8765) where you drop in PNG images or a `.pcap`/`.pcapng`;
+each is scanned by every layer and ranked in the same interactive report. It uses
+the model and thresholds from `demo_run/` if you ran the demo (or pass `--model`
+and `--thresholds`). Only PNG is analysed; other formats are refused, not converted.
+
 The demo shows the tool working; the project's measured results come from the
 evaluation on BOSSbase/RAISE. Run-of-show: [docs/demo.md](docs/demo.md).
 

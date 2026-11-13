@@ -14,6 +14,7 @@ Usage:
     netsteg calibrate reports/train_run --manifest data/stego/manifest.csv --out models/calibration.json
     netsteg thresholds reports/calib_run --manifest data/stego/manifest.csv --out models/thresholds.json
     netsteg demo [--work demo_run] [--covers DIR] [--fresh]   (end-to-end demo, no download)
+    netsteg scan [--model M --thresholds T] [--port 8765]     (drop in your own PNGs/captures)
 """
 import argparse
 import json
@@ -154,6 +155,13 @@ def _demo(args) -> int:
     return 0 if r["recovered"] == r["expected"] else 1
 
 
+def _scan(args) -> int:
+    from netsteg.scan_server import serve
+    serve(args.work, model=args.model, thresholds=args.thresholds, port=args.port,
+          open_browser=not args.no_browser)
+    return 0
+
+
 def _evaluate(args) -> int:
     from netsteg.evaluation.harness import evaluate_run
     r = evaluate_run(args.run_dir, args.manifest, args.out, n_boot=args.bootstrap, seed=args.seed)
@@ -270,6 +278,14 @@ def main(argv=None) -> int:
     dm.add_argument("--covers", help="folder of your own cover photos (e.g. a BOSSbase subset) instead of the built-in ones")
     dm.add_argument("--fresh", action="store_true", help="rebuild everything instead of reusing the cached model")
     dm.set_defaults(func=_demo)
+
+    sc = sub.add_parser("scan", help="open a local page to drop in your own PNGs or captures and scan them")
+    sc.add_argument("--work", default="scan_session", help="where scanned files are kept (default scan_session)")
+    sc.add_argument("--model", help="Layer 3 model (default: demo_run/model/layer3.joblib if present)")
+    sc.add_argument("--thresholds", help="thresholds file (default: demo_run/model/thresholds.json if present)")
+    sc.add_argument("--port", type=int, default=8765)
+    sc.add_argument("--no-browser", action="store_true", help="do not open the browser automatically")
+    sc.set_defaults(func=_scan)
 
     args = parser.parse_args(argv)
     if args.command is None:
