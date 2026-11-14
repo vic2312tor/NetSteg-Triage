@@ -30,7 +30,7 @@ _ENV = Environment(autoescape=True, undefined=ChainableUndefined)
 _BASE_CSS = THEME_CSS + r"""
 
 * { box-sizing:border-box; }
-html { font-size:15px; }
+html { font-size:clamp(15px, calc(8px + .5vw), 18px); }
 body { margin:0; background:var(--bg); color:var(--text); line-height:1.45; -webkit-font-smoothing:antialiased;
        font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif; }
 a { color:var(--accent); text-decoration:none; } a:hover { text-decoration:underline; }
@@ -58,7 +58,21 @@ a { color:var(--accent); text-decoration:none; } a:hover { text-decoration:under
 .btn.on { border-color:var(--accent); color:var(--accent); }
 .btn.danger.on { border-color:var(--high); color:var(--high-text); }
 .btn:disabled { opacity:.5; cursor:not-allowed; }
-footer { border-top:1px solid var(--border); margin-top:4rem; padding:1.5rem 1.25rem; text-align:center; color:var(--muted); font-size:.78rem; }
+body { min-height:100vh; display:flex; flex-direction:column; }
+body > main { flex:1 0 auto; width:100%; }
+.site-footer { flex-shrink:0; margin-top:4rem; border-top:1px solid var(--border); background:var(--surface-2); color:var(--muted); font-size:.85rem; }
+.site-footer .fwrap { max-width:1240px; margin:0 auto; padding:2.5rem 1.25rem 2rem; display:grid; grid-template-columns:1.6fr 1fr 1fr 1fr; gap:2rem; }
+.site-footer .fbrand { display:flex; flex-direction:column; gap:.7rem; }
+.site-footer .fbrand .ns-logo { width:38px; height:38px; }
+.site-footer .fbrand b { color:var(--text); font-size:1rem; letter-spacing:.04em; }
+.site-footer .fbrand p { margin:0; max-width:320px; line-height:1.5; font-size:.82rem; }
+.site-footer h4 { margin:0 0 .8rem; color:var(--text); font-size:.74rem; letter-spacing:.08em; text-transform:uppercase; }
+.site-footer .fcol a, .site-footer .fcol span { display:block; color:var(--muted); margin:0 0 .5rem; font-size:.84rem; }
+.site-footer .fcol a:hover { color:var(--accent); text-decoration:none; }
+.site-footer .fbottom { border-top:1px solid var(--border); }
+.site-footer .fbottom div { max-width:1240px; margin:0 auto; padding:1rem 1.25rem; display:flex; justify-content:space-between; gap:1rem; flex-wrap:wrap; font-size:.76rem; }
+.site-footer .dot { display:inline-block; width:7px; height:7px; border-radius:50%; background:var(--low); margin-right:.4rem; vertical-align:middle; box-shadow:0 0 0 3px rgb(var(--low-rgb) / .18); }
+@media (max-width:820px) { .site-footer .fwrap { grid-template-columns:1fr 1fr; } .site-footer .fbrand { grid-column:1/-1; } }
 """
 
 _LOGO = logo(28)
@@ -82,23 +96,59 @@ _TOPBAR = """
 </div>
 """
 
+_FOOTER = """
+<footer class="site-footer">
+  <div class="fwrap">
+    <div class="fbrand">{{ logo|safe }}<b>NETSTEG</b>
+      <p>Find the hidden payload before it finds you. Layered steganalysis of images and network captures, run entirely on this computer.</p></div>
+    <div class="fcol"><h4>Product</h4><a href="/">Scan a file</a><a href="/?tab=search">Search by hash</a><a href="/?tab=folder">Sweep a folder</a><a href="/dashboard">All results</a></div>
+    <div class="fcol"><h4>Help</h4><a href="/support">Support</a><a href="/support#start">Getting started</a><a href="/support#faq">FAQ</a><a href="{{ repo }}/issues/new" target="_blank" rel="noopener">Report a problem</a></div>
+    <div class="fcol"><h4>Project</h4><a href="{{ repo }}" target="_blank" rel="noopener">Source on GitHub</a><span>M.S. Cybersecurity Capstone</span><span>Group 6 · Fall 2026</span></div>
+  </div>
+  <div class="fbottom"><div><span>© 2026 NetSteg-Triage · v{{ version }}</span>
+    <span><span class="dot"></span>Running locally{% if describe %} · {{ describe }}{% endif %}</span></div></div>
+</footer>
+"""
+
 HOME = """<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>NetSteg · Scan</title>
 """ + THEME_HEAD + """
 <style>""" + _BASE_CSS + r"""
-.hero { max-width:760px; margin:0 auto; padding:3.5rem 1.25rem 0; text-align:center; }
+.hero-bg { position:relative; overflow:hidden; }
+.hero-bg::before { content:""; position:absolute; inset:-30% -10% auto; height:620px; pointer-events:none;
+  background:radial-gradient(closest-side at 50% 40%, rgb(var(--accent-rgb) / .16), transparent 70%),
+             radial-gradient(closest-side at 80% 10%, rgb(var(--med-rgb) / .07), transparent 70%); }
+.hero-bg::after { content:""; position:absolute; inset:0 0 auto; height:520px; pointer-events:none; opacity:.35;
+  background-image:linear-gradient(var(--border) 1px, transparent 1px), linear-gradient(90deg, var(--border) 1px, transparent 1px);
+  background-size:44px 44px; -webkit-mask-image:radial-gradient(ellipse at 50% 0%, #000 20%, transparent 70%); mask-image:radial-gradient(ellipse at 50% 0%, #000 20%, transparent 70%); }
+.hero { position:relative; z-index:1; max-width:820px; margin:0 auto; padding:4rem 1.25rem 0; text-align:center; }
+.eyebrow { display:inline-flex; align-items:center; gap:.5rem; font-size:.75rem; color:var(--text-2); border:1px solid var(--border-2);
+           background:var(--surface); border-radius:999px; padding:.3rem .8rem; margin-bottom:1.4rem; }
+.eyebrow i { width:7px; height:7px; border-radius:50%; background:var(--low); box-shadow:0 0 0 3px rgb(var(--low-rgb) / .2); }
 .wordmark { display:flex; align-items:center; justify-content:center; gap:1rem; }
 .wordmark svg { width:76px; height:76px; }
-.wordmark h1 { margin:0; font-size:3.1rem; letter-spacing:.06em; font-weight:300; }
+.wordmark h1 { margin:0; font-size:3.4rem; letter-spacing:.06em; font-weight:300; }
 .wordmark h1 b { font-weight:700; color:var(--accent); }
 .tagline { color:var(--muted); max-width:520px; margin:1.25rem auto 2.25rem; font-size:.95rem; }
 .tabs { display:flex; border-bottom:1px solid var(--border); }
 .tabs button { flex:1; background:none; border:0; border-bottom:2px solid transparent; color:var(--muted); font:inherit;
                font-size:.82rem; font-weight:600; letter-spacing:.08em; padding:.85rem 0; cursor:pointer; }
 .tabs button.on { color:var(--accent); border-bottom-color:var(--accent); }
-.panel { padding:2.25rem 0 1rem; }
-.dropzone { border:1px dashed transparent; border-radius:12px; padding:1.25rem; transition:background .15s, border-color .15s; }
+.panel { padding:2rem 0 .5rem; }
+.card { background:var(--surface); border:1px solid var(--border); border-radius:16px; box-shadow:0 18px 40px rgb(var(--shadow-rgb) / .18); }
+.features { position:relative; z-index:1; max-width:1100px; margin:3.5rem auto 0; padding:0 1.25rem;
+            display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:1rem; }
+.feat { background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:1.1rem 1.15rem; text-align:left; }
+.feat .ic { width:34px; height:34px; border-radius:9px; display:grid; place-items:center; background:rgb(var(--accent-rgb) / .12); color:var(--accent); margin-bottom:.7rem; }
+.feat .ic svg { width:18px; height:18px; }
+.feat b { display:block; font-size:.92rem; margin-bottom:.25rem; } .feat span { color:var(--muted); font-size:.8rem; line-height:1.45; }
+.stats { display:flex; justify-content:center; gap:2.5rem; margin-top:1.4rem; color:var(--muted); font-size:.8rem; }
+.stats b { display:block; color:var(--text); font-size:1.35rem; font-variant-numeric:tabular-nums; }
+@media (max-width:900px) { .features { grid-template-columns:1fr 1fr; } }
+@media (max-width:520px) { .features { grid-template-columns:1fr; } .wordmark h1 { font-size:2.4rem; } }
+.dropzone { border:1.5px dashed var(--border-2); border-radius:14px; padding:2rem 1.25rem 1.5rem; background:var(--surface-2);
+             transition:background .15s, border-color .15s; }
 .dropzone.over { border-color:var(--accent); background:rgb(var(--accent-rgb) / .06); }
 .fileicon { display:block; width:96px; height:84px; margin:0 auto 1.1rem; color:var(--muted); }
 .types { display:inline-flex; border:1px solid var(--border-2); border-radius:8px; overflow:hidden; margin:1.1rem 0 0; }
@@ -118,6 +168,7 @@ HOME = """<!DOCTYPE html>
 .folder input { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:.85rem; }
 .chk { display:flex; justify-content:center; gap:.4rem; align-items:center; font-size:.8rem; color:var(--muted); margin-top:.75rem; }
 .status { margin:1.25rem auto 0; max-width:620px; text-align:left; font-size:.85rem; }
+.status:empty { display:none; }
 .job { display:flex; gap:.6rem; align-items:center; padding:.35rem .6rem; border:1px solid var(--border); border-radius:6px; margin-bottom:.35rem; background:var(--surface-2); }
 .job .n { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .job.err { border-color:rgb(var(--high-rgb) / .5); color:var(--high-text); }
@@ -141,11 +192,15 @@ HOME = """<!DOCTYPE html>
 .results { max-width:760px; margin:2rem auto 0; padding:0 1.25rem; }
 </style></head><body>
 """ + _TOPBAR + r"""
-<main class="hero">
+<main>
+<div class="hero-bg">
+<section class="hero">
+  <div class="eyebrow"><i></i>Runs locally · nothing leaves this computer</div>
   <div class="wordmark">{{ hero_logo|safe }}<h1>NET<b>STEG</b></h1></div>
   <p class="tagline">Analyse suspicious images and network captures for hidden data. Every file is checked by
      structural, statistical and machine-learning layers, and gets its own report.</p>
 
+  <div class="card" style="padding:0 1.5rem 1rem">
   <div class="tabs" role="tablist">
     <button role="tab" data-tab="file" class="on">FILE</button>
     <button role="tab" data-tab="search">SEARCH</button>
@@ -188,10 +243,25 @@ HOME = """<!DOCTYPE html>
     <p class="note">Scans every PNG under the folder with the selected scan type, in the background. Hidden, system
        and app folders and images under 64×64 are skipped unless included.</p>
   </section>
+  </div>
 
   <p class="note">Files are analysed <b>on this computer only</b> and are never uploaded anywhere. Each scan is copied
      into the case folder as a working copy and recorded in the audit log{% if user %} under <b>{{ user }}</b>{% endif %}.</p>
-</main>
+  {% if total %}<div class="stats"><span><b>{{ total }}</b>files scanned</span><span><b style="color:var(--high-text)">{{ high }}</b>high suspicion</span>
+    <span><b>{{ decided }}</b>reviewed</span></div>{% endif %}
+</section>
+</div>
+
+<section class="features">
+  <div class="feat"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 21V9"/></svg></div>
+    <b>Five detection layers</b><span>Structure, chi-square, RS, SPA and a trained ML model, each explained in the report.</span></div>
+  <div class="feat"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h16M4 6h16M4 18h10"/></svg></div>
+    <b>Carves network traffic</b><span>Pulls images out of HTTP, SMTP, FTP and SMB captures, uploads included.</span></div>
+  <div class="feat"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l6-6 4 4 8-8"/><path d="M14 7h7v7"/></svg></div>
+    <b>Ranked for triage</b><span>Every file gets a suspicion score and tier, so the riskiest evidence comes first.</span></div>
+  <div class="feat"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7z"/><path d="M9 12l2 2 4-4"/></svg></div>
+    <b>Chain of custody</b><span>SHA-256 hashes, analyst sign-in and an audit log of every scan and decision.</span></div>
+</section>
 
 {% if recent %}
 <section class="recent">
@@ -207,8 +277,9 @@ HOME = """<!DOCTYPE html>
   <p style="text-align:right;font-size:.82rem"><a href="/dashboard">All {{ total }} results →</a></p>
 </section>
 {% endif %}
+</main>
 
-<footer>NetSteg-Triage · M.S. Cybersecurity Capstone, Group 6 · {{ describe }}</footer>
+""" + _FOOTER + r"""
 
 <script>
 (function () {
@@ -233,10 +304,13 @@ HOME = """<!DOCTYPE html>
   pick(type);
 
   var tabs = Array.prototype.slice.call(document.querySelectorAll('.tabs button'));
-  tabs.forEach(function (t) { t.addEventListener('click', function () {
+  function openTab(t) {
     tabs.forEach(function (x) { x.classList.toggle('on', x === t); });
     document.querySelectorAll('[data-panel]').forEach(function (p) { p.hidden = p.dataset.panel !== t.dataset.tab; });
-  }); });
+  }
+  tabs.forEach(function (t) { t.addEventListener('click', function () { openTab(t); }); });
+  var want = new URLSearchParams(location.search).get('tab');
+  tabs.forEach(function (t) { if (t.dataset.tab === want) openTab(t); });
 
   var status = document.getElementById('status');
   function job(name) {
@@ -491,7 +565,7 @@ textarea { width:100%; min-height:64px; background:var(--surface-2); color:var(-
     </tbody></table>{% else %}<div class="empty">No audit entries for this file yet.</div>{% endif %}</div>
   </section>
 </main>
-<footer>NetSteg-Triage · report generated on this computer · <a href="/dashboard">All results</a></footer>
+""" + _FOOTER + r"""
 
 <script>
 (function () {
@@ -544,7 +618,7 @@ h1 { font-size:1.3rem; margin:0 0 .4rem; } .row { display:grid; grid-template-co
       <span class="ratio">{{ r.fired }}/{{ r.ran }} layers</span><span class="pill {{ r.tier }}">{{ r.tier|upper }}</span></a>{% endfor %}
   {% else %}<div class="empty"><h1 style="color:var(--text)">No matches{% if q %} for “{{ q }}”{% endif %}</h1>
     <p>Nothing scanned in this session matches. <a href="/">Scan a file</a> to create its report.</p></div>{% endif %}
-</main></body></html>
+</main>""" + _FOOTER + r"""</body></html>
 """
 
 
@@ -656,7 +730,7 @@ code { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:.85em;
       <a class="btn outline" href="{{ repo }}/issues/new" target="_blank" rel="noopener">Report a problem on GitHub</a></div></div>
   <p class="muted" style="font-size:.8rem">NetSteg-Triage is the M.S. Cybersecurity capstone of Group 6 · <a href="{{ repo }}" target="_blank" rel="noopener">Source on GitHub</a></p>
 </main>
-<footer>NetSteg-Triage {{ version }}</footer>
+""" + _FOOTER + r"""
 <script>
 document.getElementById('copy').addEventListener('click', function () {
   var t = document.getElementById('sys').textContent, b = this;
@@ -686,6 +760,10 @@ def render(template: str, **ctx) -> str:
     ctx.setdefault("theme_switch", THEME_SWITCH)
     ctx.setdefault("q", "")
     ctx.setdefault("hero_logo", logo(76))
+    ctx.setdefault("repo", REPO_URL)
+    ctx.setdefault("describe", "")
+    from netsteg import __version__
+    ctx.setdefault("version", __version__)
     ctx.setdefault("user", None)
     ctx.setdefault("can_setup", False)
     return _ENV.from_string(template).render(**ctx)

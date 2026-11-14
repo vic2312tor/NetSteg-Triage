@@ -545,6 +545,8 @@ def make_handler(session: ScanSession, users=None, sessions=None, allow_signup: 
                 return self._send(200, wp.render(wp.HOME, active="home", home=str(Path.home()),
                                                  scan_types=session.available_types(), recent=session.recent(),
                                                  total=len(session.artifacts), describe=session.describe(),
+                                                 high=session.counts.get("high", 0),
+                                                 decided=sum(1 for d in session.decisions().values() if d.get("decision")),
                                                  **page_ctx).encode(), html_type)
             if path == "/search":
                 from urllib.parse import parse_qs
