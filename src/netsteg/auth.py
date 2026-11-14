@@ -127,43 +127,79 @@ def audit(root: str | Path, user: str | None, action: str, **fields) -> None:
         f.write(json.dumps(rec) + "\n")
 
 
-LOGIN_PAGE = """<!DOCTYPE html>
+from netsteg.theme import THEME_CSS, THEME_HEAD, THEME_SWITCH, logo as _logo  # noqa: E402
+
+_AUTH_PAGE = """<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>NetSteg Scan · Sign in</title>
+<title>NetSteg · __TITLE__</title>
+""" + THEME_HEAD + """
 <style>
-  :root { --bg:#0b0f19; --card:#151d30; --text:#f8fafc; --muted:#94a3b8; --border:#243049; --accent:#38bdf8; --high:#ef4444; }
-  * { box-sizing: border-box; }
-  body { margin:0; min-height:100vh; display:grid; place-items:center; background:var(--bg); color:var(--text);
-         font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif; padding:1rem; }
-  form { width:min(380px,100%); background:var(--card); border:1px solid var(--border); border-radius:12px; padding:2rem; }
-  h1 { margin:0 0 .3rem; font-size:1.4rem; } p { margin:0 0 1.5rem; color:var(--muted); font-size:.88rem; }
-  label { display:block; font-size:.78rem; text-transform:uppercase; letter-spacing:.05em; color:var(--muted); margin:0 0 .35rem; }
-  input { width:100%; padding:.7rem .8rem; margin-bottom:1rem; border-radius:6px; border:1px solid var(--border);
-          background:#0f1626; color:var(--text); font:inherit; }
-  input:focus { outline:none; border-color:var(--accent); }
-  button { width:100%; padding:.75rem; border-radius:6px; border:1px solid var(--accent); background:rgba(56,189,248,.12);
-           color:var(--accent); font:inherit; font-weight:700; cursor:pointer; }
-  .err { color:var(--high); font-size:.85rem; margin:-.25rem 0 1rem; min-height:1em; }
-  .foot { margin-top:1.25rem; color:var(--muted); font-size:.75rem; text-align:center; }
+""" + THEME_CSS + """
+* { box-sizing: border-box; }
+body { margin:0; min-height:100vh; display:grid; place-items:center; background:var(--bg); color:var(--text);
+       font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif; padding:4rem 1rem 2rem; }
+.corner { position:fixed; top:1rem; right:1rem; display:flex; gap:.6rem; align-items:center; }
+.corner a { color:var(--muted); font-size:.85rem; text-decoration:none; } .corner a:hover { color:var(--text); }
+.card { width:min(400px,100%); }
+.brand { display:flex; flex-direction:column; align-items:center; gap:.7rem; margin-bottom:1.4rem; }
+.brand b { font-size:1.35rem; letter-spacing:.04em; } .brand b span { color:var(--accent); }
+form { background:var(--surface); border:1px solid var(--border); border-radius:14px; padding:1.75rem;
+       box-shadow:0 12px 32px rgb(var(--shadow-rgb) / .18); }
+h1 { margin:0 0 .3rem; font-size:1.2rem; } p { margin:0 0 1.3rem; color:var(--muted); font-size:.86rem; line-height:1.45; }
+label { display:block; font-size:.74rem; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); margin:0 0 .35rem; }
+input { width:100%; padding:.7rem .8rem; margin-bottom:1rem; border-radius:8px; border:1px solid var(--border-2);
+        background:var(--input); color:var(--text); font:inherit; }
+input:focus { outline:none; border-color:var(--accent); box-shadow:0 0 0 3px rgb(var(--accent-rgb) / .15); }
+button[type=submit] { width:100%; padding:.75rem; border-radius:8px; border:1px solid var(--accent-2); background:var(--accent-2);
+         color:var(--on-accent); font:inherit; font-weight:700; cursor:pointer; }
+button[type=submit]:hover { filter:brightness(1.08); }
+.err { color:var(--high-text); font-size:.85rem; margin:-.25rem 0 1rem; min-height:1em; }
+.alt { margin-top:1.1rem; text-align:center; font-size:.86rem; color:var(--muted); }
+.alt a { color:var(--accent); text-decoration:none; font-weight:600; } .alt a:hover { text-decoration:underline; }
+.foot { margin-top:1.25rem; color:var(--muted); font-size:.74rem; text-align:center; }
+code { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:.82em; }
 </style></head><body>
-<form method="post" action="/login" autocomplete="on">
-  <h1>NetSteg Scan</h1>
-  <p>Sign in to scan evidence. Every scan and decision is recorded under your name.</p>
-  <label for="u">User name</label><input id="u" name="user" autocomplete="username" required autofocus>
-  <label for="p">Password</label><input id="p" name="password" type="password" autocomplete="current-password" required>
-  <div class="err">__ERROR__</div>
-  <button type="submit">Sign in</button>
-  <div class="foot">M.S. Cybersecurity Capstone · Group 6</div>
-</form></body></html>
+<div class="corner"><a href="/support">Support</a>""" + THEME_SWITCH + """</div>
+<main class="card">
+  <div class="brand">""" + _logo(64) + """<b>NET<span>STEG</span></b></div>
+  <form method="post" action="__ACTION__" autocomplete="on">
+    <h1>__HEADING__</h1>
+    <p>__INTRO__</p>
+    <label for="u">User name</label><input id="u" name="user" autocomplete="username" required autofocus
+      pattern="[A-Za-z0-9._\\-]{2,32}" title="2-32 letters, digits, dot, dash or underscore">
+    __FIELDS__
+    <div class="err">__ERROR__</div>
+    <button type="submit">__BUTTON__</button>
+  </form>
+  <div class="alt">__ALT__</div>
+  <div class="foot">NetSteg-Triage · M.S. Cybersecurity Capstone · Group 6</div>
+</main></body></html>
 """
 
+_PW = ('<label for="p">Password</label><input id="p" name="password" type="password" '
+       'autocomplete="current-password" required>')
+_NEW_PW = ('<label for="p">Password</label><input id="p" name="password" type="password" autocomplete="new-password" '
+           'required minlength="8" placeholder="At least 8 characters">\n    <label for="p2">Confirm password</label>'
+           '<input id="p2" name="password2" type="password" autocomplete="new-password" required minlength="8">')
 
-SETUP_PAGE = LOGIN_PAGE.replace("<title>NetSteg Scan · Sign in</title>", "<title>NetSteg Scan · Set up sign-in</title>") \
-    .replace('<form method="post" action="/login" autocomplete="on">', '<form method="post" action="/setup" autocomplete="off">') \
-    .replace("<p>Sign in to scan evidence. Every scan and decision is recorded under your name.</p>",
-             "<p>Create the first analyst account. From then on everyone must sign in, and every scan "
-             "and decision is recorded under their name. Add teammates later with <code>netsteg users add</code>.</p>") \
-    .replace('autocomplete="current-password" required>',
-             'autocomplete="new-password" required minlength="8">\n  <label for="p2">Confirm password</label>'
-             '<input id="p2" name="password2" type="password" autocomplete="new-password" required minlength="8">') \
-    .replace('<button type="submit">Sign in</button>', '<button type="submit">Create account and sign in</button>')
+
+def _page(title, action, heading, intro, fields, button, alt=""):
+    return (_AUTH_PAGE.replace("__TITLE__", title).replace("__ACTION__", action).replace("__HEADING__", heading)
+            .replace("__INTRO__", intro).replace("__FIELDS__", fields).replace("__BUTTON__", button)
+            .replace("__ALT__", alt))
+
+
+LOGIN_PAGE = _page("Sign in", "/login", "Sign in",
+                   "Sign in to scan evidence. Every scan and decision is recorded under your name.",
+                   _PW, "Sign in", "New to NetSteg? <a href=\"/signup\">Create an account</a>")
+LOGIN_PAGE_NO_SIGNUP = _page("Sign in", "/login", "Sign in",
+                             "Sign in to scan evidence. Every scan and decision is recorded under your name.",
+                             _PW, "Sign in", "Need an account? Ask your administrator to run "
+                                             "<code>netsteg users add &lt;name&gt;</code>.")
+SETUP_PAGE = _page("Set up sign-in", "/setup", "Create the first account",
+                   "This becomes the administrator account. From then on everyone signs in, and every scan and "
+                   "decision is recorded under their name.", _NEW_PW, "Create account and sign in")
+SIGNUP_PAGE = _page("Create account", "/signup", "Create your account",
+                    "Analyst accounts live on this computer only. Your scans, decisions and notes are recorded "
+                    "under this name in the audit log.", _NEW_PW, "Create account",
+                    "Already have an account? <a href=\"/login\">Sign in</a>")

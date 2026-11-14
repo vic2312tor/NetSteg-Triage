@@ -279,7 +279,7 @@ class ScanSession:
                          "summary": (dec.get("decision") or "none") + (f" · note: {dec['note'][:80]}" if dec.get("note") else "")})
         n_ran = sum(L["ran"] for L in layers)
         return {"a": a, "t": t, "tier": t.get("tier", "low"), "fired": len(fired), "ran": n_ran,
-                "ring": {"high": "#f05252", "medium": "#f5a524"}.get(t.get("tier"), "#22c55e"),
+                "ring": {"high": "var(--high)", "medium": "var(--med)"}.get(t.get("tier"), "var(--low)"),
                 "layers": layers, "notrun": [L for L in layers if not L["ran"]], "flags": sorted(set(flags)),
                 "hashes": file_hashes(a["path"]), "v": a.get("validation") or {}, "image": self._image(a),
                 "total": len(self.artifacts), "related": related, "relation_title": title, "history": hist,
@@ -432,7 +432,7 @@ class ScanSession:
         return out
 
 
-def make_handler(session: ScanSession, users=None, sessions=None):
+def make_handler(session: ScanSession, users=None, sessions=None, allow_signup: bool = True):
     """Request handler. With ``users`` (a non-empty UserStore) every page and API
     call needs a signed-in analyst; without it the page is open on this machine."""
     from netsteg import auth
@@ -486,7 +486,8 @@ def make_handler(session: ScanSession, users=None, sessions=None):
 
         def _login_page(self, error="", page=None):
             import html
-            body = (page or auth.LOGIN_PAGE).replace("__ERROR__", html.escape(error)).encode()
+            default = auth.LOGIN_PAGE if allow_signup else auth.LOGIN_PAGE_NO_SIGNUP
+            body = (page or default).replace("__ERROR__", html.escape(error)).encode()
             self._send(200 if not error else 401, body, "text/html; charset=utf-8")
 
         def _start_session(self, name, action):
@@ -504,6 +505,29 @@ def make_handler(session: ScanSession, users=None, sessions=None):
                 if users is None or login_required():
                     return self._redirect("/")
                 return self._login_page(page=auth.SETUP_PAGE)
+            if path == "/signup":
+                if users is None or not allow_signup:
+                    return self._redirect("/login")
+                if not login_required():
+                    return self._redirect("/setup")
+                return self._login_page(page=auth.SIGNUP_PAGE)
+            if path == "/favicon.svg":
+                from netsteg.theme import LOGO_SVG
+                return self._send(200, LOGO_SVG.encode(), "image/svg+xml")
+            if path == "/support":
+                import platform
+
+                from netsteg import __version__
+                from netsteg import web_pages as wp
+                ok, user = self._user()
+                info = "\n".join([f"NetSteg-Triage {__version__}", f"Python {platform.python_version()} on {platform.system()} {platform.machine()}",
+                                  session.describe(), f"Scan types: {', '.join(session.available_types())}",
+                                  f"Files scanned: {len(session.artifacts)}", f"Sign-in: {'on' if login_required() else 'off'}"
+                                  + (", sign-up allowed" if login_required() and allow_signup else "")])
+                return self._send(200, wp.render(wp.SUPPORT, active="support", user=user if ok else None,
+                                                 can_setup=users is not None and not login_required(),
+                                                 repo=wp.REPO_URL, sysinfo=info, version=__version__,
+                                                 work=str(session.root)).encode(), "text/html; charset=utf-8")
             ok, user = self._user()
             if not ok:
                 return self._json(401, {"error": "sign in first"}) if path.startswith("/api/") else self._redirect("/login")
@@ -576,6 +600,23 @@ def make_handler(session: ScanSession, users=None, sessions=None):
                     users.add(name, pw, role="admin")
                 except ValueError as exc:
                     return self._login_page(str(exc).capitalize() + ".", auth.SETUP_PAGE)
+                return self._start_session(name, "account_created")
+            if path == "/signup" and users is not None and allow_signup and login_required():
+                from urllib.parse import parse_qs
+                form = parse_qs(self.rfile.read(min(n, 4096)).decode("utf-8", "replace"))
+                name = (form.get("user") or [""])[0].strip()
+                pw, pw2 = (form.get("password") or [""])[0], (form.get("password2") or [""])[0]
+                addr = self.client_address[0]
+                time.sleep(sessions.failure_delay(addr))
+                if pw != pw2:
+                    return self._login_page("The two passwords do not match.", auth.SIGNUP_PAGE)
+                if name in users.users:
+                    sessions.failed(addr)
+                    return self._login_page("That user name is taken. Choose another or sign in.", auth.SIGNUP_PAGE)
+                try:
+                    users.add(name, pw, role="analyst")
+                except ValueError as exc:
+                    return self._login_page(str(exc).capitalize() + ".", auth.SIGNUP_PAGE)
                 return self._start_session(name, "account_created")
             if path == "/login" and login_required():
                 from urllib.parse import parse_qs
@@ -666,19 +707,21 @@ def default_model_files(work_dirs=("demo_run",)) -> tuple[str | None, str | None
     return None, None
 
 
-def serve(work="scan_session", model=None, thresholds=None, port=8765, open_browser=True) -> None:
+def serve(work="scan_session", model=None, thresholds=None, port=8765, open_browser=True,
+          allow_signup: bool = True) -> None:
     from netsteg.auth import UserStore
 
     if model is None and thresholds is None:
         model, thresholds = default_model_files()
     session = ScanSession(work, model=model, thresholds=thresholds)
     users = UserStore(Path(work) / "users.json")
-    httpd = ThreadingHTTPServer(("127.0.0.1", port), make_handler(session, users))
+    httpd = ThreadingHTTPServer(("127.0.0.1", port), make_handler(session, users, allow_signup=allow_signup))
     url = f"http://127.0.0.1:{httpd.server_address[1]}/"
     print(f"NetSteg scan page: {url}")
     print(f"  {session.describe()}")
     if users:
-        print(f"  Sign-in required ({len(users.users)} account(s)). Manage with `netsteg users`.")
+        print(f"  Sign-in required ({len(users.users)} account(s)). Manage with `netsteg users`."
+              + (" New analysts can create an account on the sign-in page." if allow_signup else ""))
     else:
         print("  Sign-in is not set up yet: click \"Set up sign-in\" on the page "
               f"(or run: netsteg users add <name> --work {work})")

@@ -179,6 +179,15 @@ mostly icons, which are not evidence and give unreliable pixel statistics). A De
 sweep of a whole home folder can take a long time; start with Quick or a single
 folder such as ~/Downloads. Each sweep is recorded in the **Audit log** tab.
 
+**Themes:** Dark, Light (good on projectors) and Night shift (warm, less blue light)
+from the switcher in the top bar; the choice is remembered per browser and follows
+the computer's light/dark setting until you pick one.
+
+**Accounts and support:** the sign-in page has **Create an account** for new
+analysts (start `netsteg scan --no-signup` to allow only `netsteg users add`). The
+**Support** page has a quick guide, FAQ, shortcuts, system info to copy and a link
+to report a problem on GitHub.
+
 **Sign-in:** click **Set up sign-in** (top right of the scan page) to create the first account, or add accounts from the terminal. Once one exists, everyone must sign in:
 
 ```bash

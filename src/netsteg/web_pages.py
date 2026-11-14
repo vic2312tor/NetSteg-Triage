@@ -13,6 +13,8 @@ from pathlib import Path
 
 from jinja2 import ChainableUndefined, Environment
 
+from netsteg.theme import THEME_CSS, THEME_HEAD, THEME_SWITCH, logo
+
 LAYER_INFO = {
     "structural": ("Structural", "Layer 1", "PNG structure: data after IEND, private or oversized chunks, CRC errors"),
     "chi_square": ("Chi-square", "Layer 2", "Pairs-of-values test for sequential LSB replacement"),
@@ -25,9 +27,8 @@ LAYER_ORDER = ["structural", "chi_square", "rs", "spa", "ml"]
 # Artifacts differ by source (upload, capture, disk), so a missing field renders empty.
 _ENV = Environment(autoescape=True, undefined=ChainableUndefined)
 
-_BASE_CSS = r"""
-:root { --bg:#0b1020; --surface:#121a2c; --surface-2:#0e1526; --border:#1f2a40; --border-2:#2c3a55;
-        --text:#e8edf5; --muted:#8c9ab3; --accent:#38bdf8; --accent-2:#0ea5e9; --high:#f05252; --med:#f5a524; --low:#22c55e; }
+_BASE_CSS = THEME_CSS + r"""
+
 * { box-sizing:border-box; }
 html { font-size:15px; }
 body { margin:0; background:var(--bg); color:var(--text); line-height:1.45; -webkit-font-smoothing:antialiased;
@@ -36,11 +37,11 @@ a { color:var(--accent); text-decoration:none; } a:hover { text-decoration:under
 .mono { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; }
 .muted { color:var(--muted); }
 [hidden] { display:none !important; }
-.topbar { height:52px; display:flex; align-items:center; gap:1rem; padding:0 1.25rem; background:#0a0f1d; border-bottom:1px solid var(--border); position:sticky; top:0; z-index:5; }
+.topbar { height:52px; display:flex; align-items:center; gap:1rem; padding:0 1.25rem; background:var(--topbar); border-bottom:1px solid var(--border); position:sticky; top:0; z-index:5; }
 .topbar .logo { display:flex; align-items:center; gap:.5rem; font-weight:700; color:var(--text); }
-.topbar .logo svg { width:26px; height:26px; }
+.topbar .logo svg { width:28px; height:28px; }
 .topsearch { flex:1; max-width:900px; position:relative; }
-.topsearch input { width:100%; background:#141c2f; border:1px solid var(--border); border-radius:6px; color:var(--text);
+.topsearch input { width:100%; background:var(--input); border:1px solid var(--border); border-radius:6px; color:var(--text);
                    padding:.5rem .8rem .5rem 2.1rem; font:inherit; font-size:.85rem; }
 .topsearch input:focus { outline:none; border-color:var(--accent); }
 .topsearch svg { position:absolute; left:.7rem; top:50%; transform:translateY(-50%); width:15px; height:15px; color:var(--muted); }
@@ -48,20 +49,19 @@ a { color:var(--accent); text-decoration:none; } a:hover { text-decoration:under
 .nav a { color:var(--muted); } .nav a:hover, .nav a.on { color:var(--text); text-decoration:none; }
 .who { display:flex; align-items:center; gap:.5rem; }
 .avatar { width:28px; height:28px; border-radius:50%; display:grid; place-items:center; font-weight:700; font-size:.8rem; color:#fff;
-          background:linear-gradient(135deg,#0ea5e9,#6366f1); text-transform:uppercase; }
+          background:linear-gradient(135deg,var(--accent-2),#6366f1); text-transform:uppercase; }
 .btn { display:inline-flex; align-items:center; gap:.4rem; background:var(--surface-2); color:var(--text); border:1px solid var(--border-2);
        border-radius:6px; padding:.45rem .85rem; font:inherit; font-size:.85rem; cursor:pointer; white-space:nowrap; }
-.btn:hover { border-color:#3d4f6d; text-decoration:none; }
-.btn.primary { background:var(--accent-2); border-color:var(--accent-2); color:#04121d; font-weight:600; }
+.btn:hover { border-color:var(--border-3); text-decoration:none; }
+.btn.primary { background:var(--accent-2); border-color:var(--accent-2); color:var(--on-accent); font-weight:600; }
 .btn.outline { background:transparent; border-color:var(--accent); color:var(--accent); }
 .btn.on { border-color:var(--accent); color:var(--accent); }
-.btn.danger.on { border-color:var(--high); color:#ff8a8a; }
+.btn.danger.on { border-color:var(--high); color:var(--high-text); }
 .btn:disabled { opacity:.5; cursor:not-allowed; }
 footer { border-top:1px solid var(--border); margin-top:4rem; padding:1.5rem 1.25rem; text-align:center; color:var(--muted); font-size:.78rem; }
 """
 
-_LOGO = """<svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><rect x="1" y="1" width="30" height="30" rx="8" fill="#0ea5e9" fill-opacity=".14" stroke="#38bdf8" stroke-opacity=".6"/>
-<path d="M8 21l5-6 4 4 7-9" stroke="#38bdf8" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="24" cy="10" r="2.2" fill="#f05252"/></svg>"""
+_LOGO = logo(28)
 
 _TOPBAR = """
 <div class="topbar">
@@ -73,6 +73,8 @@ _TOPBAR = """
   <nav class="nav">
     <a href="/" class="{{ 'on' if active == 'home' else '' }}">Scan</a>
     <a href="/dashboard" class="{{ 'on' if active == 'dash' else '' }}">All results</a>
+    {{ theme_switch|safe }}
+    <a href="/support" class="{{ 'on' if active == 'support' else '' }}">Support</a>
     {% if user %}<span class="who"><span class="avatar">{{ user[0] }}</span>{{ user }}</span>
     <form method="post" action="/logout" style="margin:0"><button class="btn" type="submit">Sign out</button></form>
     {% elif can_setup %}<a class="btn outline" href="/setup">Set up sign-in</a>{% endif %}
@@ -83,10 +85,11 @@ _TOPBAR = """
 HOME = """<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>NetSteg · Scan</title>
+""" + THEME_HEAD + """
 <style>""" + _BASE_CSS + r"""
 .hero { max-width:760px; margin:0 auto; padding:3.5rem 1.25rem 0; text-align:center; }
 .wordmark { display:flex; align-items:center; justify-content:center; gap:1rem; }
-.wordmark svg { width:72px; height:72px; }
+.wordmark svg { width:76px; height:76px; }
 .wordmark h1 { margin:0; font-size:3.1rem; letter-spacing:.06em; font-weight:300; }
 .wordmark h1 b { font-weight:700; color:var(--accent); }
 .tagline { color:var(--muted); max-width:520px; margin:1.25rem auto 2.25rem; font-size:.95rem; }
@@ -96,13 +99,13 @@ HOME = """<!DOCTYPE html>
 .tabs button.on { color:var(--accent); border-bottom-color:var(--accent); }
 .panel { padding:2.25rem 0 1rem; }
 .dropzone { border:1px dashed transparent; border-radius:12px; padding:1.25rem; transition:background .15s, border-color .15s; }
-.dropzone.over { border-color:var(--accent); background:rgba(56,189,248,.06); }
-.fileicon { display:block; width:96px; height:84px; margin:0 auto 1.1rem; color:#cfd8e6; }
+.dropzone.over { border-color:var(--accent); background:rgb(var(--accent-rgb) / .06); }
+.fileicon { display:block; width:96px; height:84px; margin:0 auto 1.1rem; color:var(--muted); }
 .types { display:inline-flex; border:1px solid var(--border-2); border-radius:8px; overflow:hidden; margin:1.1rem 0 0; }
 .types button { background:var(--surface-2); color:var(--muted); border:0; border-right:1px solid var(--border-2); font:inherit; font-size:.8rem;
                 padding:.45rem .9rem; cursor:pointer; }
 .types button:last-child { border-right:0; }
-.types button.on { background:rgba(56,189,248,.12); color:var(--accent); font-weight:600; }
+.types button.on { background:rgb(var(--accent-rgb) / .12); color:var(--accent); font-weight:600; }
 .types button:disabled { opacity:.4; cursor:not-allowed; }
 .typehelp { color:var(--muted); font-size:.78rem; margin-top:.5rem; min-height:1.2em; }
 .note { color:var(--muted); font-size:.78rem; max-width:560px; margin:1.6rem auto 0; }
@@ -117,7 +120,7 @@ HOME = """<!DOCTYPE html>
 .status { margin:1.25rem auto 0; max-width:620px; text-align:left; font-size:.85rem; }
 .job { display:flex; gap:.6rem; align-items:center; padding:.35rem .6rem; border:1px solid var(--border); border-radius:6px; margin-bottom:.35rem; background:var(--surface-2); }
 .job .n { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.job.err { border-color:rgba(240,82,82,.5); color:#ff8a8a; }
+.job.err { border-color:rgb(var(--high-rgb) / .5); color:var(--high-text); }
 .spin { width:13px; height:13px; border-radius:50%; border:2px solid var(--border-2); border-top-color:var(--accent); animation:spin .8s linear infinite; flex:none; }
 @keyframes spin { to { transform:rotate(360deg); } }
 .bar { height:6px; border-radius:3px; background:var(--border); overflow:hidden; position:relative; margin-top:.5rem; }
@@ -128,18 +131,18 @@ HOME = """<!DOCTYPE html>
 .recent a.row { display:grid; grid-template-columns:44px 1fr auto auto; gap:.8rem; align-items:center; padding:.55rem .75rem;
                 border:1px solid var(--border); border-radius:8px; margin-bottom:.4rem; background:var(--surface); color:var(--text); }
 .recent a.row:hover { border-color:var(--border-2); text-decoration:none; }
-.recent img { width:44px; height:32px; object-fit:cover; border-radius:4px; background:#0a0f1d; }
+.recent img { width:44px; height:32px; object-fit:cover; border-radius:4px; background:var(--topbar); }
 .recent .nm { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .recent .nm small { display:block; color:var(--muted); font-size:.72rem; font-family:ui-monospace,SFMono-Regular,Menlo,monospace; }
 .pill { font-size:.72rem; font-weight:700; padding:.15rem .55rem; border-radius:999px; }
-.pill.high { background:rgba(240,82,82,.14); color:#ff8a8a; } .pill.medium { background:rgba(245,165,36,.14); color:#fbbf5a; }
-.pill.low { background:rgba(34,197,94,.12); color:#5ee38f; }
+.pill.high { background:rgb(var(--high-rgb) / .14); color:var(--high-text); } .pill.medium { background:rgb(var(--med-rgb) / .14); color:var(--med-text); }
+.pill.low { background:rgb(var(--low-rgb) / .12); color:var(--low-text); }
 .ratio { font-size:.78rem; color:var(--muted); font-variant-numeric:tabular-nums; }
 .results { max-width:760px; margin:2rem auto 0; padding:0 1.25rem; }
 </style></head><body>
 """ + _TOPBAR + r"""
 <main class="hero">
-  <div class="wordmark">{{ logo|safe }}<h1>NET<b>STEG</b></h1></div>
+  <div class="wordmark">{{ hero_logo|safe }}<h1>NET<b>STEG</b></h1></div>
   <p class="tagline">Analyse suspicious images and network captures for hidden data. Every file is checked by
      structural, statistical and machine-learning layers, and gets its own report.</p>
 
@@ -152,7 +155,7 @@ HOME = """<!DOCTYPE html>
   <section class="panel" data-panel="file">
     <div class="dropzone" id="dz">
       <svg class="fileicon" viewBox="0 0 96 84" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
-        <path d="M30 6h26l14 14v58H30z"/><path d="M56 6v14h14"/><path d="M8 34h80" stroke="#38bdf8" stroke-width="3"/>
+        <path d="M30 6h26l14 14v58H30z"/><path d="M56 6v14h14"/><path d="M8 34h80" style="stroke:var(--accent)" stroke-width="3"/>
         <rect x="38" y="44" width="24" height="20" rx="2"/><circle cx="45" cy="51" r="2.6"/><path d="M38 61l8-7 6 5 4-3 6 5"/></svg>
       <button class="btn outline" id="choose" type="button" style="padding:.6rem 2.2rem">Choose file</button>
       <input type="file" id="fileInput" multiple accept=".png,.pcap,.pcapng,.cap,image/png" hidden>
@@ -300,6 +303,7 @@ HOME = """<!DOCTYPE html>
 FILE = """<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{ a.filename }} · NetSteg report</title>
+""" + THEME_HEAD + """
 <style>""" + _BASE_CSS + r"""
 .wrap { max-width:1240px; margin:0 auto; padding:1.75rem 1.25rem 0; }
 .summary { display:grid; grid-template-columns:170px 1fr; gap:1.75rem; background:var(--surface); border:1px solid var(--border);
@@ -311,20 +315,20 @@ FILE = """<!DOCTYPE html>
 .gauge .num span { font-size:.95rem; color:var(--muted); margin-top:.2rem; }
 .gauge.high .num b { color:var(--high); } .gauge.medium .num b { color:var(--med); } .gauge.low .num b { color:var(--low); }
 .verdict { display:flex; align-items:center; gap:.6rem; padding:.55rem .85rem; border-radius:8px; font-size:.92rem; margin-bottom:.9rem; }
-.verdict.high { background:rgba(240,82,82,.1); border:1px solid rgba(240,82,82,.45); color:#ffb4b4; }
-.verdict.medium { background:rgba(245,165,36,.1); border:1px solid rgba(245,165,36,.45); color:#fcd38a; }
-.verdict.low { background:rgba(34,197,94,.08); border:1px solid rgba(34,197,94,.4); color:#a7f0c0; }
+.verdict.high { background:rgb(var(--high-rgb) / .1); border:1px solid rgb(var(--high-rgb) / .45); color:var(--high-text); }
+.verdict.medium { background:rgb(var(--med-rgb) / .1); border:1px solid rgb(var(--med-rgb) / .45); color:var(--med-text); }
+.verdict.low { background:rgb(var(--low-rgb) / .08); border:1px solid rgb(var(--low-rgb) / .4); color:var(--low-text); }
 .verdict svg { width:18px; height:18px; flex:none; }
 .meta { display:grid; grid-template-columns:1fr auto; gap:1rem; align-items:start; }
 .meta h1 { font-size:1.15rem; margin:0 0 .25rem; word-break:break-all; }
 .meta .hash { font-size:.8rem; color:var(--muted); word-break:break-all; }
 .tags { display:flex; gap:.35rem; flex-wrap:wrap; margin-top:.6rem; }
-.tag { font-size:.72rem; padding:.15rem .5rem; border-radius:5px; background:var(--surface-2); border:1px solid var(--border-2); color:#c7d2e3; }
-.tag.red { border-color:rgba(240,82,82,.5); color:#ff8a8a; }
+.tag { font-size:.72rem; padding:.15rem .5rem; border-radius:5px; background:var(--surface-2); border:1px solid var(--border-2); color:var(--text-2); }
+.tag.red { border-color:rgb(var(--high-rgb) / .5); color:var(--high-text); }
 .facts { display:grid; grid-template-columns:repeat(4,auto); gap:.1rem 1.6rem; font-size:.8rem; text-align:right; }
 .facts dt { color:var(--muted); } .facts dd { margin:0 0 .5rem; font-weight:600; }
 .thumb { width:100%; max-height:170px; object-fit:contain; border-radius:8px; border:1px solid var(--border);
-         background:repeating-conic-gradient(#172034 0% 25%, #111a2b 0% 50%) 50%/14px 14px; }
+         background:repeating-conic-gradient(var(--check-1) 0% 25%, var(--check-2) 0% 50%) 50%/14px 14px; }
 .actions { display:flex; gap:.45rem; flex-wrap:wrap; margin-top:.9rem; }
 .tabbar { display:flex; gap:0; border-bottom:1px solid var(--border); margin:1.6rem 0 0; }
 .tabbar button { background:none; border:0; border-bottom:2px solid transparent; color:var(--muted); font:inherit; font-size:.8rem;
@@ -341,12 +345,12 @@ FILE = """<!DOCTYPE html>
 .engine .nm { font-weight:600; } .engine .nm small { color:var(--muted); font-weight:400; margin-left:.4rem; font-size:.75rem; }
 .engine .res { display:flex; align-items:center; gap:.4rem; font-size:.85rem; font-weight:600; justify-self:end; }
 .engine .res svg { width:16px; height:16px; }
-.engine .res.flag { color:#ff8a8a; } .engine .res.clean { color:#5ee38f; } .engine .res.skip { color:var(--muted); font-weight:500; }
+.engine .res.flag { color:var(--high-text); } .engine .res.clean { color:var(--low-text); } .engine .res.skip { color:var(--muted); font-weight:500; }
 .engine .why { grid-column:1/-1; color:var(--muted); font-size:.78rem; }
 .engine .meter { grid-column:1/-1; position:relative; height:5px; border-radius:3px; background:var(--border); margin:.3rem 0 .1rem; }
 .engine .meter i { position:absolute; left:0; top:0; bottom:0; border-radius:3px; background:var(--accent); }
 .engine.flagged .meter i { background:var(--high); }
-.engine .meter b { position:absolute; top:-3px; bottom:-3px; width:2px; background:#e2e8f0; }
+.engine .meter b { position:absolute; top:-3px; bottom:-3px; width:2px; background:var(--text); }
 table.kv { width:100%; border-collapse:collapse; font-size:.85rem; }
 table.kv th { text-align:left; color:var(--muted); font-weight:500; width:220px; padding:.55rem 1rem; border-bottom:1px solid var(--border); vertical-align:top; }
 table.kv td { padding:.55rem 1rem; border-bottom:1px solid var(--border); word-break:break-all; }
@@ -355,13 +359,13 @@ table.list { width:100%; border-collapse:collapse; font-size:.85rem; }
 table.list th { text-align:left; color:var(--muted); font-size:.7rem; letter-spacing:.07em; text-transform:uppercase; padding:.55rem 1rem; border-bottom:1px solid var(--border); }
 table.list td { padding:.55rem 1rem; border-bottom:1px solid var(--border); }
 .pill { font-size:.7rem; font-weight:700; padding:.12rem .5rem; border-radius:999px; }
-.pill.high { background:rgba(240,82,82,.14); color:#ff8a8a; } .pill.medium { background:rgba(245,165,36,.14); color:#fbbf5a; }
-.pill.low { background:rgba(34,197,94,.12); color:#5ee38f; }
+.pill.high { background:rgb(var(--high-rgb) / .14); color:var(--high-text); } .pill.medium { background:rgb(var(--med-rgb) / .14); color:var(--med-text); }
+.pill.low { background:rgb(var(--low-rgb) / .12); color:var(--low-text); }
 .empty { padding:1.2rem 1rem; color:var(--muted); font-size:.85rem; }
 textarea { width:100%; min-height:64px; background:var(--surface-2); color:var(--text); border:1px solid var(--border-2); border-radius:6px;
            padding:.55rem; font:inherit; font-size:.85rem; margin-top:.6rem; }
-.partial { margin:0 0 1rem; padding:.6rem .85rem; border-radius:8px; font-size:.82rem; background:rgba(245,165,36,.08);
-           border:1px solid rgba(245,165,36,.4); color:#fcd34d; display:flex; justify-content:space-between; gap:1rem; align-items:center; }
+.partial { margin:0 0 1rem; padding:.6rem .85rem; border-radius:8px; font-size:.82rem; background:rgb(var(--med-rgb) / .08);
+           border:1px solid rgb(var(--med-rgb) / .4); color:var(--warn-text); display:flex; justify-content:space-between; gap:1rem; align-items:center; }
 @media (max-width:900px) { .summary { grid-template-columns:1fr; justify-items:center; } .meta { grid-template-columns:1fr; }
                            .facts { text-align:left; grid-template-columns:repeat(2,auto); } .engines { grid-template-columns:1fr; }
                            .engine:nth-child(odd) { border-right:0; } }
@@ -370,8 +374,8 @@ textarea { width:100%; min-height:64px; background:var(--surface-2); color:var(-
 <main class="wrap">
   <section class="summary">
     <div class="gauge {{ tier }}">
-      <svg viewBox="0 0 36 36"><circle cx="18" cy="18" r="15.9" fill="none" stroke="#1f2a40" stroke-width="3"/>
-        {% if fired %}<circle cx="18" cy="18" r="15.9" fill="none" stroke="{{ ring }}" stroke-width="3" stroke-linecap="round"
+      <svg viewBox="0 0 36 36"><circle cx="18" cy="18" r="15.9" fill="none" style="stroke:var(--border)" stroke-width="3"/>
+        {% if fired %}<circle cx="18" cy="18" r="15.9" fill="none" style="stroke:{{ ring }}" stroke-width="3" stroke-linecap="round"
                 stroke-dasharray="{{ (100 * fired / ran) if ran else 0 }} 100"/>{% endif %}</svg>
       <div class="num"><b>{{ fired }}</b><span>/ {{ ran }}</span></div>
     </div>
@@ -522,15 +526,15 @@ textarea { width:100%; min-height:64px; background:var(--surface-2); color:var(-
 """
 
 NOT_FOUND = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>NetSteg · Search</title><style>""" + _BASE_CSS + r"""
+<title>NetSteg · Search</title>""" + THEME_HEAD + """<style>""" + _BASE_CSS + r"""
 .wrap { max-width:900px; margin:0 auto; padding:2.5rem 1.25rem; }
 h1 { font-size:1.3rem; margin:0 0 .4rem; } .row { display:grid; grid-template-columns:1fr auto auto; gap:1rem; padding:.7rem 1rem;
   border:1px solid var(--border); border-radius:8px; margin-bottom:.45rem; background:var(--surface); color:var(--text); }
 .row:hover { border-color:var(--border-2); text-decoration:none; }
 .row small { display:block; color:var(--muted); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:.75rem; }
 .pill { font-size:.7rem; font-weight:700; padding:.12rem .5rem; border-radius:999px; align-self:center; }
-.pill.high { background:rgba(240,82,82,.14); color:#ff8a8a; } .pill.medium { background:rgba(245,165,36,.14); color:#fbbf5a; }
-.pill.low { background:rgba(34,197,94,.12); color:#5ee38f; } .ratio { align-self:center; color:var(--muted); font-size:.8rem; }
+.pill.high { background:rgb(var(--high-rgb) / .14); color:var(--high-text); } .pill.medium { background:rgb(var(--med-rgb) / .14); color:var(--med-text); }
+.pill.low { background:rgb(var(--low-rgb) / .12); color:var(--low-text); } .ratio { align-self:center; color:var(--muted); font-size:.8rem; }
 .empty { text-align:center; padding:3rem 1rem; color:var(--muted); border:1px dashed var(--border-2); border-radius:12px; }
 </style></head><body>
 """ + _TOPBAR + r"""
@@ -541,6 +545,127 @@ h1 { font-size:1.3rem; margin:0 0 .4rem; } .row { display:grid; grid-template-co
   {% else %}<div class="empty"><h1 style="color:var(--text)">No matches{% if q %} for “{{ q }}”{% endif %}</h1>
     <p>Nothing scanned in this session matches. <a href="/">Scan a file</a> to create its report.</p></div>{% endif %}
 </main></body></html>
+"""
+
+
+REPO_URL = "https://github.com/vic2312tor/NetSteg-Triage"
+
+SUPPORT = """<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NetSteg · Support</title>
+""" + THEME_HEAD + """
+<style>""" + _BASE_CSS + r"""
+.wrap { max-width:1040px; margin:0 auto; padding:2.5rem 1.25rem 0; }
+.head { text-align:center; margin-bottom:2rem; } .head .ns-logo { margin:0 auto; }
+.head h1 { margin:.6rem 0 .3rem; font-size:1.9rem; } .head p { color:var(--muted); margin:0; }
+.cards { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:1rem; margin-bottom:2rem; }
+.c { background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:1.1rem 1.2rem; color:var(--text); }
+a.c:hover { border-color:var(--border-2); text-decoration:none; }
+.c .ic { width:36px; height:36px; border-radius:9px; display:grid; place-items:center; background:rgb(var(--accent-rgb) / .12); color:var(--accent); margin-bottom:.7rem; }
+.c .ic svg { width:19px; height:19px; } .c b { display:block; margin-bottom:.2rem; } .c span { color:var(--muted); font-size:.85rem; }
+h2 { font-size:.78rem; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); margin:2rem 0 .7rem; }
+.box { background:var(--surface); border:1px solid var(--border); border-radius:12px; overflow:hidden; }
+.steps { display:grid; grid-template-columns:repeat(3,1fr); }
+.step { padding:1.1rem 1.2rem; } .step + .step { border-left:1px solid var(--border); }
+.step .n { display:inline-grid; place-items:center; width:24px; height:24px; border-radius:50%; background:var(--accent-2); color:var(--on-accent);
+           font-weight:700; font-size:.8rem; margin-bottom:.5rem; }
+.step b { display:block; margin-bottom:.25rem; } .step span { color:var(--muted); font-size:.86rem; }
+table { width:100%; border-collapse:collapse; font-size:.88rem; }
+th, td { text-align:left; padding:.7rem 1rem; border-bottom:1px solid var(--border); vertical-align:top; }
+th { color:var(--muted); font-size:.72rem; letter-spacing:.07em; text-transform:uppercase; background:var(--surface-2); }
+tr:last-child td { border-bottom:0; }
+details { border-bottom:1px solid var(--border); } details:last-child { border-bottom:0; }
+summary { cursor:pointer; padding:.9rem 1.1rem; font-weight:600; list-style:none; display:flex; justify-content:space-between; gap:1rem; }
+summary::-webkit-details-marker { display:none; }
+summary::after { content:"+"; color:var(--muted); font-weight:400; } details[open] summary::after { content:"–"; }
+details p { margin:0; padding:0 1.1rem 1rem; color:var(--text-2); font-size:.9rem; line-height:1.55; }
+kbd { font-family:inherit; font-size:.75rem; border:1px solid var(--border-2); border-bottom-width:2px; border-radius:4px; padding:.05rem .4rem; background:var(--surface-2); }
+code { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:.85em; background:var(--chip); padding:.05rem .35rem; border-radius:4px; }
+.sys { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:.8rem; white-space:pre-wrap; padding:1rem; margin:0; color:var(--text-2); }
+.row2 { display:grid; grid-template-columns:1fr 1fr; gap:1rem; }
+.tier { font-size:.72rem; font-weight:700; padding:.12rem .5rem; border-radius:999px; }
+.tier.high { background:rgb(var(--high-rgb) / .14); color:var(--high-text); } .tier.medium { background:rgb(var(--med-rgb) / .14); color:var(--med-text); }
+.tier.low { background:rgb(var(--low-rgb) / .12); color:var(--low-text); }
+@media (max-width:800px) { .cards, .steps, .row2 { grid-template-columns:1fr; } .step + .step { border-left:0; border-top:1px solid var(--border); } }
+</style></head><body>
+""" + _TOPBAR + r"""
+<main class="wrap">
+  <div class="head">{{ hero_logo|safe }}<h1>How can we help?</h1><p>Guides, answers and a way to report a problem with NetSteg.</p></div>
+
+  <div class="cards">
+    <a class="c" href="#start"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3l14 9-14 9V3z"/></svg></div>
+      <b>Getting started</b><span>Scan your first file in three steps.</span></a>
+    <a class="c" href="#faq"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3M12 17h.01"/></svg></div>
+      <b>FAQ</b><span>Scores, false alarms, privacy and accounts.</span></a>
+    <a class="c" href="{{ repo }}/issues/new" target="_blank" rel="noopener"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 9v4M12 17h.01"/><circle cx="12" cy="12" r="9"/></svg></div>
+      <b>Report a problem</b><span>Open an issue on GitHub. Include the system info below.</span></a>
+  </div>
+
+  <h2 id="start">Getting started</h2>
+  <div class="box steps">
+    <div class="step"><span class="n">1</span><b>Pick a scan type</b><span>Quick for structure only, Standard for pixel (LSB) hiding, Deep for every layer.</span></div>
+    <div class="step"><span class="n">2</span><b>Add evidence</b><span>Choose or drop PNGs or a .pcap / .pcapng on the <a href="/">Scan</a> page, or sweep a folder.</span></div>
+    <div class="step"><span class="n">3</span><b>Review the report</b><span>Each file gets a report with every layer's result. Escalate or dismiss it; it is logged under your name.</span></div>
+  </div>
+
+  <h2>Scan types</h2>
+  <div class="box"><table>
+    <thead><tr><th>Type</th><th>Runs</th><th>Finds</th><th>Speed</th></tr></thead>
+    <tbody>
+      <tr><td><b>Quick</b></td><td>Structural (Layer 1)</td><td>Data after the image end, hidden or oversized chunks, damaged files</td><td>Instant</td></tr>
+      <tr><td><b>Standard</b></td><td>+ chi-square, RS, SPA (Layer 2)</td><td>Hiding in the pixels' least significant bits</td><td>~1 s per image</td></tr>
+      <tr><td><b>Deep</b></td><td>+ ML model (Layer 3)</td><td>Everything above plus the trained classifier</td><td>Slowest</td></tr>
+    </tbody></table></div>
+
+  <h2>Reading a report</h2>
+  <div class="row2">
+    <div class="box"><table><tbody>
+      <tr><td><span class="tier high">HIGH</span></td><td>Strong evidence of hidden data. Review first.</td></tr>
+      <tr><td><span class="tier medium">MEDIUM</span></td><td>One weaker signal. Worth a look.</td></tr>
+      <tr><td><span class="tier low">LOW</span></td><td>No layer fired, among the layers that ran.</td></tr>
+    </tbody></table></div>
+    <div class="box"><table><tbody>
+      <tr><td><b>2 / 5</b></td><td>Layers that flagged the file, out of layers that ran.</td></tr>
+      <tr><td><b>Fires above</b></td><td>The score a layer must pass; set so it fires on about 1% of clean images.</td></tr>
+      <tr><td><b>Not run</b></td><td>Skipped by a lighter scan type. Use Rescan to run it.</td></tr>
+    </tbody></table></div>
+  </div>
+
+  <h2 id="faq">Frequently asked questions</h2>
+  <div class="box">
+    <details open><summary>Does anything leave my computer?</summary><p>No. The scan page runs on this computer and only accepts connections from it. Files are analysed locally and copied into the case folder as working copies; nothing is uploaded anywhere.</p></details>
+    <details><summary>Why was a clean image flagged?</summary><p>Each layer is tuned to fire on about 1% of clean images, so a few false alarms are expected, more often on photos unlike the ones the thresholds were set on. That is why every result shows which layer fired and by how much, and why an analyst decides.</p></details>
+    <details><summary>Why did a Quick scan say LOW when the file hides data?</summary><p>Quick only checks the file's structure. Hiding in the pixels needs Standard or Deep. Open the report and press <b>Rescan</b> or <b>Run them now</b>.</p></details>
+    <details><summary>Why only PNG?</summary><p>The statistical layers measure exact pixel values, which PNG keeps losslessly. JPEG and other formats are refused rather than converted, because converting would destroy the evidence.</p></details>
+    <details><summary>Can it see inside HTTPS or other encrypted traffic?</summary><p>No. Images are carved from unencrypted HTTP, SMTP, FTP and SMB, or found by signature. Encrypted sessions need decryption before NetSteg can see their files.</p></details>
+    <details><summary>How long does a folder sweep take?</summary><p>Quick sweeps are fast. Deep takes about a second per image, so start with one folder such as <code>~/Downloads</code>. System and app folders and images under 64×64 are skipped unless you include them.</p></details>
+    <details><summary>I forgot my password.</summary><p>An administrator can set a new one from the terminal: <code>netsteg users add &lt;your name&gt;</code> replaces the password of an existing account.</p></details>
+    <details><summary>Where are scans, decisions and the audit log kept?</summary><p>In the case folder (<code>{{ work }}</code>): working copies in <code>artifacts/</code>, results in <code>triage.jsonl</code>, decisions in <code>decisions.json</code> and every action in <code>audit.jsonl</code>.</p></details>
+  </div>
+
+  <h2>Keyboard shortcuts (All results)</h2>
+  <div class="box"><table><tbody>
+    <tr><td><kbd>↑</kbd> <kbd>↓</kbd></td><td>Move between files</td></tr>
+    <tr><td><kbd>E</kbd> / <kbd>D</kbd></td><td>Escalate / dismiss the open file</td></tr>
+    <tr><td><kbd>Esc</kbd></td><td>Close the side panel</td></tr>
+  </tbody></table></div>
+
+  <h2>System info</h2>
+  <div class="box"><pre class="sys" id="sys">{{ sysinfo }}</pre>
+    <div style="padding:0 1rem 1rem;display:flex;gap:.5rem"><button class="btn" type="button" id="copy">Copy</button>
+      <a class="btn outline" href="{{ repo }}/issues/new" target="_blank" rel="noopener">Report a problem on GitHub</a></div></div>
+  <p class="muted" style="font-size:.8rem">NetSteg-Triage is the M.S. Cybersecurity capstone of Group 6 · <a href="{{ repo }}" target="_blank" rel="noopener">Source on GitHub</a></p>
+</main>
+<footer>NetSteg-Triage {{ version }}</footer>
+<script>
+document.getElementById('copy').addEventListener('click', function () {
+  var t = document.getElementById('sys').textContent, b = this;
+  (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(function () { b.textContent = 'Copied'; },
+    function () { var r = document.createRange(); r.selectNodeContents(document.getElementById('sys'));
+      var s = getSelection(); s.removeAllRanges(); s.addRange(r); b.textContent = 'Selected: press Cmd/Ctrl+C'; });
+});
+</script>
+</body></html>
 """
 
 
@@ -558,7 +683,9 @@ def file_hashes(path: str | Path) -> dict:
 
 def render(template: str, **ctx) -> str:
     ctx.setdefault("logo", _LOGO)
+    ctx.setdefault("theme_switch", THEME_SWITCH)
     ctx.setdefault("q", "")
+    ctx.setdefault("hero_logo", logo(76))
     ctx.setdefault("user", None)
     ctx.setdefault("can_setup", False)
     return _ENV.from_string(template).render(**ctx)

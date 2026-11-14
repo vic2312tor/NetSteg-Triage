@@ -159,7 +159,7 @@ def _demo(args) -> int:
 def _scan(args) -> int:
     from netsteg.scan_server import serve
     serve(args.work, model=args.model, thresholds=args.thresholds, port=args.port,
-          open_browser=not args.no_browser)
+          open_browser=not args.no_browser, allow_signup=not args.no_signup)
     return 0
 
 
@@ -315,6 +315,8 @@ def main(argv=None) -> int:
     sc.add_argument("--thresholds", help="thresholds file (default: demo_run/model/thresholds.json if present)")
     sc.add_argument("--port", type=int, default=8765)
     sc.add_argument("--no-browser", action="store_true", help="do not open the browser automatically")
+    sc.add_argument("--no-signup", action="store_true",
+                    help="hide 'Create an account' on the sign-in page; only `netsteg users add` creates accounts")
     sc.set_defaults(func=_scan)
 
     us = sub.add_parser("users", help="manage analyst accounts for `netsteg scan` (sign-in is required once one exists)")

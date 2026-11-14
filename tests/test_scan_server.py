@@ -248,3 +248,48 @@ def test_landing_file_report_search_and_rescan(tmp_path):
     finally:
         httpd.shutdown()
         httpd.server_close()
+
+
+def test_signup_support_favicon_and_themes(tmp_path):
+    import http.cookiejar
+    from http.server import ThreadingHTTPServer
+    from urllib.parse import urlencode
+
+    from netsteg.auth import UserStore
+
+    users = UserStore(tmp_path / "s" / "users.json")
+    users.add("admin", "correct horse battery", role="admin")
+    sess = ScanSession(tmp_path / "s")
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(sess, users))
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{httpd.server_address[1]}"
+    web = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+    try:
+        login = web.open(base + "/login").read().decode()
+        assert "Create an account" in login and 'data-theme-set="night"' in login
+        assert urllib.request.urlopen(base + "/favicon.svg").read().startswith(b"<svg")
+        support = urllib.request.urlopen(base + "/support").read().decode()       # no sign-in needed
+        assert "How can we help?" in support and "issues/new" in support and "Sign-in: on" in support
+        with pytest.raises(urllib.error.HTTPError):                               # name taken
+            web.open(base + "/signup", data=urlencode({"user": "admin", "password": "abcdefgh1",
+                                                       "password2": "abcdefgh1"}).encode())
+        page = web.open(base + "/signup", data=urlencode({"user": "owen", "password": "abcdefgh1",
+                                                          "password2": "abcdefgh1"}).encode()).read().decode()
+        assert "Choose file" in page and "owen" in page
+        assert UserStore(tmp_path / "s" / "users.json").users["owen"]["role"] == "analyst"
+        assert "account_created" in (tmp_path / "s" / "audit.jsonl").read_text()
+        dash = web.open(base + "/dashboard").read().decode()
+        assert 'data-theme="night"' in dash and "nsl-ring" in dash                 # themes + repo logo
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+
+    off = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(sess, users, allow_signup=False))
+    threading.Thread(target=off.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{off.server_address[1]}"
+    try:
+        page = urllib.request.urlopen(base + "/signup").read().decode()             # redirected to sign-in
+        assert "Create an account" not in page and "netsteg users add" in page
+    finally:
+        off.shutdown()
+        off.server_close()
