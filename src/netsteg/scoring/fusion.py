@@ -15,14 +15,24 @@ not a black box:
 1. **Structural evidence is decisive.** A payload after IEND or an oversized text
    chunk is near-certain hidden data, so a structural hit sets suspicion to at
    least ``STRUCTURAL_FLOOR`` (0.90) on its own.
-2. **Statistical and ML layers combine by noisy-OR of weighted scores.** Each
-   layer contributes ``weight x score``; the combined suspicion is
+2. **Only a layer that fired can escalate an image.** The layers that fired
+   (score >= ``FIRE_THRESHOLD``) combine by noisy-OR of weighted scores:
    ``1 - product(1 - weight_l * score_l)``. One strong layer is enough, and two
-   weak layers that agree raise the score above either alone -- which is exactly
-   the behaviour the project wants from fusing complementary attacks.
-3. **Tiers are fixed thresholds** on the final suspicion: high >= 0.70,
+   fired layers that agree score higher than either alone.
+3. **Below-threshold evidence orders, but never escalates.** If no layer fired,
+   suspicion is scaled from the strongest weighted score to stay strictly below
+   the medium tier. Clean photos give the statistical layers small non-zero
+   scores; added up by noisy-OR those used to push clean images into medium and
+   high. They still sort clean images among themselves, but only a real hit
+   moves an image up a tier.
+4. **Tiers are fixed thresholds** on the final suspicion: high >= 0.70,
    medium >= 0.40, else low. ``fired_layers`` names every layer at or above its
    fire threshold, so the report can say *why* an artifact is ranked where it is.
+
+Each layer's fire point can be set from clean images with an operating-points
+file (``scoring.operating_points``, task T-005): a layer then fires on about the
+chosen share of clean images (1% by default). Without one, each detector's own
+built-in threshold is used.
 
 All weights and thresholds are module constants and ``fuse`` arguments, so they
 can be tuned and signed off (links to T-005) without touching the logic.
@@ -58,7 +68,8 @@ def _provenance_map(artifacts) -> dict[str, dict]:
 
 
 def fuse(detections, artifacts=None, *, weights=None, fire_threshold=FIRE_THRESHOLD,
-         structural_floor=STRUCTURAL_FLOOR, tier_high=TIER_HIGH, tier_medium=TIER_MEDIUM):
+         structural_floor=STRUCTURAL_FLOOR, tier_high=TIER_HIGH, tier_medium=TIER_MEDIUM,
+         operating_points=None):
     """Fuse per-layer Detection results into ranked Triage records.
 
     Parameters
@@ -71,6 +82,9 @@ def fuse(detections, artifacts=None, *, weights=None, fire_threshold=FIRE_THRESH
         ``stream_id``, ``protocol``). A list is indexed by ``artifact_id``.
     weights : dict, optional
         Per-layer weights; defaults to ``LAYER_WEIGHTS``.
+    operating_points : dict, optional
+        A model from ``scoring.operating_points``. Each listed layer's score is
+        rescaled so that its clean-image threshold sits at ``fire_threshold``.
 
     Returns
     -------
@@ -80,6 +94,9 @@ def fuse(detections, artifacts=None, *, weights=None, fire_threshold=FIRE_THRESH
     """
     weights = {**LAYER_WEIGHTS, **(weights or {})}
     prov = _provenance_map(artifacts)
+    if operating_points is not None:
+        from netsteg.scoring.operating_points import apply as _apply_op
+        detections = _apply_op(detections, operating_points, fire_threshold)
 
     by_artifact: dict[str, dict] = {}
     for d in detections:
@@ -93,13 +110,19 @@ def fuse(detections, artifacts=None, *, weights=None, fire_threshold=FIRE_THRESH
     for aid, scores in by_artifact.items():
         fired = sorted(layer for layer, s in scores.items() if s >= fire_threshold)
 
-        # Rule 2: noisy-OR over weighted non-structural scores.
-        product = 1.0
-        for layer, s in scores.items():
-            if layer == "structural":
-                continue
-            product *= 1.0 - min(1.0, weights.get(layer, 0.5) * s)
-        suspicion = 1.0 - product
+        # Rule 2: noisy-OR over the weighted scores of the layers that fired.
+        stat_fired = [layer for layer in fired if layer != "structural"]
+        if stat_fired:
+            product = 1.0
+            for layer in stat_fired:
+                product *= 1.0 - min(1.0, weights.get(layer, 0.5) * scores[layer])
+            suspicion = 1.0 - product
+        else:
+            # Rule 3: nothing fired -> order by the strongest weighted score, but
+            # stay strictly below the medium tier.
+            top = max((min(1.0, weights.get(layer, 0.5) * s)
+                       for layer, s in scores.items() if layer != "structural"), default=0.0)
+            suspicion = 0.99 * tier_medium * min(1.0, top / fire_threshold)
 
         # Rule 1: structural evidence is decisive.
         if scores.get("structural", 0.0) >= 1.0:
@@ -121,6 +144,9 @@ def fuse(detections, artifacts=None, *, weights=None, fire_threshold=FIRE_THRESH
                 "pcap_sha256": a.get("pcap_sha256"),
                 "stream_id": a.get("stream_id"),
                 "protocol": a.get("protocol"),
+                "src": a.get("src"),
+                "dst": a.get("dst"),
+                "filename": a.get("filename") or a.get("uri"),
             },
         })
 

@@ -9,7 +9,7 @@ from pathlib import Path
 
 from netsteg.extraction.carver import carve, validate_png
 from netsteg.extraction.ftp import extract_ftp
-from netsteg.extraction.http import HttpObject, extract_http
+from netsteg.extraction.http import HttpObject, extract_http, extract_http_uploads
 from netsteg.extraction.intake import sha256_file
 from netsteg.extraction.png import is_png
 from netsteg.extraction.provenance import match_manifest, score_against_manifest
@@ -89,6 +89,15 @@ def extract_pngs(pcap: str | Path, out_dir: str | Path, pcap_sha256: str | None 
                 r.update({"uri": obj.uri, "host": obj.host, "http_status": obj.status_code,
                           "transfer_encoding": obj.transfer_encoding, "content_encoding": obj.content_encoding,
                           "stream_gaps": len(s.s2c.gaps), "stream_conflicts": s.s2c.conflicts})
+                records.append(r)
+            for obj in extract_http_uploads(s):
+                if not obj.body or not looks_like_png(obj):
+                    continue
+                aid, path = save(obj.body)
+                r = _base(aid, pcap_sha256, s, "http", s.client, s.server, obj.body, obj.status, path, obj.note)
+                r.update({"uri": obj.uri, "host": obj.host, "http_method": obj.method, "direction": "upload",
+                          "transfer_encoding": obj.transfer_encoding, "content_encoding": obj.content_encoding,
+                          "stream_gaps": len(s.c2s.gaps), "stream_conflicts": s.c2s.conflicts})
                 records.append(r)
         if "smtp" in protocols:
             for part in extract_smtp(s):

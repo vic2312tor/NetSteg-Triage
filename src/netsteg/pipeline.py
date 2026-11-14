@@ -50,8 +50,13 @@ def _load_ml(model: str | Path | None):
         return None, f"Layer 3 (ML) skipped: {exc}"
 
 
-def detect_one(path: str | Path, artifact_id: str, ml=None) -> tuple[list[dict], list[str]]:
-    """Run every available layer on one PNG.
+LAYER_GROUPS = ("structural", "classical", "ml")
+
+
+def detect_one(path: str | Path, artifact_id: str, ml=None,
+               groups=LAYER_GROUPS) -> tuple[list[dict], list[str]]:
+    """Run every available layer on one PNG (or only the layer ``groups`` given:
+    ``structural``, ``classical`` = chi-square + RS + SPA, ``ml``).
 
     Returns ``(detection_records, errors)``. Each layer is isolated so one failure
     does not lose the others; ``errors`` holds a short line per failed layer.
@@ -67,15 +72,56 @@ def detect_one(path: str | Path, artifact_id: str, ml=None) -> tuple[list[dict],
         except Exception as exc:
             errors.append(f"{artifact_id} {label}: {exc}")
 
-    run(lambda: structural.validate_png(path, artifact_id), "structural")
-    run(lambda: classical.detection_results(path, artifact_id), "classical")
-    if ml is not None:
+    if "structural" in groups:
+        run(lambda: structural.validate_png(path, artifact_id), "structural")
+    if "classical" in groups:
+        run(lambda: classical.detection_results(path, artifact_id), "classical")
+    if ml is not None and "ml" in groups:
         run(lambda: ml.predict(path, artifact_id), "ml")
     return records, errors
 
 
+def report_details(artifacts, detections, triage, op_model=None, out_dir=None) -> dict:
+    """Per-artifact evidence for the interactive report: the image, every layer's
+    raw score against the point where it fires, and the recovery metadata."""
+    from netsteg.scoring.fusion import FIRE_THRESHOLD as fire_default
+
+    thresholds = {k: v["threshold"] for k, v in (op_model or {}).get("layers", {}).items()}
+    fired = {t["artifact_id"]: set(t.get("fired_layers", [])) for t in triage}
+    by_art: dict[str, list] = {}
+    for d in detections:
+        by_art.setdefault(d["artifact_id"], []).append(d)
+    order = {"structural": 0, "chi_square": 1, "rs": 2, "spa": 3, "ml": 4}
+    out = {}
+    for a in artifacts:
+        aid = a["artifact_id"]
+        img = Path(a.get("path", ""))
+        try:
+            rel = img.resolve().relative_to(Path(out_dir).resolve()).as_posix() if out_dir else str(img)
+        except ValueError:
+            rel = img.as_posix()
+        layers = []
+        for d in sorted(by_art.get(aid, []), key=lambda d: order.get(d["layer"], 9)):
+            layer = d["layer"]
+            layers.append({"layer": layer, "score": d.get("score"), "flags": d.get("flags") or [],
+                           "explanation": d.get("explanation", ""),
+                           "threshold": None if layer == "structural" else thresholds.get(layer, fire_default),
+                           "fired": layer in fired.get(aid, set())})
+        v = a.get("validation") or {}
+        out[aid] = {"image": rel, "filename": a.get("filename") or a.get("uri"),
+                    "first_seen": a.get("first_seen"), "size_bytes": a.get("size_bytes"),
+                    "width": a.get("width"), "height": a.get("height"),
+                    "discovered_by": a.get("discovered_by"), "also_found_by": a.get("also_found_by") or [],
+                    "status": a.get("status"), "scan_type": a.get("scan_type"),
+                    "scanned_by": a.get("scanned_by"), "source_path": a.get("source_path"),
+                    "validation": {k: v.get(k) for k in ("trailing_bytes", "crc_errors", "chunk_types")},
+                    "layers": layers}
+    return out
+
+
 def run_triage(pcap: str | Path, out_dir: str | Path, model: str | Path | None = None,
-               calibration: str | Path | None = None) -> dict:
+               calibration: str | Path | None = None,
+               thresholds: str | Path | None = None) -> dict:
     """Run the whole pipeline on one PCAP and write the report. Returns a summary.
 
     Writes into ``out_dir``: the carved ``artifacts/``, ``artifacts.jsonl`` and
@@ -102,7 +148,14 @@ def run_triage(pcap: str | Path, out_dir: str | Path, model: str | Path | None =
         for d in detections:
             f.write(json.dumps(d) + "\n")
 
-    triage = fuse(detections, artifacts)
+    op_model, op_note = None, None
+    if thresholds:
+        # Per-layer fire points fitted on clean images (T-005); see scoring.operating_points.
+        from netsteg.scoring import operating_points as op
+        op_model = op.load(thresholds)
+        op_note = (f"Layer thresholds from {thresholds}: each fires on about "
+                   f"{op_model['target_fpr']:.0%} of clean images.")
+    triage = fuse(detections, artifacts, operating_points=op_model)
     cal_note = None
     if calibration:
         # Adds a "probability" beside each suspicion; the ranking is not changed (T-028).
@@ -112,7 +165,8 @@ def run_triage(pcap: str | Path, out_dir: str | Path, model: str | Path | None =
         cal_note = f"Probabilities calibrated with {cal_model['method']} scaling from {calibration}."
     write_triage(triage, out / "triage.jsonl")
     reporter = TriageReporter(triage)
-    reporter.to_html(out / "report.html")
+    reporter.to_html(out / "report.html", pcap_name=Path(pcap).name,
+                     details=report_details(artifacts, detections, triage, op_model, out))
     reporter.to_csv(out / "report.csv")
 
     summary = {
@@ -125,7 +179,9 @@ def run_triage(pcap: str | Path, out_dir: str | Path, model: str | Path | None =
         "report_csv": str(out / "report.csv"),
         "triage_jsonl": str(out / "triage.jsonl"),
         "calibrated": bool(calibration),
-        "notes": ([ml_note] if ml_note else []) + ([cal_note] if cal_note else []) + errors,
+        "thresholds": str(thresholds) if thresholds else None,
+        "notes": ([ml_note] if ml_note else []) + ([op_note] if op_note else [])
+                 + ([cal_note] if cal_note else []) + errors,
     }
     (out / "run_summary.json").write_text(json.dumps(summary, indent=2) + "\n")
     return summary

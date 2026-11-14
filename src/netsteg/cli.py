@@ -6,11 +6,16 @@ Usage:
     netsteg extract capture.pcap --out results/C1 [--manifest m.csv --transfer-log t.csv]
     netsteg triage capture.pcap --out reports/run_001 [--model models/ml_layer.joblib]
                                 [--calibration models/calibration.json]
+                                [--thresholds models/thresholds.json]
     netsteg unranked capture.pcap --out results/run_001    (artifacts only, no scoring)
     netsteg report scored-records.json --out reports/scored
     netsteg benchmark capture.pcap --repeats 3 --out results/benchmark.json
     netsteg evaluate reports/run_001 --manifest data/stego/manifest.csv
     netsteg calibrate reports/train_run --manifest data/stego/manifest.csv --out models/calibration.json
+    netsteg thresholds reports/calib_run --manifest data/stego/manifest.csv --out models/thresholds.json
+    netsteg demo [--work demo_run] [--covers DIR] [--fresh]   (end-to-end demo, no download)
+    netsteg scan [--model M --thresholds T] [--port 8765]     (drop in your own PNGs/captures)
+    netsteg users add|remove|list [name]                      (accounts for netsteg scan)
 """
 import argparse
 import json
@@ -87,7 +92,8 @@ def _extract(args, protocols=("http", "smtp", "ftp", "smb", "carve")) -> int:
 
 def _triage(args) -> int:
     from netsteg.pipeline import run_triage
-    s = run_triage(args.pcap, args.out, model=args.model, calibration=args.calibration)
+    s = run_triage(args.pcap, args.out, model=args.model, calibration=args.calibration,
+                   thresholds=args.thresholds)
     bt = s["by_tier"]
     print(f"Triaged {s['artifacts']} image(s) from {args.pcap}")
     print(f"  Layers run: {', '.join(s['layers_run'])}")
@@ -113,6 +119,20 @@ def _benchmark(args) -> int:
     return benchmark(args.pcap, args.out, args.repeats)
 
 
+def _thresholds(args) -> int:
+    from netsteg.scoring import operating_points as op
+    model = op.fit_from_run(args.run_dir, args.manifest, args.fpr, args.split)
+    path = op.save(model, args.out)
+    print(f"Layer thresholds at {model['target_fpr']:.1%} false positives "
+          f"(from {model['fitted_on']['clean_images']} clean images):")
+    for layer, spec in model["layers"].items():
+        print(f"  {layer:11s} fires above {spec['threshold']:.4f}  (clean median {spec['clean_median']:.4f})")
+    for w in model["warnings"]:
+        print(f"  Warning: {w}")
+    print(f"  Saved: {path}   (use: netsteg triage capture.pcap --thresholds {path})")
+    return 0
+
+
 def _calibrate(args) -> int:
     from netsteg.scoring import calibration as cal
     split = None if args.split == "all" else args.split
@@ -127,6 +147,48 @@ def _calibrate(args) -> int:
     for note in model["notes"]:
         print(f"  Note: {note}")
     print(f"  Saved: {path}   (use: netsteg triage capture.pcap --calibration {path})")
+    return 0
+
+
+def _demo(args) -> int:
+    from netsteg.demo.run import run_demo
+    r = run_demo(args.work, covers_dir=args.covers, fresh=args.fresh)
+    return 0 if r["recovered"] == r["expected"] else 1
+
+
+def _scan(args) -> int:
+    from netsteg.scan_server import serve
+    serve(args.work, model=args.model, thresholds=args.thresholds, port=args.port,
+          open_browser=not args.no_browser, allow_signup=not args.no_signup)
+    return 0
+
+
+def _users(args) -> int:
+    from pathlib import Path
+
+    from netsteg.auth import UserStore
+    store = UserStore(Path(args.work) / "users.json")
+    if args.action == "list":
+        if not store.users:
+            print("No accounts: `netsteg scan` is open on this computer.")
+        for name, u in sorted(store.users.items()):
+            print(f"  {name:20s} {u.get('role', 'analyst'):10s} created {u.get('created', '?')}")
+        return 0
+    if not args.name:
+        raise ValueError("give a user name, e.g. netsteg users add victor")
+    if args.action == "remove":
+        print(f"Removed {args.name}." if store.remove(args.name) else f"No account named {args.name}.")
+        return 0
+    if args.password_stdin:
+        pw = sys.stdin.readline().rstrip("\n")
+    else:
+        import getpass
+        pw = getpass.getpass(f"Password for {args.name}: ")
+        if getpass.getpass("Again: ") != pw:
+            raise ValueError("passwords do not match")
+    existed = args.name in store.users
+    store.add(args.name, pw, args.role)
+    print(f"{'Updated' if existed else 'Added'} {args.name}. Sign-in is now required for netsteg scan --work {args.work}.")
     return 0
 
 
@@ -197,7 +259,16 @@ def main(argv=None) -> int:
     t.add_argument("--out", default="reports/latest", help="output folder (default reports/latest)")
     t.add_argument("--model", help="trained Layer 3 model; without it L3 is skipped")
     t.add_argument("--calibration", help="calibration file from 'netsteg calibrate'; adds a probability")
+    t.add_argument("--thresholds", help="per-layer thresholds from 'netsteg thresholds' (set from clean images)")
     t.set_defaults(func=_triage)
+
+    th = sub.add_parser("thresholds", help="set each layer's fire point from clean images in a labelled run (T-005)")
+    th.add_argument("run_dir", help="output folder of a 'netsteg triage' run on labelled data")
+    th.add_argument("--manifest", required=True, help="dataset manifest (CSV or JSONL) with sha256 and label")
+    th.add_argument("--fpr", type=float, default=0.01, help="share of clean images each layer may fire on")
+    th.add_argument("--split", help="use only this manifest split (default: all)")
+    th.add_argument("--out", default="models/thresholds.json", help="where to write the thresholds file")
+    th.set_defaults(func=_thresholds)
 
     c = sub.add_parser("calibrate", help="fit suspicion-to-probability calibration from a labelled triage run")
     c.add_argument("run_dir", help="output folder of a 'netsteg triage' run on labelled data")
@@ -231,6 +302,30 @@ def main(argv=None) -> int:
     ev.add_argument("--bootstrap", type=int, default=1000, help="bootstrap replicates for the CIs (default 1000)")
     ev.add_argument("--seed", type=int, default=0)
     ev.set_defaults(func=_evaluate)
+
+    dm = sub.add_parser("demo", help="one-command demo: train, set thresholds, build a capture, triage and score it")
+    dm.add_argument("--work", default="demo_run", help="work folder, reused between runs (default demo_run)")
+    dm.add_argument("--covers", help="folder of your own cover photos (e.g. a BOSSbase subset) instead of the built-in ones")
+    dm.add_argument("--fresh", action="store_true", help="rebuild everything instead of reusing the cached model")
+    dm.set_defaults(func=_demo)
+
+    sc = sub.add_parser("scan", help="open a local page to drop in your own PNGs or captures and scan them")
+    sc.add_argument("--work", default="scan_session", help="where scanned files are kept (default scan_session)")
+    sc.add_argument("--model", help="Layer 3 model (default: demo_run/model/layer3.joblib if present)")
+    sc.add_argument("--thresholds", help="thresholds file (default: demo_run/model/thresholds.json if present)")
+    sc.add_argument("--port", type=int, default=8765)
+    sc.add_argument("--no-browser", action="store_true", help="do not open the browser automatically")
+    sc.add_argument("--no-signup", action="store_true",
+                    help="hide 'Create an account' on the sign-in page; only `netsteg users add` creates accounts")
+    sc.set_defaults(func=_scan)
+
+    us = sub.add_parser("users", help="manage analyst accounts for `netsteg scan` (sign-in is required once one exists)")
+    us.add_argument("action", choices=("add", "remove", "list"))
+    us.add_argument("name", nargs="?")
+    us.add_argument("--work", default="scan_session", help="scan folder holding users.json (default scan_session)")
+    us.add_argument("--role", default="analyst")
+    us.add_argument("--password-stdin", action="store_true", help="read the password from standard input (scripts)")
+    us.set_defaults(func=_users)
 
     args = parser.parse_args(argv)
     if args.command is None:

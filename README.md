@@ -137,6 +137,72 @@ netsteg --help
 > [!IMPORTANT]
 > Install **tshark** (part of Wireshark) separately for the extraction stage.
 
+### ▶️ See it work in one command
+
+```bash
+pip install -e ".[demo]"     # adds scikit-image for the built-in sample photos
+netsteg demo                 # about 45 s the first time, a few seconds after that
+```
+
+`netsteg demo` trains Layer 3, sets each layer's threshold at 1% false positives
+on clean photos, writes a capture of HTTP downloads and uploads, SMTP mail, FTP
+and SMB transfers carrying 16 PNGs (9 with hidden data), triages it and prints
+each image's rank against the ground truth. Training, threshold and capture
+photos are three separate sets, so nothing is scored on images it was tuned on.
+Use `--covers DIR` for your own photos (e.g. a BOSSbase subset) and `--fresh` to
+rebuild. Outputs land in `demo_run/`; the HTML report is `demo_run/triage/report.html`.
+**Scan portal:** `netsteg scan` opens a file-analysis portal on this computer: a
+landing page with **File / Search / Folder** tabs, and a permanent report for every
+file at `/file/<sha256>` with a detection ring (layers flagged out of layers run),
+Detection, Details (MD5/SHA-1/SHA-256, PNG structure, provenance), Relations and
+History (chain of custody) tabs, Escalate/Dismiss, one-click Rescan to a deeper scan
+type, and a JSON export. Search by any hash, artifact ID or file name from the top
+bar. **All results** is the ranked dashboard.
+
+**Scan your own files:** `netsteg scan` opens a page on this computer
+(http://127.0.0.1:8765) where you drop in PNG images or a `.pcap`/`.pcapng`;
+each is scanned by every layer and ranked in the same interactive report. It uses
+the model and thresholds from `demo_run/` if you ran the demo (or pass `--model`
+and `--thresholds`). Only PNG is analysed; other formats are refused, not converted.
+
+**Scan types:** pick one above the drop zone. **Quick** runs the structural checks
+only (instant), **Standard** adds chi-square, RS and SPA, **Deep** adds the ML model
+(needs a trained model). Each result is tagged with its type; dropping the same file
+again with a deeper type upgrades it in place.
+
+**Sweep this computer:** on the scan page, type a folder (your home folder by default)
+and press **Start sweep**: every PNG under it is scanned in the background with the
+selected scan type, with live progress and a Cancel button, and high-risk images
+rise to the top. System and application folders, hidden folders and images smaller
+than 64×64 are skipped unless you tick *Include system & app folders* (they are
+mostly icons, which are not evidence and give unreliable pixel statistics). A Deep
+sweep of a whole home folder can take a long time; start with Quick or a single
+folder such as ~/Downloads. Each sweep is recorded in the **Audit log** tab.
+
+**Themes:** Dark, Light (good on projectors) and Night shift (warm, less blue light)
+from the switcher in the top bar; the choice is remembered per browser and follows
+the computer's light/dark setting until you pick one.
+
+**Accounts and support:** the sign-in page has **Create an account** for new
+analysts (start `netsteg scan --no-signup` to allow only `netsteg users add`). The
+**Support** page has a quick guide, FAQ, shortcuts, system info to copy and a link
+to report a problem on GitHub.
+
+**Sign-in:** click **Set up sign-in** (top right of the scan page) to create the first account, or add accounts from the terminal. Once one exists, everyone must sign in:
+
+```bash
+netsteg users add victor        # prompts for a password (8+ characters)
+netsteg users list
+netsteg users remove victor     # with no accounts left, the page is open again
+```
+
+Passwords are stored only as salted PBKDF2 hashes in `scan_session/users.json`.
+Each scan, decision, sign-in and sign-out is written to `scan_session/audit.jsonl`
+with the analyst's name, and decisions show who made them and when.
+
+The demo shows the tool working; the project's measured results come from the
+evaluation on BOSSbase/RAISE. Run-of-show: [docs/demo.md](docs/demo.md).
+
 <details>
 <summary><b>📁 Repository layout</b></summary>
 
@@ -149,7 +215,8 @@ src/netsteg/
   lab/             dataset + stego generation + traffic scripts
   extraction/      PCAP → carved, hashed PNGs
   detection/       structural.py · classical.py · ml.py
-  scoring/         fused suspicion score
+  scoring/         fused suspicion score, thresholds, calibration
+  demo/            `netsteg demo`: capture builder + end-to-end run
   reporting/       HTML/CSV triage report
   evaluation/      metrics, confidence intervals, error analysis
   cli.py           `netsteg` command

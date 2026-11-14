@@ -42,21 +42,36 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-FEATURE_VERSION = "spam-lite-1"
+# spam-lite-2: features are computed per colour channel and averaged. Version 1
+# converted colour images to luminance first, which rounds away most +/-1 LSB
+# changes, so it was nearly blind on RGB images. Models saved under v1 must be retrained.
+FEATURE_VERSION = "spam-lite-2"
 T = 3                                   # difference clip range [-T, T]
 _BINS = 2 * T + 1                       # 7
 _PE_MIN_EXPECTED = 5.0
 
 
 # --------------------------------------------------------------------------- features
-def _gray(path_or_array) -> np.ndarray:
+def _channels(path_or_array) -> list[np.ndarray]:
+    """The image's sample planes as int16 arrays: one for grayscale, R/G/B for colour.
+
+    LSB embedding changes individual channel values by one. Converting to
+    luminance first (0.299R + 0.587G + 0.114B, rounded) averages most of those
+    changes away, so features are taken on each channel the payload can live in.
+    Alpha is dropped; palette images are expanded to RGB.
+    """
     if isinstance(path_or_array, np.ndarray):
         arr = path_or_array
-        if arr.ndim == 3:
-            arr = np.asarray(Image.fromarray(arr.astype(np.uint8)).convert("L"))
-        return arr.astype(np.int16)
-    with Image.open(path_or_array) as im:
-        return np.asarray(im.convert("L"), dtype=np.int16)
+    else:
+        with Image.open(path_or_array) as im:
+            if im.mode in ("L", "LA", "I;16", "I", "1"):
+                im = im.convert("L")
+            elif im.mode != "RGB":
+                im = im.convert("RGB")
+            arr = np.asarray(im)
+    if arr.ndim == 2:
+        return [arr.astype(np.int16)]
+    return [arr[..., c].astype(np.int16) for c in range(min(3, arr.shape[-1]))]
 
 
 def _cooccurrence(diff: np.ndarray, along_axis: int) -> np.ndarray:
@@ -90,9 +105,8 @@ def _pair_equalisation(x: np.ndarray) -> float:
     return float((((even[keep] - expected[keep]) ** 2) / expected[keep]).sum() / keep.sum())
 
 
-def extract_features(path_or_array) -> np.ndarray:
-    """Return the Layer 3 feature vector for one image (SPAM-lite + first-order)."""
-    x = _gray(path_or_array)
+def _plane_features(x: np.ndarray) -> np.ndarray:
+    """SPAM-lite + first-order features for one sample plane."""
     dh = np.diff(x, axis=1)
     dv = np.diff(x, axis=0)
     parts = [
@@ -107,6 +121,15 @@ def extract_features(path_or_array) -> np.ndarray:
         ]),
     ]
     return np.concatenate(parts)
+
+
+def extract_features(path_or_array) -> np.ndarray:
+    """Return the Layer 3 feature vector for one image (SPAM-lite + first-order).
+
+    Computed on each channel and averaged, so grayscale and colour images give a
+    vector of the same length and a grayscale image is scored exactly as before.
+    """
+    return np.mean([_plane_features(x) for x in _channels(path_or_array)], axis=0)
 
 
 N_FEATURES = 2 * _BINS * _BINS + 2 * _BINS + 3
