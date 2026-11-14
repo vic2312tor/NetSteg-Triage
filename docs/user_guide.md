@@ -6,14 +6,18 @@ From the project folder, use Python 3.11 or newer:
 python -m venv .venv
 # Windows: .venv\Scripts\activate
 # Linux/macOS: source .venv/bin/activate
-python -m pip install -e ".[dev]"
+python -m pip install -e ".[dev,demo]"
 python -m pytest -q
-python demo.py
+netsteg demo
 ```
 
-The one-command reporting demo (`python demo.py`) uses explicitly simulated
-scores. Open reports/demo_triage_dashboard.html and the companion CSV.
-It demonstrates reporting, not measured detection accuracy or packet extraction.
+The one-command demo (`netsteg demo`) runs the real pipeline end to end: it trains
+Layer 3, sets each layer's threshold on clean photos, builds a capture of HTTP,
+SMTP, FTP and SMB traffic carrying clean and hidden-data PNGs, triages it and
+scores the ranking against ground truth. Open demo_run/triage/report.html.
+The images are sample photos, so the numbers demonstrate the tool, not the
+project's measured accuracy (that comes from the BOSSbase/RAISE evaluation).
+To scan your own files in a browser, run `netsteg scan`.
 
 For a real capture:
 
@@ -72,8 +76,8 @@ times extraction only; detection and scoring are excluded.
 
 1. Record the screen and narration using your preferred recorder.
 2. Explain that this is forensic PNG triage and that suspicion is not proof.
-3. Show the test results, run `python demo.py`, and open the HTML and CSV.
-4. State clearly that demo scores are simulated.
+3. Show the test results, run `netsteg demo`, and open the HTML report.
+4. State clearly that the demo uses sample photos, not the evaluation datasets.
 5. Run `netsteg triage` on an authorized capture; show the ranked report and hashes.
 6. Explain which detection layers ran and the benchmark scope.
 7. Save and review the recording, checking audio and readable text before sharing.
