@@ -151,6 +151,13 @@ each image's rank against the ground truth. Training, threshold and capture
 photos are three separate sets, so nothing is scored on images it was tuned on.
 Use `--covers DIR` for your own photos (e.g. a BOSSbase subset) and `--fresh` to
 rebuild. Outputs land in `demo_run/`; the HTML report is `demo_run/triage/report.html`.
+**Explore the code in VS Code:** open the project folder in Visual Studio Code and accept
+the recommended extensions (Python, Python Debugger, CodeTour). Then open the **CodeTour**
+panel and start *NetSteg: follow one image from capture to report*: 22 stops that follow
+one hidden-data image through extraction, the detection layers, thresholds, fusion and the
+report. Press **F5** and pick *Triage the demo capture* to step through the same code with
+real data (run `netsteg demo` once first).
+
 **Scan portal:** `netsteg scan` opens a file-analysis portal on this computer: a
 landing page with **File / Search / Folder** tabs, and a permanent report for every
 file at `/file/<sha256>` with a detection ring (layers flagged out of layers run),
