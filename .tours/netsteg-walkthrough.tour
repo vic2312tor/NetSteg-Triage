@@ -1,5 +1,4 @@
 {
-  "$schema": "https://aka.ms/codetour-schema",
   "title": "NetSteg: follow one image from capture to report",
   "description": "Follows scan_0007.png, an FTP upload hiding data in its pixels, through extraction, the three detection layers, thresholds, fusion, the report and the scan portal.",
   "isPrimary": true,
