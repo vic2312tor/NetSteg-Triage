@@ -490,6 +490,7 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
     </div>
 {% if upload %}
     <nav class="tabs" aria-label="Views">
+      <a class="tab" href="/" style="display:flex;align-items:center;text-decoration:none">New scan</a>
       <button class="tab on" type="button" data-view="results">Results</button>
       <button class="tab" type="button" data-view="audit">Audit log</button>
     </nav>
@@ -680,7 +681,8 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
       </div>
       <button class="close" id="dClose" type="button" aria-label="Close">×</button>
     </div>
-    <div class="d-score"><span class="big" id="dScore"></span><span id="dTier"></span><span id="dRank" class="text-muted"></span></div>
+    <div class="d-score"><span class="big" id="dScore"></span><span id="dTier"></span><span id="dRank" class="text-muted"></span>
+      {% if upload %}<a class="btn" id="dFull" href="#" style="margin-left:auto">Full report →</a>{% endif %}</div>
     <div class="imgbox" id="dImg"></div>
     <div class="truthbox" id="dTruth"></div>
 
@@ -821,6 +823,7 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
       document.getElementById('dScore').textContent = fmt(r.suspicion, 2);
       var tb = document.getElementById('dTier'); tb.textContent = ''; tb.appendChild(el('span', 'badge ' + tierClass(r.tier), (r.tier || '').toUpperCase()));
       document.getElementById('dRank').textContent = 'rank #' + r.rank + ' of ' + DATA.records.length;
+      var full = document.getElementById('dFull'); if (full) full.href = '/file/' + r.sha256;
 
       var ib = document.getElementById('dImg'); ib.textContent = '';
       if (d.image) {
@@ -1076,7 +1079,7 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
       };
 
       // -- tabs and audit log
-      var tabs = Array.prototype.slice.call(document.querySelectorAll('.tab'));
+      var tabs = Array.prototype.slice.call(document.querySelectorAll('button.tab'));
       function loadAudit() {
         fetch('/api/audit').then(function (r) { return r.json(); }).then(function (j) {
           var body = document.getElementById('auditRows'); body.textContent = '';

@@ -1,0 +1,564 @@
+"""Landing page and per-file report for ``netsteg scan``.
+
+The flow follows the familiar file-analysis-portal pattern: one page to submit a
+file, search by hash or sweep a folder, and a permanent report page per file
+(``/file/<sha256>``) with a detection summary and Detection / Details / Relations /
+History tabs. Everything is rendered on the analyst's own computer; nothing is
+sent anywhere.
+"""
+from __future__ import annotations
+
+import hashlib
+from pathlib import Path
+
+from jinja2 import ChainableUndefined, Environment
+
+LAYER_INFO = {
+    "structural": ("Structural", "Layer 1", "PNG structure: data after IEND, private or oversized chunks, CRC errors"),
+    "chi_square": ("Chi-square", "Layer 2", "Pairs-of-values test for sequential LSB replacement"),
+    "rs": ("RS analysis", "Layer 2", "Regular/Singular groups estimate of LSB payload"),
+    "spa": ("Sample pair analysis", "Layer 2", "Sample-pair estimate of LSB payload"),
+    "ml": ("ML model", "Layer 3", "SPAM-lite features per colour channel, trained classifier"),
+}
+LAYER_ORDER = ["structural", "chi_square", "rs", "spa", "ml"]
+
+# Artifacts differ by source (upload, capture, disk), so a missing field renders empty.
+_ENV = Environment(autoescape=True, undefined=ChainableUndefined)
+
+_BASE_CSS = r"""
+:root { --bg:#0b1020; --surface:#121a2c; --surface-2:#0e1526; --border:#1f2a40; --border-2:#2c3a55;
+        --text:#e8edf5; --muted:#8c9ab3; --accent:#38bdf8; --accent-2:#0ea5e9; --high:#f05252; --med:#f5a524; --low:#22c55e; }
+* { box-sizing:border-box; }
+html { font-size:15px; }
+body { margin:0; background:var(--bg); color:var(--text); line-height:1.45; -webkit-font-smoothing:antialiased;
+       font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif; }
+a { color:var(--accent); text-decoration:none; } a:hover { text-decoration:underline; }
+.mono { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; }
+.muted { color:var(--muted); }
+[hidden] { display:none !important; }
+.topbar { height:52px; display:flex; align-items:center; gap:1rem; padding:0 1.25rem; background:#0a0f1d; border-bottom:1px solid var(--border); position:sticky; top:0; z-index:5; }
+.topbar .logo { display:flex; align-items:center; gap:.5rem; font-weight:700; color:var(--text); }
+.topbar .logo svg { width:26px; height:26px; }
+.topsearch { flex:1; max-width:900px; position:relative; }
+.topsearch input { width:100%; background:#141c2f; border:1px solid var(--border); border-radius:6px; color:var(--text);
+                   padding:.5rem .8rem .5rem 2.1rem; font:inherit; font-size:.85rem; }
+.topsearch input:focus { outline:none; border-color:var(--accent); }
+.topsearch svg { position:absolute; left:.7rem; top:50%; transform:translateY(-50%); width:15px; height:15px; color:var(--muted); }
+.nav { display:flex; gap:1rem; margin-left:auto; align-items:center; font-size:.85rem; }
+.nav a { color:var(--muted); } .nav a:hover, .nav a.on { color:var(--text); text-decoration:none; }
+.who { display:flex; align-items:center; gap:.5rem; }
+.avatar { width:28px; height:28px; border-radius:50%; display:grid; place-items:center; font-weight:700; font-size:.8rem; color:#fff;
+          background:linear-gradient(135deg,#0ea5e9,#6366f1); text-transform:uppercase; }
+.btn { display:inline-flex; align-items:center; gap:.4rem; background:var(--surface-2); color:var(--text); border:1px solid var(--border-2);
+       border-radius:6px; padding:.45rem .85rem; font:inherit; font-size:.85rem; cursor:pointer; white-space:nowrap; }
+.btn:hover { border-color:#3d4f6d; text-decoration:none; }
+.btn.primary { background:var(--accent-2); border-color:var(--accent-2); color:#04121d; font-weight:600; }
+.btn.outline { background:transparent; border-color:var(--accent); color:var(--accent); }
+.btn.on { border-color:var(--accent); color:var(--accent); }
+.btn.danger.on { border-color:var(--high); color:#ff8a8a; }
+.btn:disabled { opacity:.5; cursor:not-allowed; }
+footer { border-top:1px solid var(--border); margin-top:4rem; padding:1.5rem 1.25rem; text-align:center; color:var(--muted); font-size:.78rem; }
+"""
+
+_LOGO = """<svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><rect x="1" y="1" width="30" height="30" rx="8" fill="#0ea5e9" fill-opacity=".14" stroke="#38bdf8" stroke-opacity=".6"/>
+<path d="M8 21l5-6 4 4 7-9" stroke="#38bdf8" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="24" cy="10" r="2.2" fill="#f05252"/></svg>"""
+
+_TOPBAR = """
+<div class="topbar">
+  <a class="logo" href="/">{{ logo|safe }}<span>NetSteg</span></a>
+  <form class="topsearch" action="/search" method="get" role="search">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+    <input name="q" value="{{ q }}" placeholder="SHA-256, SHA-1, MD5, artifact ID or file name" aria-label="Search" autocomplete="off" spellcheck="false">
+  </form>
+  <nav class="nav">
+    <a href="/" class="{{ 'on' if active == 'home' else '' }}">Scan</a>
+    <a href="/dashboard" class="{{ 'on' if active == 'dash' else '' }}">All results</a>
+    {% if user %}<span class="who"><span class="avatar">{{ user[0] }}</span>{{ user }}</span>
+    <form method="post" action="/logout" style="margin:0"><button class="btn" type="submit">Sign out</button></form>
+    {% elif can_setup %}<a class="btn outline" href="/setup">Set up sign-in</a>{% endif %}
+  </nav>
+</div>
+"""
+
+HOME = """<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NetSteg · Scan</title>
+<style>""" + _BASE_CSS + r"""
+.hero { max-width:760px; margin:0 auto; padding:3.5rem 1.25rem 0; text-align:center; }
+.wordmark { display:flex; align-items:center; justify-content:center; gap:1rem; }
+.wordmark svg { width:72px; height:72px; }
+.wordmark h1 { margin:0; font-size:3.1rem; letter-spacing:.06em; font-weight:300; }
+.wordmark h1 b { font-weight:700; color:var(--accent); }
+.tagline { color:var(--muted); max-width:520px; margin:1.25rem auto 2.25rem; font-size:.95rem; }
+.tabs { display:flex; border-bottom:1px solid var(--border); }
+.tabs button { flex:1; background:none; border:0; border-bottom:2px solid transparent; color:var(--muted); font:inherit;
+               font-size:.82rem; font-weight:600; letter-spacing:.08em; padding:.85rem 0; cursor:pointer; }
+.tabs button.on { color:var(--accent); border-bottom-color:var(--accent); }
+.panel { padding:2.25rem 0 1rem; }
+.dropzone { border:1px dashed transparent; border-radius:12px; padding:1.25rem; transition:background .15s, border-color .15s; }
+.dropzone.over { border-color:var(--accent); background:rgba(56,189,248,.06); }
+.fileicon { display:block; width:96px; height:84px; margin:0 auto 1.1rem; color:#cfd8e6; }
+.types { display:inline-flex; border:1px solid var(--border-2); border-radius:8px; overflow:hidden; margin:1.1rem 0 0; }
+.types button { background:var(--surface-2); color:var(--muted); border:0; border-right:1px solid var(--border-2); font:inherit; font-size:.8rem;
+                padding:.45rem .9rem; cursor:pointer; }
+.types button:last-child { border-right:0; }
+.types button.on { background:rgba(56,189,248,.12); color:var(--accent); font-weight:600; }
+.types button:disabled { opacity:.4; cursor:not-allowed; }
+.typehelp { color:var(--muted); font-size:.78rem; margin-top:.5rem; min-height:1.2em; }
+.note { color:var(--muted); font-size:.78rem; max-width:560px; margin:1.6rem auto 0; }
+.note b { color:var(--text); font-weight:600; }
+.bigsearch { display:flex; gap:.5rem; max-width:620px; margin:0 auto; }
+.bigsearch input, .folder input { flex:1; background:var(--surface-2); border:1px solid var(--border-2); border-radius:8px; color:var(--text);
+                   padding:.7rem .9rem; font:inherit; }
+.bigsearch input:focus, .folder input:focus { outline:none; border-color:var(--accent); }
+.folder { display:flex; gap:.5rem; max-width:620px; margin:0 auto; }
+.folder input { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:.85rem; }
+.chk { display:flex; justify-content:center; gap:.4rem; align-items:center; font-size:.8rem; color:var(--muted); margin-top:.75rem; }
+.status { margin:1.25rem auto 0; max-width:620px; text-align:left; font-size:.85rem; }
+.job { display:flex; gap:.6rem; align-items:center; padding:.35rem .6rem; border:1px solid var(--border); border-radius:6px; margin-bottom:.35rem; background:var(--surface-2); }
+.job .n { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.job.err { border-color:rgba(240,82,82,.5); color:#ff8a8a; }
+.spin { width:13px; height:13px; border-radius:50%; border:2px solid var(--border-2); border-top-color:var(--accent); animation:spin .8s linear infinite; flex:none; }
+@keyframes spin { to { transform:rotate(360deg); } }
+.bar { height:6px; border-radius:3px; background:var(--border); overflow:hidden; position:relative; margin-top:.5rem; }
+.bar i { position:absolute; top:0; bottom:0; width:30%; background:var(--accent); animation:indet 1.3s ease-in-out infinite; }
+@keyframes indet { 0% { left:-30%; } 100% { left:100%; } }
+.recent { max-width:760px; margin:3rem auto 0; padding:0 1.25rem; }
+.recent h2 { font-size:.72rem; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); margin:0 0 .6rem; }
+.recent a.row { display:grid; grid-template-columns:44px 1fr auto auto; gap:.8rem; align-items:center; padding:.55rem .75rem;
+                border:1px solid var(--border); border-radius:8px; margin-bottom:.4rem; background:var(--surface); color:var(--text); }
+.recent a.row:hover { border-color:var(--border-2); text-decoration:none; }
+.recent img { width:44px; height:32px; object-fit:cover; border-radius:4px; background:#0a0f1d; }
+.recent .nm { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.recent .nm small { display:block; color:var(--muted); font-size:.72rem; font-family:ui-monospace,SFMono-Regular,Menlo,monospace; }
+.pill { font-size:.72rem; font-weight:700; padding:.15rem .55rem; border-radius:999px; }
+.pill.high { background:rgba(240,82,82,.14); color:#ff8a8a; } .pill.medium { background:rgba(245,165,36,.14); color:#fbbf5a; }
+.pill.low { background:rgba(34,197,94,.12); color:#5ee38f; }
+.ratio { font-size:.78rem; color:var(--muted); font-variant-numeric:tabular-nums; }
+.results { max-width:760px; margin:2rem auto 0; padding:0 1.25rem; }
+</style></head><body>
+""" + _TOPBAR + r"""
+<main class="hero">
+  <div class="wordmark">{{ logo|safe }}<h1>NET<b>STEG</b></h1></div>
+  <p class="tagline">Analyse suspicious images and network captures for hidden data. Every file is checked by
+     structural, statistical and machine-learning layers, and gets its own report.</p>
+
+  <div class="tabs" role="tablist">
+    <button role="tab" data-tab="file" class="on">FILE</button>
+    <button role="tab" data-tab="search">SEARCH</button>
+    <button role="tab" data-tab="folder">FOLDER</button>
+  </div>
+
+  <section class="panel" data-panel="file">
+    <div class="dropzone" id="dz">
+      <svg class="fileicon" viewBox="0 0 96 84" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+        <path d="M30 6h26l14 14v58H30z"/><path d="M56 6v14h14"/><path d="M8 34h80" stroke="#38bdf8" stroke-width="3"/>
+        <rect x="38" y="44" width="24" height="20" rx="2"/><circle cx="45" cy="51" r="2.6"/><path d="M38 61l8-7 6 5 4-3 6 5"/></svg>
+      <button class="btn outline" id="choose" type="button" style="padding:.6rem 2.2rem">Choose file</button>
+      <input type="file" id="fileInput" multiple accept=".png,.pcap,.pcapng,.cap,image/png" hidden>
+      <div class="muted" style="font-size:.8rem;margin-top:.7rem">or drop PNG images or a .pcap / .pcapng capture anywhere on this page</div>
+      <div><div class="types" role="radiogroup" aria-label="Scan type">
+        <button type="button" data-type="quick">Quick</button>
+        <button type="button" data-type="standard">Standard</button>
+        <button type="button" data-type="deep">Deep</button>
+      </div></div>
+      <div class="typehelp" id="typeHelp"></div>
+    </div>
+    <div class="status" id="status"></div>
+  </section>
+
+  <section class="panel" data-panel="search" hidden>
+    <form class="bigsearch" action="/search" method="get">
+      <input name="q" placeholder="SHA-256, SHA-1, MD5, artifact ID or part of a file name" autocomplete="off" spellcheck="false">
+      <button class="btn primary" type="submit">Search</button>
+    </form>
+    <p class="note">Search everything already scanned in this session. An exact hash opens that file's report.</p>
+  </section>
+
+  <section class="panel" data-panel="folder" hidden>
+    <div class="folder">
+      <input id="folderPath" value="{{ home }}" spellcheck="false" aria-label="Folder">
+      <button class="btn primary" id="sweepGo" type="button">Sweep folder</button>
+    </div>
+    <label class="chk"><input type="checkbox" id="sweepSys"> Include system &amp; app folders</label>
+    <div class="status" id="sweepStatus"></div>
+    <p class="note">Scans every PNG under the folder with the selected scan type, in the background. Hidden, system
+       and app folders and images under 64×64 are skipped unless included.</p>
+  </section>
+
+  <p class="note">Files are analysed <b>on this computer only</b> and are never uploaded anywhere. Each scan is copied
+     into the case folder as a working copy and recorded in the audit log{% if user %} under <b>{{ user }}</b>{% endif %}.</p>
+</main>
+
+{% if recent %}
+<section class="recent">
+  <h2>Recent scans</h2>
+  {% for r in recent %}
+  <a class="row" href="/file/{{ r.sha256 }}">
+    <img src="/{{ r.image }}" alt="" loading="lazy">
+    <span class="nm">{{ r.filename }}<small>{{ r.sha256[:16] }}… · {{ r.scan_type|default('', true) }}</small></span>
+    <span class="ratio">{{ r.fired }}/{{ r.ran }} layers</span>
+    <span class="pill {{ r.tier }}">{{ r.tier|upper }}</span>
+  </a>
+  {% endfor %}
+  <p style="text-align:right;font-size:.82rem"><a href="/dashboard">All {{ total }} results →</a></p>
+</section>
+{% endif %}
+
+<footer>NetSteg-Triage · M.S. Cybersecurity Capstone, Group 6 · {{ describe }}</footer>
+
+<script>
+(function () {
+  var TYPES = {{ scan_types|tojson }};
+  var HELP = { quick: 'Structural checks only: data after IEND, hidden chunks, damaged files. Instant.',
+               standard: 'Adds chi-square, RS and SPA to find pixel (LSB) hiding. About a second per image.',
+               deep: 'Every layer, including the trained ML model. Slowest, most thorough.' };
+  var type = 'standard';
+  try { type = localStorage.getItem('netsteg-scan-type') || 'standard'; } catch (e) {}
+  var tbtn = Array.prototype.slice.call(document.querySelectorAll('.types button'));
+  function pick(t) {
+    if (TYPES.indexOf(t) < 0) t = 'standard';
+    type = t;
+    tbtn.forEach(function (b) { b.classList.toggle('on', b.dataset.type === t); });
+    document.getElementById('typeHelp').textContent = HELP[t];
+    try { localStorage.setItem('netsteg-scan-type', t); } catch (e) {}
+  }
+  tbtn.forEach(function (b) {
+    if (TYPES.indexOf(b.dataset.type) < 0) { b.disabled = true; b.title = 'Needs a trained model: run `netsteg demo` once'; }
+    b.addEventListener('click', function () { pick(b.dataset.type); });
+  });
+  pick(type);
+
+  var tabs = Array.prototype.slice.call(document.querySelectorAll('.tabs button'));
+  tabs.forEach(function (t) { t.addEventListener('click', function () {
+    tabs.forEach(function (x) { x.classList.toggle('on', x === t); });
+    document.querySelectorAll('[data-panel]').forEach(function (p) { p.hidden = p.dataset.panel !== t.dataset.tab; });
+  }); });
+
+  var status = document.getElementById('status');
+  function job(name) {
+    var d = document.createElement('div'); d.className = 'job';
+    var s = document.createElement('span'); s.className = 'spin'; d.appendChild(s);
+    var n = document.createElement('span'); n.className = 'n'; n.textContent = name; d.appendChild(n);
+    var m = document.createElement('span'); m.className = 'muted'; m.textContent = type + ' scan…'; d.appendChild(m);
+    status.appendChild(d);
+    return { done: function (txt, err) { s.remove(); m.textContent = txt; if (err) d.classList.add('err'); } };
+  }
+  function send(files) {
+    files = Array.prototype.slice.call(files); if (!files.length) return;
+    status.textContent = '';
+    var last = null, chain = Promise.resolve();
+    files.forEach(function (f) {
+      chain = chain.then(function () {
+        var j = job(f.name);
+        return fetch('/api/scan', { method: 'POST', headers: { 'X-Filename': encodeURIComponent(f.name), 'X-Scan-Type': type }, body: f })
+          .then(function (r) { if (r.status === 401) { location.href = '/login'; throw 'signed out'; } return r.json().then(function (x) { return { ok: r.ok, x: x }; }); })
+          .then(function (res) { if (res.ok) { j.done('✓ ' + res.x.message); last = res.x; } else j.done(res.x.error || 'failed', true); })
+          .catch(function (e) { j.done(String(e), true); });
+      });
+    });
+    chain.then(function () {
+      if (!last) return;
+      if (files.length === 1 && last.report) location.href = last.report;
+      else location.href = '/dashboard';
+    });
+  }
+  var input = document.getElementById('fileInput');
+  document.getElementById('choose').addEventListener('click', function () { input.click(); });
+  input.addEventListener('change', function () { send(input.files); input.value = ''; });
+  var dz = document.getElementById('dz');
+  document.addEventListener('dragover', function (e) { e.preventDefault(); dz.classList.add('over'); });
+  document.addEventListener('dragleave', function (e) { if (!e.relatedTarget) dz.classList.remove('over'); });
+  document.addEventListener('drop', function (e) { e.preventDefault(); dz.classList.remove('over'); send(e.dataTransfer.files); });
+
+  var sw = document.getElementById('sweepStatus');
+  function poll() {
+    fetch('/api/sweep').then(function (r) { return r.json(); }).then(function (st) {
+      sw.textContent = '';
+      var line = document.createElement('div');
+      line.textContent = (st.running ? 'Sweeping ' : 'Done: ') + st.root + ' · ' + (st.pngs_found || 0) + ' PNGs found · ' +
+        (st.scanned || 0) + ' scanned · ' + ((st.counts || {}).high || st.high || 0) + ' high';
+      sw.appendChild(line);
+      if (st.running) {
+        var b = document.createElement('div'); b.className = 'bar'; b.appendChild(document.createElement('i')); sw.appendChild(b);
+        setTimeout(poll, 1000);
+      } else location.href = '/dashboard';
+    });
+  }
+  document.getElementById('sweepGo').addEventListener('click', function () {
+    fetch('/api/sweep', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ path: document.getElementById('folderPath').value, scan_type: type,
+                             include_system: document.getElementById('sweepSys').checked }) })
+      .then(function (r) { return r.json(); })
+      .then(function (j) { if (j.error) { sw.textContent = j.error; } else poll(); });
+  });
+})();
+</script>
+</body></html>
+"""
+
+FILE = """<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ a.filename }} · NetSteg report</title>
+<style>""" + _BASE_CSS + r"""
+.wrap { max-width:1240px; margin:0 auto; padding:1.75rem 1.25rem 0; }
+.summary { display:grid; grid-template-columns:170px 1fr; gap:1.75rem; background:var(--surface); border:1px solid var(--border);
+           border-radius:10px; padding:1.4rem 1.6rem; align-items:center; }
+.gauge { position:relative; width:150px; height:150px; }
+.gauge svg { width:150px; height:150px; transform:rotate(-90deg); }
+.gauge .num { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; }
+.gauge .num b { font-size:2.5rem; line-height:1; font-weight:750; }
+.gauge .num span { font-size:.95rem; color:var(--muted); margin-top:.2rem; }
+.gauge.high .num b { color:var(--high); } .gauge.medium .num b { color:var(--med); } .gauge.low .num b { color:var(--low); }
+.verdict { display:flex; align-items:center; gap:.6rem; padding:.55rem .85rem; border-radius:8px; font-size:.92rem; margin-bottom:.9rem; }
+.verdict.high { background:rgba(240,82,82,.1); border:1px solid rgba(240,82,82,.45); color:#ffb4b4; }
+.verdict.medium { background:rgba(245,165,36,.1); border:1px solid rgba(245,165,36,.45); color:#fcd38a; }
+.verdict.low { background:rgba(34,197,94,.08); border:1px solid rgba(34,197,94,.4); color:#a7f0c0; }
+.verdict svg { width:18px; height:18px; flex:none; }
+.meta { display:grid; grid-template-columns:1fr auto; gap:1rem; align-items:start; }
+.meta h1 { font-size:1.15rem; margin:0 0 .25rem; word-break:break-all; }
+.meta .hash { font-size:.8rem; color:var(--muted); word-break:break-all; }
+.tags { display:flex; gap:.35rem; flex-wrap:wrap; margin-top:.6rem; }
+.tag { font-size:.72rem; padding:.15rem .5rem; border-radius:5px; background:var(--surface-2); border:1px solid var(--border-2); color:#c7d2e3; }
+.tag.red { border-color:rgba(240,82,82,.5); color:#ff8a8a; }
+.facts { display:grid; grid-template-columns:repeat(4,auto); gap:.1rem 1.6rem; font-size:.8rem; text-align:right; }
+.facts dt { color:var(--muted); } .facts dd { margin:0 0 .5rem; font-weight:600; }
+.thumb { width:100%; max-height:170px; object-fit:contain; border-radius:8px; border:1px solid var(--border);
+         background:repeating-conic-gradient(#172034 0% 25%, #111a2b 0% 50%) 50%/14px 14px; }
+.actions { display:flex; gap:.45rem; flex-wrap:wrap; margin-top:.9rem; }
+.tabbar { display:flex; gap:0; border-bottom:1px solid var(--border); margin:1.6rem 0 0; }
+.tabbar button { background:none; border:0; border-bottom:2px solid transparent; color:var(--muted); font:inherit; font-size:.8rem;
+                 letter-spacing:.08em; font-weight:600; padding:.8rem 1.3rem; cursor:pointer; }
+.tabbar button.on { color:var(--accent); border-bottom-color:var(--accent); }
+.tabbar .count { background:var(--surface-2); border-radius:999px; padding:0 .4rem; margin-left:.35rem; font-size:.7rem; }
+.pane { padding:1.25rem 0; }
+.box { background:var(--surface); border:1px solid var(--border); border-radius:10px; overflow:hidden; margin-bottom:1rem; }
+.box h3 { margin:0; padding:.75rem 1rem; font-size:.78rem; letter-spacing:.07em; text-transform:uppercase; color:var(--muted);
+          border-bottom:1px solid var(--border); background:var(--surface-2); display:flex; justify-content:space-between; }
+.engines { display:grid; grid-template-columns:1fr 1fr; }
+.engine { display:grid; grid-template-columns:1fr auto; gap:.2rem 1rem; padding:.8rem 1rem; border-bottom:1px solid var(--border); }
+.engine:nth-child(odd) { border-right:1px solid var(--border); }
+.engine .nm { font-weight:600; } .engine .nm small { color:var(--muted); font-weight:400; margin-left:.4rem; font-size:.75rem; }
+.engine .res { display:flex; align-items:center; gap:.4rem; font-size:.85rem; font-weight:600; justify-self:end; }
+.engine .res svg { width:16px; height:16px; }
+.engine .res.flag { color:#ff8a8a; } .engine .res.clean { color:#5ee38f; } .engine .res.skip { color:var(--muted); font-weight:500; }
+.engine .why { grid-column:1/-1; color:var(--muted); font-size:.78rem; }
+.engine .meter { grid-column:1/-1; position:relative; height:5px; border-radius:3px; background:var(--border); margin:.3rem 0 .1rem; }
+.engine .meter i { position:absolute; left:0; top:0; bottom:0; border-radius:3px; background:var(--accent); }
+.engine.flagged .meter i { background:var(--high); }
+.engine .meter b { position:absolute; top:-3px; bottom:-3px; width:2px; background:#e2e8f0; }
+table.kv { width:100%; border-collapse:collapse; font-size:.85rem; }
+table.kv th { text-align:left; color:var(--muted); font-weight:500; width:220px; padding:.55rem 1rem; border-bottom:1px solid var(--border); vertical-align:top; }
+table.kv td { padding:.55rem 1rem; border-bottom:1px solid var(--border); word-break:break-all; }
+table.kv tr:last-child th, table.kv tr:last-child td { border-bottom:0; }
+table.list { width:100%; border-collapse:collapse; font-size:.85rem; }
+table.list th { text-align:left; color:var(--muted); font-size:.7rem; letter-spacing:.07em; text-transform:uppercase; padding:.55rem 1rem; border-bottom:1px solid var(--border); }
+table.list td { padding:.55rem 1rem; border-bottom:1px solid var(--border); }
+.pill { font-size:.7rem; font-weight:700; padding:.12rem .5rem; border-radius:999px; }
+.pill.high { background:rgba(240,82,82,.14); color:#ff8a8a; } .pill.medium { background:rgba(245,165,36,.14); color:#fbbf5a; }
+.pill.low { background:rgba(34,197,94,.12); color:#5ee38f; }
+.empty { padding:1.2rem 1rem; color:var(--muted); font-size:.85rem; }
+textarea { width:100%; min-height:64px; background:var(--surface-2); color:var(--text); border:1px solid var(--border-2); border-radius:6px;
+           padding:.55rem; font:inherit; font-size:.85rem; margin-top:.6rem; }
+.partial { margin:0 0 1rem; padding:.6rem .85rem; border-radius:8px; font-size:.82rem; background:rgba(245,165,36,.08);
+           border:1px solid rgba(245,165,36,.4); color:#fcd34d; display:flex; justify-content:space-between; gap:1rem; align-items:center; }
+@media (max-width:900px) { .summary { grid-template-columns:1fr; justify-items:center; } .meta { grid-template-columns:1fr; }
+                           .facts { text-align:left; grid-template-columns:repeat(2,auto); } .engines { grid-template-columns:1fr; }
+                           .engine:nth-child(odd) { border-right:0; } }
+</style></head><body>
+""" + _TOPBAR + r"""
+<main class="wrap">
+  <section class="summary">
+    <div class="gauge {{ tier }}">
+      <svg viewBox="0 0 36 36"><circle cx="18" cy="18" r="15.9" fill="none" stroke="#1f2a40" stroke-width="3"/>
+        {% if fired %}<circle cx="18" cy="18" r="15.9" fill="none" stroke="{{ ring }}" stroke-width="3" stroke-linecap="round"
+                stroke-dasharray="{{ (100 * fired / ran) if ran else 0 }} 100"/>{% endif %}</svg>
+      <div class="num"><b>{{ fired }}</b><span>/ {{ ran }}</span></div>
+    </div>
+    <div>
+      <div class="verdict {{ tier }}">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          {% if tier == 'low' %}<path d="M20 6L9 17l-5-5"/>{% else %}<path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/>{% endif %}</svg>
+        {% if fired %}<span><b>{{ fired }}</b> of {{ ran }} detection layers flagged this image for hidden data · suspicion
+          <b>{{ '%.2f'|format(t.suspicion) }}</b> · <b>{{ tier|upper }}</b> · rank #{{ t.rank }} of {{ total }}</span>
+        {% else %}<span>No detection layer flagged this image ({{ ran }} run) · suspicion <b>{{ '%.2f'|format(t.suspicion) }}</b> · {{ tier|upper }}</span>{% endif %}
+      </div>
+      <div class="meta">
+        <div>
+          <h1>{{ a.filename }}</h1>
+          <div class="hash mono">{{ a.sha256 }}</div>
+          <div class="tags">
+            <span class="tag">png</span><span class="tag">{{ (a.scan_type or 'deep') }} scan</span>
+            <span class="tag">{{ a.protocol or 'upload' }}</span>
+            {% for f in flags %}<span class="tag red">{{ f }}</span>{% endfor %}
+            {% if decision.decision %}<span class="tag {{ 'red' if decision.decision == 'escalated' else '' }}">{{ decision.decision }}</span>{% endif %}
+          </div>
+          <div class="actions">
+            <button class="btn danger {{ 'on' if decision.decision == 'escalated' else '' }}" data-decide="escalated" type="button">Escalate</button>
+            <button class="btn {{ 'on' if decision.decision == 'dismissed' else '' }}" data-decide="dismissed" type="button">Dismiss</button>
+            {% if upgrades %}<button class="btn outline" type="button" id="rescan" data-type="{{ upgrades[-1] }}">Rescan ({{ upgrades[-1]|capitalize }})</button>{% endif %}
+            <a class="btn" href="/{{ image }}" download="{{ a.artifact_id }}.png">Download</a>
+            <a class="btn" href="/file/{{ a.sha256 }}.json">JSON</a>
+          </div>
+        </div>
+        <dl class="facts">
+          <div><dt>Size</dt><dd>{{ '{:,}'.format(a.size_bytes) }} B</dd></div>
+          <div><dt>Dimensions</dt><dd>{{ a.width }}×{{ a.height }}</dd></div>
+          <div><dt>Scanned</dt><dd>{{ (scanned_at or '')[:16].replace('T', ' ') }}</dd></div>
+          <div><dt>By</dt><dd>{{ a.scanned_by or '—' }}</dd></div>
+        </dl>
+      </div>
+    </div>
+  </section>
+
+  <div class="tabbar" role="tablist">
+    <button class="on" data-tab="detection">DETECTION</button>
+    <button data-tab="details">DETAILS</button>
+    <button data-tab="relations">RELATIONS<span class="count">{{ related|length }}</span></button>
+    <button data-tab="history">HISTORY<span class="count">{{ history|length }}</span></button>
+  </div>
+
+  <section class="pane" data-pane="detection">
+    {% if upgrades %}<div class="partial"><span>{{ (a.scan_type or '')|capitalize }} scan: {{ notrun|length }} layer(s) did not run, so a clean result
+      here is not a clean bill of health.</span><button class="btn" type="button" onclick="document.getElementById('rescan').click()">Run them now</button></div>{% endif %}
+    <div class="box">
+      <h3><span>Detection layers</span><span>{{ fired }} flagged · {{ ran - fired }} clean · {{ notrun|length }} not run</span></h3>
+      <div class="engines">
+      {% for L in layers %}
+        <div class="engine {{ 'flagged' if L.fired else '' }}">
+          <div class="nm">{{ L.title }}<small>{{ L.group }}</small></div>
+          {% if L.ran is false %}<div class="res skip">Not run</div>
+          {% elif L.fired %}<div class="res flag"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/></svg>{{ L.label }}</div>
+          {% else %}<div class="res clean"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M8 12l3 3 5-6"/></svg>Undetected</div>{% endif %}
+          {% if L.ran and L.score is not none and L.key != 'structural' %}
+          <div class="meter"><i style="width: {{ [L.score * 100, 100]|min }}%"></i>{% if L.threshold is not none %}<b style="left: {{ [L.threshold * 100, 100]|min }}%"></b>{% endif %}</div>
+          {% endif %}
+          <div class="why">{% if L.ran %}{{ L.explanation or L.about }}{% if L.score is not none and L.key != 'structural' %} · score {{ '%.3f'|format(L.score) }}{% if L.threshold is not none %}, fires above {{ '%.3f'|format(L.threshold) }}{% endif %}{% endif %}{% else %}{{ L.about }}{% endif %}</div>
+        </div>
+      {% endfor %}
+      </div>
+    </div>
+    <div class="box"><h3><span>Analyst notes</span><span>{% if decision.by %}last by {{ decision.by }} · {{ (decision.at or '')[:16].replace('T',' ') }} UTC{% endif %}</span></h3>
+      <div style="padding:.2rem 1rem 1rem"><textarea id="note" placeholder="Notes are saved with your name">{{ decision.note or '' }}</textarea></div></div>
+  </section>
+
+  <section class="pane" data-pane="details" hidden>
+    <div class="box"><h3><span>Basic properties</span></h3><table class="kv">
+      <tr><th>MD5</th><td class="mono">{{ hashes.md5 }}</td></tr>
+      <tr><th>SHA-1</th><td class="mono">{{ hashes.sha1 }}</td></tr>
+      <tr><th>SHA-256</th><td class="mono">{{ a.sha256 }}</td></tr>
+      <tr><th>File type</th><td>PNG image</td></tr>
+      <tr><th>File size</th><td>{{ '{:,}'.format(a.size_bytes) }} bytes</td></tr>
+      <tr><th>Dimensions</th><td>{{ a.width }} × {{ a.height }} px</td></tr>
+      <tr><th>Artifact ID</th><td class="mono">{{ a.artifact_id }}</td></tr>
+    </table></div>
+    <div class="box"><h3><span>PNG structure</span></h3><table class="kv">
+      <tr><th>Validation</th><td>{{ a.status }}</td></tr>
+      <tr><th>Chunks</th><td class="mono">{{ (v.chunk_types or [])|join(', ') }}</td></tr>
+      <tr><th>Bytes after IEND</th><td>{{ v.trailing_bytes if v.trailing_bytes is not none else '—' }}</td></tr>
+      <tr><th>CRC errors</th><td>{{ v.crc_errors if v.crc_errors is not none else '—' }}</td></tr>
+    </table></div>
+    <div class="box"><h3><span>Provenance</span></h3><table class="kv">
+      <tr><th>Found by</th><td>{{ a.discovered_by or '—' }}{% if a.also_found_by %} (also {{ a.also_found_by|join(', ') }}){% endif %}</td></tr>
+      <tr><th>Protocol</th><td>{{ a.protocol or '—' }}</td></tr>
+      <tr><th>Source → destination</th><td class="mono">{{ a.src or '—' }} → {{ a.dst or '—' }}</td></tr>
+      {% if a.source_path %}<tr><th>Location on disk</th><td class="mono">{{ a.source_path }}</td></tr>{% endif %}
+      {% if a.capture %}<tr><th>Capture file</th><td>{{ a.capture }}</td></tr>{% endif %}
+      {% if a.uri %}<tr><th>URI</th><td class="mono">{{ a.uri }}</td></tr>{% endif %}
+      <tr><th>{{ 'Last modified' if a.source_path else 'First seen' }} (UTC)</th><td>{{ a.first_seen or '—' }}</td></tr>
+      <tr><th>Working copy</th><td class="mono">{{ image }}</td></tr>
+    </table></div>
+    <div class="box"><h3><span>Preview</span></h3><div style="padding:1rem"><img class="thumb" src="/{{ image }}" alt="Scanned image" style="max-height:360px"></div></div>
+  </section>
+
+  <section class="pane" data-pane="relations" hidden>
+    <div class="box"><h3><span>{{ relation_title }}</span></h3>
+    {% if related %}<table class="list"><thead><tr><th>File</th><th>Layers</th><th>Tier</th><th>SHA-256</th></tr></thead><tbody>
+      {% for r in related %}<tr><td><a href="/file/{{ r.sha256 }}">{{ r.filename }}</a></td><td>{{ r.fired }}/{{ r.ran }}</td>
+        <td><span class="pill {{ r.tier }}">{{ r.tier|upper }}</span></td><td class="mono muted">{{ r.sha256[:24] }}…</td></tr>{% endfor %}
+    </tbody></table>{% else %}<div class="empty">No other files from the same source.</div>{% endif %}</div>
+  </section>
+
+  <section class="pane" data-pane="history" hidden>
+    <div class="box"><h3><span>Chain of custody</span><span>from audit.jsonl</span></h3>
+    {% if history %}<table class="list"><thead><tr><th>Time (UTC)</th><th>User</th><th>Action</th><th>Details</th></tr></thead><tbody>
+      {% for h in history %}<tr><td class="mono">{{ (h.time or '').replace('T',' ').replace('+00:00','') }}</td><td>{{ h.user or '—' }}</td>
+        <td>{{ (h.action or '').replace('_',' ') }}</td><td class="muted">{{ h.summary }}</td></tr>{% endfor %}
+    </tbody></table>{% else %}<div class="empty">No audit entries for this file yet.</div>{% endif %}</div>
+  </section>
+</main>
+<footer>NetSteg-Triage · report generated on this computer · <a href="/dashboard">All results</a></footer>
+
+<script>
+(function () {
+  var ID = {{ a.artifact_id|tojson }}, SHA = {{ a.sha256|tojson }};
+  var tabs = Array.prototype.slice.call(document.querySelectorAll('.tabbar button'));
+  function show(name) {
+    tabs.forEach(function (x) { x.classList.toggle('on', x.dataset.tab === name); });
+    document.querySelectorAll('[data-pane]').forEach(function (p) { p.hidden = p.dataset.pane !== name; });
+  }
+  tabs.forEach(function (t) { t.addEventListener('click', function () { show(t.dataset.tab); history.replaceState(null, '', '#' + t.dataset.tab); }); });
+  if (location.hash && document.querySelector('[data-pane="' + location.hash.slice(1) + '"]')) show(location.hash.slice(1));
+  var current = {{ decision.decision|default('', true)|tojson }}, note = document.getElementById('note');
+  function save(decision, reload) {
+    return fetch('/api/decision', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: ID, decision: decision, note: note.value, note_only: !reload }) })
+      .then(function (r) { if (r.status === 401) location.href = '/login'; else if (reload) location.reload(); });
+  }
+  document.querySelectorAll('[data-decide]').forEach(function (b) {
+    b.addEventListener('click', function () { save(current === b.dataset.decide ? '' : b.dataset.decide, true); });
+  });
+  var timer = null;
+  note.addEventListener('input', function () { clearTimeout(timer); timer = setTimeout(function () { save(current, false); }, 600); });
+  var rs = document.getElementById('rescan');
+  if (rs) rs.addEventListener('click', function () {
+    rs.disabled = true; rs.textContent = 'Scanning…';
+    fetch('/api/rescan', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: ID, scan_type: rs.dataset.type }) })
+      .then(function (r) { return r.json(); }).then(function (j) { if (j.error) { rs.textContent = j.error; } else location.reload(); });
+  });
+})();
+</script>
+</body></html>
+"""
+
+NOT_FOUND = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NetSteg · Search</title><style>""" + _BASE_CSS + r"""
+.wrap { max-width:900px; margin:0 auto; padding:2.5rem 1.25rem; }
+h1 { font-size:1.3rem; margin:0 0 .4rem; } .row { display:grid; grid-template-columns:1fr auto auto; gap:1rem; padding:.7rem 1rem;
+  border:1px solid var(--border); border-radius:8px; margin-bottom:.45rem; background:var(--surface); color:var(--text); }
+.row:hover { border-color:var(--border-2); text-decoration:none; }
+.row small { display:block; color:var(--muted); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:.75rem; }
+.pill { font-size:.7rem; font-weight:700; padding:.12rem .5rem; border-radius:999px; align-self:center; }
+.pill.high { background:rgba(240,82,82,.14); color:#ff8a8a; } .pill.medium { background:rgba(245,165,36,.14); color:#fbbf5a; }
+.pill.low { background:rgba(34,197,94,.12); color:#5ee38f; } .ratio { align-self:center; color:var(--muted); font-size:.8rem; }
+.empty { text-align:center; padding:3rem 1rem; color:var(--muted); border:1px dashed var(--border-2); border-radius:12px; }
+</style></head><body>
+""" + _TOPBAR + r"""
+<main class="wrap">
+  {% if results %}<h1>{{ results|length }} result{{ '' if results|length == 1 else 's' }} for “{{ q }}”</h1><p class="muted" style="margin-top:0">Matched by hash, artifact ID or file name.</p>
+    {% for r in results %}<a class="row" href="/file/{{ r.sha256 }}"><span>{{ r.filename }}<small>{{ r.sha256 }}</small></span>
+      <span class="ratio">{{ r.fired }}/{{ r.ran }} layers</span><span class="pill {{ r.tier }}">{{ r.tier|upper }}</span></a>{% endfor %}
+  {% else %}<div class="empty"><h1 style="color:var(--text)">No matches{% if q %} for “{{ q }}”{% endif %}</h1>
+    <p>Nothing scanned in this session matches. <a href="/">Scan a file</a> to create its report.</p></div>{% endif %}
+</main></body></html>
+"""
+
+
+def pretty_flag(flag: str) -> str:
+    """lsb_payload_detected -> LSB payload detected"""
+    words = flag.replace("_", " ").split()
+    words = [w.upper() if w.lower() in ("lsb", "iend", "crc", "png", "ml", "rs", "spa") else w for w in words]
+    return (words[0][:1].upper() + words[0][1:] + (" " + " ".join(words[1:]) if len(words) > 1 else "")) if words else flag
+
+
+def file_hashes(path: str | Path) -> dict:
+    data = Path(path).read_bytes()
+    return {"md5": hashlib.md5(data).hexdigest(), "sha1": hashlib.sha1(data).hexdigest()}
+
+
+def render(template: str, **ctx) -> str:
+    ctx.setdefault("logo", _LOGO)
+    ctx.setdefault("q", "")
+    ctx.setdefault("user", None)
+    ctx.setdefault("can_setup", False)
+    return _ENV.from_string(template).render(**ctx)

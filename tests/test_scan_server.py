@@ -51,7 +51,7 @@ def test_http_upload_and_cross_site_refusal(tmp_path):
         req = urllib.request.Request(base + "/api/scan", data=photo_png(4), method="POST",
                                      headers={"X-Filename": "a%20b.png"})
         assert "scan as U-000001" in json.loads(urllib.request.urlopen(req).read())["message"]
-        page = urllib.request.urlopen(base + "/").read().decode()
+        page = urllib.request.urlopen(base + "/dashboard").read().decode()
         assert "a b.png" in page
         assert urllib.request.urlopen(base + "/artifacts/U-000001.png").read().startswith(b"\x89PNG")
         with pytest.raises(urllib.error.HTTPError) as e:          # path traversal
@@ -106,7 +106,7 @@ def test_sign_in_is_required_and_actions_are_attributed(tmp_path):
             web.open(base + "/login", data=urlencode({"user": "victor", "password": "nope-nope"}).encode())
         assert e.value.code == 401
         page = web.open(base + "/login", data=urlencode({"user": "victor", "password": "correct horse battery"}).encode())
-        assert 'id="drop"' in page.read().decode()
+        assert 'id="fileInput"' in page.read().decode()
         web.open(urllib.request.Request(base + "/api/scan", data=photo_png(5), method="POST",
                                         headers={"X-Filename": "x.png"}))
         rec = json.loads(web.open(urllib.request.Request(
@@ -143,12 +143,13 @@ def test_first_account_can_be_created_from_the_page(tmp_path):
         st = json.loads(web.open(base + "/api/state").read())
         assert st["login"] is False and st["can_setup"] is True
         assert "Set up sign-in" in web.open(base + "/").read().decode()
+        assert "Set up sign-in" in web.open(base + "/dashboard").read().decode()
         with pytest.raises(urllib.error.HTTPError):          # mismatched confirmation
             web.open(base + "/setup", data=urlencode({"user": "victor", "password": "abcdefgh1",
                                                       "password2": "different1"}).encode())
         page = web.open(base + "/setup", data=urlencode({"user": "victor", "password": "abcdefgh1",
                                                          "password2": "abcdefgh1"}).encode()).read().decode()
-        assert 'id="drop"' in page
+        assert 'id="fileInput"' in page
         assert json.loads(web.open(base + "/api/state").read())["user"] == "victor"
         assert UserStore(tmp_path / "s" / "users.json").check("victor", "abcdefgh1")
         # Once an account exists, /setup cannot add another one.
@@ -209,3 +210,41 @@ def test_sweep_finds_pngs_skips_system_tiny_and_own_folder(tmp_path):
         s.sweep_start(str(tmp_path / "nope"), "quick")
     log = (home / "scan_session" / "audit.jsonl").read_text()
     assert "sweep_start" in log and "sweep_done" in log
+
+
+def test_landing_file_report_search_and_rescan(tmp_path):
+    import hashlib as _h
+    from http.server import ThreadingHTTPServer
+
+    sess = ScanSession(tmp_path / "s")
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(sess))
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{httpd.server_address[1]}"
+    hidden = embed(photo_png(30), "lsb_replacement", 0.8, seed=4)
+    sha = _h.sha256(hidden).hexdigest()
+    try:
+        home = urllib.request.urlopen(base + "/").read().decode()
+        assert "Choose file" in home and "SEARCH" in home and "FOLDER" in home
+        req = urllib.request.Request(base + "/api/scan", data=hidden, method="POST",
+                                     headers={"X-Filename": "evil.png", "X-Scan-Type": "quick"})
+        r = json.loads(urllib.request.urlopen(req).read())
+        assert r["report"] == f"/file/{sha}"
+        page = urllib.request.urlopen(base + r["report"]).read().decode()
+        assert "evil.png" in page and "DETECTION" in page and "Not run" in page and "Rescan (Standard)" in page
+        md5 = _h.md5(hidden).hexdigest()
+        assert urllib.request.urlopen(base + f"/search?q={md5}").geturl().endswith(f"/file/{sha}")
+        assert "1 result" in urllib.request.urlopen(base + "/search?q=evil").read().decode()
+        assert "No matches" in urllib.request.urlopen(base + "/search?q=nothing-here").read().decode()
+        resc = urllib.request.Request(base + "/api/rescan", method="POST", headers={"Content-Type": "application/json"},
+                                      data=json.dumps({"id": "U-000001", "scan_type": "standard"}).encode())
+        assert "upgraded" in json.loads(urllib.request.urlopen(resc).read())["message"]
+        rep = json.loads(urllib.request.urlopen(base + f"/file/{sha}.json").read())
+        assert rep["hashes"]["md5"] == md5 and rep["triage"]["tier"] in ("high", "medium")
+        assert any(L["key"] == "rs" and L["ran"] for L in rep["layers"])
+        with pytest.raises(urllib.error.HTTPError) as e:
+            urllib.request.urlopen(base + "/file/" + "0" * 64)
+        assert e.value.code == 404
+        assert "Full report" in urllib.request.urlopen(base + "/dashboard").read().decode()
+    finally:
+        httpd.shutdown()
+        httpd.server_close()

@@ -151,6 +151,14 @@ each image's rank against the ground truth. Training, threshold and capture
 photos are three separate sets, so nothing is scored on images it was tuned on.
 Use `--covers DIR` for your own photos (e.g. a BOSSbase subset) and `--fresh` to
 rebuild. Outputs land in `demo_run/`; the HTML report is `demo_run/triage/report.html`.
+**Scan portal:** `netsteg scan` opens a file-analysis portal on this computer: a
+landing page with **File / Search / Folder** tabs, and a permanent report for every
+file at `/file/<sha256>` with a detection ring (layers flagged out of layers run),
+Detection, Details (MD5/SHA-1/SHA-256, PNG structure, provenance), Relations and
+History (chain of custody) tabs, Escalate/Dismiss, one-click Rescan to a deeper scan
+type, and a JSON export. Search by any hash, artifact ID or file name from the top
+bar. **All results** is the ranked dashboard.
+
 **Scan your own files:** `netsteg scan` opens a page on this computer
 (http://127.0.0.1:8765) where you drop in PNG images or a `.pcap`/`.pcapng`;
 each is scanned by every layer and ranked in the same interactive report. It uses

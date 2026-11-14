@@ -71,6 +71,7 @@ class ScanSession:
         self.sweep_state: dict = {"running": False}
         self._sweep_cancel = threading.Event()
         self.counts = {"high": 0, "medium": 0, "low": 0}
+        self.triage: list = []
         self.artifacts = self._read("artifacts.jsonl")
         self.detections = self._read("detections.jsonl")
         self.render()
@@ -185,6 +186,111 @@ class ScanSession:
             shutil.rmtree(tmp, ignore_errors=True)
         extra = f", {upgraded} upgraded" if upgraded else ""
         return f"{SCAN_LABELS[scan_type]} scan: {len(found)} PNG(s) carved from the capture, {new} new{extra}"
+
+    # -- per-file views (landing page, report page, search)
+    def _image(self, a: dict) -> str:
+        try:
+            return Path(a["path"]).resolve().relative_to(self.root.resolve()).as_posix()
+        except ValueError:
+            return f"artifacts/{a['artifact_id']}.png"
+
+    def summary(self, a: dict) -> dict:
+        t = next((x for x in self.triage if x["artifact_id"] == a["artifact_id"]), {})
+        layers = {d["layer"] for d in self.detections if d["artifact_id"] == a["artifact_id"]}
+        return {"artifact_id": a["artifact_id"], "sha256": a["sha256"], "filename": a.get("filename") or a["artifact_id"],
+                "tier": t.get("tier", "low"), "suspicion": t.get("suspicion", 0.0), "rank": t.get("rank"),
+                "fired": len(t.get("fired_layers", [])), "ran": len(layers), "scan_type": a.get("scan_type"),
+                "image": self._image(a), "first_seen": a.get("first_seen")}
+
+    def recent(self, n: int = 6) -> list[dict]:
+        return [self.summary(a) for a in reversed(self.artifacts[-n:])]
+
+    def find(self, q: str) -> list[dict]:
+        q = (q or "").strip().lower()
+        if not q:
+            return []
+        out = []
+        for a in self.artifacts:
+            if q in (a["sha256"], a["artifact_id"].lower()) or q in (a.get("filename") or "").lower() \
+                    or q == a.get("md5") or q == a.get("sha1"):
+                out.append(self.summary(a))
+            elif len(q) in (32, 40):
+                from netsteg.web_pages import file_hashes
+                try:
+                    h = file_hashes(a["path"])
+                except OSError:
+                    continue
+                if q in (h["md5"], h["sha1"]):
+                    out.append(self.summary(a))
+        return sorted(out, key=lambda r: r["rank"] or 1e9)
+
+    def by_sha(self, sha: str) -> dict | None:
+        return next((a for a in self.artifacts if a["sha256"] == sha.lower()), None)
+
+    def file_context(self, a: dict) -> dict:
+        from netsteg.web_pages import LAYER_INFO, LAYER_ORDER, file_hashes, pretty_flag
+
+        aid = a["artifact_id"]
+        t = next((x for x in self.triage if x["artifact_id"] == aid), {"tier": "low", "suspicion": 0.0, "rank": None})
+        fired = set(t.get("fired_layers", []))
+        dets = {d["layer"]: d for d in self.detections if d["artifact_id"] == aid}
+        thr = {k: v["threshold"] for k, v in (self.op_model or {}).get("layers", {}).items()}
+        from netsteg.scoring.fusion import FIRE_THRESHOLD
+        layers, flags = [], []
+        for key in LAYER_ORDER:
+            if key == "ml" and self.ml is None and key not in dets:
+                continue
+            title, group, about = LAYER_INFO[key]
+            d = dets.get(key)
+            L = {"key": key, "title": title, "group": group, "about": about, "ran": d is not None,
+                 "fired": key in fired, "score": None, "threshold": None, "explanation": "", "label": "Flagged"}
+            if d is not None:
+                L.update(score=d.get("score"), explanation=d.get("explanation", ""),
+                         threshold=None if key == "structural" else thr.get(key, FIRE_THRESHOLD))
+                if key in fired:
+                    L["label"] = pretty_flag((d.get("flags") or ["Flagged"])[0])
+                    flags += [pretty_flag(f) for f in d.get("flags") or []]
+            layers.append(L)
+        order = list(SCAN_TYPES)
+        st = a.get("scan_type") or "deep"
+        upgrades = [x for x in order[order.index(st) + 1:] if x in self.available_types()] if st in order else []
+        if a.get("protocol") == "disk":
+            key, title = ("src", a.get("src")), f"Other images in {a.get('src')}"
+        elif a.get("capture") or a.get("pcap_sha256"):
+            key, title = ("pcap_sha256", a.get("pcap_sha256")), f"Other images carved from {a.get('capture') or 'the same capture'}"
+        else:
+            key, title = (None, None), "Other uploads"
+        related = [self.summary(b) for b in self.artifacts if b["artifact_id"] != aid and
+                   (key[0] is None and b.get("protocol") == "upload" or key[0] and b.get(key[0]) == key[1])][:50]
+        hist = []
+        p = self.root / "audit.jsonl"
+        if p.exists():
+            for line in p.read_text(encoding="utf-8").splitlines():
+                if not line.strip():
+                    continue
+                h = json.loads(line)
+                if h.get("sha256") == a["sha256"] or h.get("artifact_id") == aid:
+                    extra = {k: v for k, v in h.items() if k not in ("time", "user", "action", "sha256", "artifact_id")}
+                    h["summary"] = " · ".join(f"{k}: {v}" for k, v in extra.items())
+                    hist.append(h)
+        dec = self.decisions().get(aid, {})
+        if dec.get("by"):
+            hist.append({"time": dec.get("at"), "user": dec["by"], "action": "current decision",
+                         "summary": (dec.get("decision") or "none") + (f" · note: {dec['note'][:80]}" if dec.get("note") else "")})
+        n_ran = sum(L["ran"] for L in layers)
+        return {"a": a, "t": t, "tier": t.get("tier", "low"), "fired": len(fired), "ran": n_ran,
+                "ring": {"high": "#f05252", "medium": "#f5a524"}.get(t.get("tier"), "#22c55e"),
+                "layers": layers, "notrun": [L for L in layers if not L["ran"]], "flags": sorted(set(flags)),
+                "hashes": file_hashes(a["path"]), "v": a.get("validation") or {}, "image": self._image(a),
+                "total": len(self.artifacts), "related": related, "relation_title": title, "history": hist,
+                "decision": dec, "upgrades": upgrades, "scanned_at": (a.get("rescanned") or [{}])[-1].get("at") or a.get("first_seen")}
+
+    def rescan(self, artifact_id: str, scan_type: str, user: str | None = None) -> str:
+        a = next((x for x in self.artifacts if x["artifact_id"] == artifact_id), None)
+        if a is None:
+            raise ValueError("unknown artifact")
+        data = Path(a["path"]).read_bytes()
+        return self.scan(a.get("filename") or artifact_id, data, user, scan_type)
 
     # -- analyst decisions (kept on the server so they carry the analyst's name)
     def decisions(self) -> dict:
@@ -315,6 +421,7 @@ class ScanSession:
 
         triage = fuse(self.detections, self.artifacts, operating_points=self.op_model) if self.artifacts else []
         self.counts = {t: sum(r["tier"] == t for r in triage) for t in ("high", "medium", "low")}
+        self.triage = triage
         self._write("artifacts.jsonl", self.artifacts)
         self._write("detections.jsonl", self.detections)
         write_triage(triage, self.root / "triage.jsonl")
@@ -407,11 +514,38 @@ def make_handler(session: ScanSession, users=None, sessions=None):
                                         "decisions": session.decisions()})
             if path == "/api/sweep":
                 return self._json(200, {**session.sweep_state, "counts": session.counts})
+            from netsteg import web_pages as wp
+            page_ctx = {"user": user, "can_setup": users is not None and not login_required()}
+            html_type = "text/html; charset=utf-8"
+            if path in ("/", "/index.html"):
+                return self._send(200, wp.render(wp.HOME, active="home", home=str(Path.home()),
+                                                 scan_types=session.available_types(), recent=session.recent(),
+                                                 total=len(session.artifacts), describe=session.describe(),
+                                                 **page_ctx).encode(), html_type)
+            if path == "/search":
+                from urllib.parse import parse_qs
+                q = (parse_qs(urlparse(self.path).query).get("q") or [""])[0].strip()
+                hits = session.find(q)
+                if len(hits) == 1 and q.lower() in (hits[0]["sha256"], hits[0]["artifact_id"].lower()) or \
+                        len(hits) == 1 and len(q) in (32, 40, 64):
+                    return self._redirect("/file/" + hits[0]["sha256"])
+                return self._send(200, wp.render(wp.NOT_FOUND, results=hits, q=q, active="", **page_ctx).encode(), html_type)
+            if path.startswith("/file/"):
+                key = path[len("/file/"):]
+                as_json = key.endswith(".json")
+                a = session.by_sha(key[:-5] if as_json else key)
+                if a is None:
+                    return self._send(404, wp.render(wp.NOT_FOUND, results=[], q=key, active="", **page_ctx).encode(), html_type)
+                if as_json:
+                    ctx = session.file_context(a)
+                    return self._json(200, {"artifact": a, "triage": ctx["t"], "hashes": ctx["hashes"],
+                                            "layers": ctx["layers"], "decision": ctx["decision"], "history": ctx["history"]})
+                return self._send(200, wp.render(wp.FILE, active="", **session.file_context(a), **page_ctx).encode(), html_type)
             if path == "/api/audit":
                 p = session.root / "audit.jsonl"
                 rows = [json.loads(x) for x in p.read_text(encoding="utf-8").splitlines() if x.strip()] if p.exists() else []
                 return self._json(200, {"entries": rows[-1000:][::-1]})
-            if path in ("/", "/index.html", "/report.html"):
+            if path in ("/dashboard", "/report.html"):
                 target = session.root / "report.html"
             else:
                 target = (session.root / path.lstrip("/")).resolve()
@@ -483,6 +617,14 @@ def make_handler(session: ScanSession, users=None, sessions=None):
             if path == "/api/sweep/cancel":
                 session.sweep_cancel()
                 return self._json(200, {"message": "cancelling"})
+            if path == "/api/rescan":
+                try:
+                    body = json.loads(self.rfile.read(min(n, 65536)) or b"{}")
+                    msg = session.rescan(str(body.get("id", "")), str(body.get("scan_type", "deep")).lower(), user)
+                except (ValueError, json.JSONDecodeError, OSError) as exc:
+                    return self._json(400, {"error": str(exc)})
+                auth.audit(session.root, user, "rescan", artifact_id=body.get("id"), scan_type=body.get("scan_type"), result=msg)
+                return self._json(200, {"message": msg})
             if path == "/api/decision":
                 try:
                     body = json.loads(self.rfile.read(min(n, 65536)) or b"{}")
@@ -508,7 +650,9 @@ def make_handler(session: ScanSession, users=None, sessions=None):
             import hashlib
             auth.audit(session.root, user, "scan", filename=name, sha256=hashlib.sha256(data).hexdigest(),
                        bytes=len(data), scan_type=(self.headers.get("X-Scan-Type") or "standard").lower(), result=msg)
-            return self._json(200, {"message": msg})
+            sha = hashlib.sha256(data).hexdigest()
+            report = f"/file/{sha}" if data.startswith(PNG_SIG) else "/dashboard"
+            return self._json(200, {"message": msg, "sha256": sha, "report": report})
 
     return Handler
 
