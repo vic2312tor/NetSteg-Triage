@@ -1742,7 +1742,10 @@ def pretty_flag(flag: str) -> str:
 
 
 def file_hashes(path: str | Path) -> dict:
-    data = Path(path).read_bytes()
+    try:
+        data = Path(path).read_bytes()
+    except OSError:                       # file moved or deleted after the scan
+        return {"md5": "file missing", "sha1": "file missing"}
     return {"md5": hashlib.md5(data).hexdigest(), "sha1": hashlib.sha1(data).hexdigest()}
 
 

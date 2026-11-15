@@ -153,7 +153,18 @@ def _calibrate(args) -> int:
 def _demo(args) -> int:
     from netsteg.demo.run import run_demo
     r = run_demo(args.work, covers_dir=args.covers, fresh=args.fresh)
-    return 0 if r["recovered"] == r["expected"] else 1
+    ok = r["recovered"] == r["expected"]
+    if args.portal:
+        from pathlib import Path
+
+        from netsteg.ai import AIClient
+        from netsteg.demo.run import prepare_portal
+        from netsteg.scan_server import serve
+        portal = prepare_portal(args.work)
+        model, thr = Path(args.work) / "model" / "layer3.joblib", Path(args.work) / "model" / "thresholds.json"
+        serve(str(portal), model=str(model) if model.exists() else None, thresholds=str(thr) if thr.exists() else None,
+              port=args.port, ai=AIClient.from_settings(args.ai))
+    return 0 if ok else 1
 
 
 def _scan(args) -> int:
@@ -330,6 +341,10 @@ def main(argv=None) -> int:
     dm.add_argument("--work", default="demo_run", help="work folder, reused between runs (default demo_run)")
     dm.add_argument("--covers", help="folder of your own cover photos (e.g. a BOSSbase subset) instead of the built-in ones")
     dm.add_argument("--fresh", action="store_true", help="rebuild everything instead of reusing the cached model")
+    dm.add_argument("--portal", action="store_true",
+                    help="then open the scan portal with the demo capture and a hidden-ZIP sample already loaded")
+    dm.add_argument("--port", type=int, default=8765)
+    dm.add_argument("--ai", choices=("groq", "openrouter", "huggingface", "ollama"), help="assistant AI mode (see netsteg scan --ai)")
     dm.set_defaults(func=_demo)
 
     ex = sub.add_parser("experiment", help="evaluate on a real cover database such as BOSSbase 1.01 (RQ2, RQ3, RQ5; RQ4 with --test-covers)")

@@ -438,7 +438,7 @@ class ScanSession:
                 continue
             ctx = self.file_context(a)
             files.append({"a": a, "t": t, "verdict": ctx["verdict"], "hashes": ctx["hashes"], "image": ctx["image"],
-                          "decision": d, "n_payloads": ctx["n_flagged_payloads"],
+                          "decision": d, "n_payloads": ctx.get("n_flagged_payloads", 0),
                           "techniques": [x for x in ctx["verdict"].get("techniques", []) if x != "None detected"]})
         files.sort(key=lambda f: (f["t"].get("rank") or 1e9))
         p = self.root / "audit.jsonl"
@@ -462,7 +462,9 @@ class ScanSession:
             pls = fx.payloads(data, a["path"])
             planes = fx.plane_randomness(a["path"])
         except (OSError, ValueError):
-            return {"anatomy": {"ok": False, "chunks": [], "trailing": 0, "size": 0}, "payloads": [], "planes": []}
+            # the file is gone or unreadable (moved, deleted, permissions): views stay empty, pages still render
+            return {"anatomy": {"ok": False, "chunks": [], "trailing": 0, "size": 0, "trailing_share": 0},
+                    "payloads": [], "planes": [], "n_flagged_payloads": 0, "missing": True}
         total = max(1, anat["size"])
         for c in anat["chunks"]:
             c["share"] = max(0.6, 100 * (c["length"] + 12) / total)

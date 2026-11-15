@@ -105,3 +105,21 @@ def test_attack_infers_direction_from_addresses():
     out = [t["id"] for t in vd.attack({"protocol": "ftp", "src": "10.20.0.87:49271", "dst": "198.51.100.21:21"}, "high", False, True)]
     inn = [t["id"] for t in vd.attack({"protocol": "http", "src": "203.0.113.44:80", "dst": "10.20.0.87:49173"}, "high", False, True)]
     assert "T1048.003" in out and "T1001.002" in inn
+
+
+def test_pages_survive_a_scanned_file_that_was_deleted(tmp_path):
+    from http.server import ThreadingHTTPServer
+    s = ScanSession(tmp_path / "s")
+    s.scan("zip.png", zip_after_iend())
+    from pathlib import Path
+    Path(s.artifacts[0]["path"]).unlink()                     # moved or deleted after the scan
+    sha = s.artifacts[0]["sha256"]
+    assert s.forensic_context(s.artifacts[0])["n_flagged_payloads"] == 0
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(s))
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{httpd.server_address[1]}"
+    try:
+        assert "Steganalysis case report" in urllib.request.urlopen(base + "/case").read().decode()
+        assert urllib.request.urlopen(f"{base}/file/{sha}").status == 200
+    finally:
+        httpd.shutdown()
