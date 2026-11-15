@@ -1183,7 +1183,7 @@ h2 { font-size:.78rem; letter-spacing:.1em; text-transform:uppercase; color:var(
 .rq .q { font-weight:700; line-height:1.35; } .rq .t { font-size:.78rem; color:var(--muted); }
 .rq .f { font-size:.86rem; color:var(--text-2); line-height:1.5; } .rq .n { font-size:.8rem; color:var(--muted); border-top:1px dashed var(--border-2); padding-top:.45rem; margin-top:auto; }
 .box { background:var(--surface); border:1px solid var(--border); border-radius:12px; overflow:hidden; }
-.grid2 { display:grid; grid-template-columns:minmax(0,1.15fr) minmax(0,1fr); gap:1rem; }
+.grid2 { display:grid; grid-template-columns:minmax(0,1.15fr) minmax(0,1fr); gap:1rem; align-items:start; }
 table.t { width:100%; border-collapse:collapse; font-size:.86rem; }
 table.t th, table.t td { padding:.6rem .9rem; border-bottom:1px solid var(--border); text-align:left; }
 table.t th { font-size:.7rem; letter-spacing:.07em; text-transform:uppercase; color:var(--muted); background:var(--surface-2); }
@@ -1201,6 +1201,7 @@ table.t tr:last-child td { border-bottom:0; }
 .kp b { font-size:1.5rem; display:block; } .kp span { font-size:.78rem; color:var(--muted); }
 .mono { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:.82rem; }
 .note { font-size:.82rem; color:var(--muted); line-height:1.55; margin:.7rem 0 0; }
+.mhead { display:flex; justify-content:space-between; gap:1rem; align-items:center; padding:.9rem 1rem; font-size:.84rem; color:var(--text-2); }
 @media (max-width:860px) { .grid2 { grid-template-columns:1fr; } .live { grid-template-columns:1fr 1fr; } }
 </style></head><body>
 """ + _TOPBAR + """
@@ -1210,6 +1211,33 @@ table.t tr:last-child td { border-bottom:0; }
       {{ '{:,}'.format(bench.images) }} held-out images ({{ bench.clean }} clean crops plus hidden-data versions; thresholds fitted on different photos), reproducible with
       <span class="mono">{{ bench.script }}</span>. Final results on BOSSbase and RAISE replace them in the report.</p></div>
 
+
+  {% for m in measured %}{% set f = m.fusion.after %}{% set b = m.fusion.before %}
+  <h2>Measured: {{ m.name }}{% if m.mismatch %} (cover-source mismatch){% endif %}</h2>
+  <div class="box"><div class="mhead">
+      <div><b>{{ m.n.images|int }} test images</b> from {{ m.split.test }} {{ 'unseen-source' if m.mismatch else 'held-out' }} covers · {{ m.split.train }} train · {{ m.split.calib }} calibration ·
+        {{ m.size or 'original' }} px {{ 'grayscale' if m.grayscale else 'colour' }} · Layer 3 {{ 'on' if m.ml else 'off' }} · NetSteg {{ m.version }} · {{ m.date }}</div>
+      <span class="badge on-track">measured</span></div>
+    <div class="grid2" style="padding:0 1rem 1rem">
+      <table class="t"><thead><tr><th>Metric</th><th class="heat">No rule 2b</th><th class="heat">Rule 2b</th><th class="heat">95% CI</th></tr></thead><tbody>
+        {% for key, label in [('clean_high','Clean flagged High'), ('clean_flagged','Clean flagged at all'), ('dr_at_fpr','Detected at 1% false alarms'), ('auc_pixel','AUC, pixel hiding')] %}
+        {% set ci = f.ci[key] %}<tr><td>{{ label }}</td>
+          {% if key == 'auc_pixel' %}<td class="heat">{{ '%.3f'|format(b[key] or 0) }}</td><td class="heat"><b>{{ '%.3f'|format(f[key] or 0) }}</b></td><td class="heat">{{ '%.3f'|format(ci[0]) }}–{{ '%.3f'|format(ci[1]) }}</td>
+          {% else %}<td class="heat">{{ '%.1f'|format(b[key] * 100) }}%</td><td class="heat"><b>{{ '%.1f'|format(f[key] * 100) }}%</b></td><td class="heat">{{ '%.1f'|format(ci[0] * 100) }}–{{ '%.1f'|format(ci[1] * 100) }}%</td>{% endif %}</tr>{% endfor %}
+      </tbody></table>
+      <img src="/results/{{ m._path.split('/')[-1] }}/roc.png" alt="ROC curves for the fused score and each layer" style="width:100%;max-width:440px;justify-self:center;border-radius:8px;background:#fff">
+    </div>
+    <div class="grid2" style="padding:0 1rem 1rem">
+      <table class="t"><thead><tr><th>Layer alone (RQ3)</th><th class="heat">AUC</th><th class="heat">At 1% FA</th></tr></thead><tbody>
+        {% for k, v in m.layers.items() %}<tr><td>{{ k }}</td><td class="heat">{{ '%.3f'|format(v.auc) if v.auc is not none else '—' }}</td><td class="heat">{{ '%.1f'|format(v.dr_at_fpr * 100) }}%</td></tr>{% endfor %}
+        <tr><td><b>Fused, rule 2b</b></td><td class="heat"><b>{{ '%.3f'|format(f.auc_pixel or 0) }}</b></td><td class="heat"><b>{{ '%.1f'|format(f.dr_at_fpr * 100) }}%</b></td></tr></tbody></table>
+      <table class="t"><thead><tr><th>Technique (RQ2)</th><th class="heat">Rate</th><th class="heat">Flagged</th><th class="heat">AUC</th></tr></thead><tbody>
+        {% for t in m.by_technique %}<tr><td>{{ t.label }}</td><td class="heat">{{ '—' if t.method in ('post_iend','private_chunk','large_text_chunk') else t.bpp ~ ' bpp' }}</td>
+          <td class="heat" style="background:rgb(var(--accent-rgb) / {{ '%.2f'|format(t.flagged * 0.42) }})">{{ '%.0f'|format(t.flagged * 100) }}%</td><td class="heat">{{ '%.3f'|format(t.auc) if t.auc is not none else '—' }}</td></tr>{% endfor %}</tbody></table>
+    </div>
+    <p class="note" style="padding:0 1rem 1rem">Review effort (RQ5): {% for p in m.prevalence %}at {{ p.prevalence }}, the top 10% of the ranked list holds <b>{{ '%.0f'|format(p.found_in_top_10pct * 100) }}%</b> of hidden images (95% CI {{ '%.0f'|format(p.ci[0] * 100) }}–{{ '%.0f'|format(p.ci[1] * 100) }}%){{ '; ' if not loop.last else '.' }}{% endfor %}
+      Reproduce: <span class="mono">netsteg experiment --covers &lt;folder&gt; --name {{ m.name }}{% if m.mismatch %} --test-covers &lt;folder&gt;{% endif %} --count {{ m.split.train + m.split.calib + m.split.test }} --seed {{ m.seed }}</span></p>
+  </div>{% endfor %}
   <h2>Research questions</h2>
   <div class="rqs">{% for r in questions %}
     <article class="rq"><div class="top"><span class="id">{{ r.id }}</span><span class="badge {{ r.status }}">{{ {'on-track':'on track','partial':'partly answered','observed':'effect observed','pending':'to measure'}[r.status] }}</span></div>

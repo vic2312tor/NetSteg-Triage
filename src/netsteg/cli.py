@@ -165,6 +165,15 @@ def _scan(args) -> int:
     return 0
 
 
+def _experiment(args) -> int:
+    from netsteg.experiment import run_experiment
+    count, size = (200, 256) if args.quick else (args.count, args.size or None)
+    run_experiment(args.covers, args.out or f"results/{args.name}", name=args.name, test_covers=args.test_covers,
+                   count=count, size=size, grayscale=not args.colour, workers=args.workers, use_ml=not args.no_ml,
+                   seed=args.seed, n_boot=200 if args.quick else 500)
+    return 0
+
+
 def _users(args) -> int:
     from pathlib import Path
 
@@ -315,6 +324,20 @@ def main(argv=None) -> int:
     dm.add_argument("--covers", help="folder of your own cover photos (e.g. a BOSSbase subset) instead of the built-in ones")
     dm.add_argument("--fresh", action="store_true", help="rebuild everything instead of reusing the cached model")
     dm.set_defaults(func=_demo)
+
+    ex = sub.add_parser("experiment", help="evaluate on a real cover database such as BOSSbase 1.01 (RQ2, RQ3, RQ5; RQ4 with --test-covers)")
+    ex.add_argument("--covers", required=True, help="folder of cover images (.pgm, .png, .tif, .jpg), e.g. the unzipped BOSSbase_1.01")
+    ex.add_argument("--test-covers", help="test on covers from a different source (cover-source mismatch, RQ4), e.g. RAISE")
+    ex.add_argument("--name", default="bossbase", help="experiment name; results go to results/<name>/")
+    ex.add_argument("--out", help="output folder (default results/<name>)")
+    ex.add_argument("--count", type=int, default=1000, help="covers to use, split 50%% train / 20%% calibration / 30%% test (default 1000)")
+    ex.add_argument("--size", type=int, default=512, help="centre-crop size in pixels (default 512, BOSSbase's native size; 0 keeps originals)")
+    ex.add_argument("--colour", action="store_true", help="keep colour (default grayscale, as BOSSbase)")
+    ex.add_argument("--no-ml", action="store_true", help="skip Layer 3 (faster)")
+    ex.add_argument("--workers", type=int, help="parallel processes (default: CPU cores - 1)")
+    ex.add_argument("--quick", action="store_true", help="a 10-minute check: 200 covers at 256 px")
+    ex.add_argument("--seed", type=int, default=2026)
+    ex.set_defaults(func=_experiment)
 
     sc = sub.add_parser("scan", help="open a local page to drop in your own PNGs or captures and scan them")
     sc.add_argument("--work", default="scan_session", help="where scanned files are kept (default scan_session)")

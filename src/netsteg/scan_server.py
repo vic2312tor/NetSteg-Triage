@@ -353,7 +353,10 @@ class ScanSession:
         carved = [a for a in self.artifacts if a.get("pcap_sha256")]
         n = len(self.artifacts)
         flagged = sum(1 for t in self.triage if t["tier"] != "low")
-        return {"questions": ev.QUESTIONS, "detection": ev.DETECTION, "rule2b": ev.RULE_2B, "tried": ev.TRIED,
+        from netsteg.experiment import find_results
+        from netsteg.releases import source_root
+        measured = find_results(source_root(), Path.cwd(), self.root.parent)
+        return {"measured": measured, "questions": ev.QUESTIONS, "detection": ev.DETECTION, "rule2b": ev.RULE_2B, "tried": ev.TRIED,
                 "bench": ev.BENCHMARK, "op_layers": layers, "op": op,
                 "live": {"files": n, "carved": len(carved), "complete": sum(1 for a in carved if a.get("status") == "complete"),
                          "flagged": flagged, "review_pct": round(100 * flagged / n, 1) if n else 0},
@@ -895,6 +898,15 @@ def make_handler(session: ScanSession, users=None, sessions=None, allow_signup: 
                                   {"Content-Disposition": f'attachment; filename="NetSteg-Triage-{__version__}.zip"'})
             if path == "/evaluation":
                 return self._send(200, wp.render(wp.EVALUATION, active="eval", **session.evaluation_context(), **page_ctx).encode(), html_type)
+            if path.startswith("/results/") and path.endswith("/roc.png"):
+                from netsteg.experiment import find_results
+                from netsteg.releases import source_root
+                name = path.split("/")[2]
+                hit = next((r for r in find_results(source_root(), Path.cwd(), session.root.parent) if Path(r["_path"]).name == name), None)
+                png = Path(hit["_path"]) / "roc.png" if hit else None
+                if png is None or not png.exists():
+                    return self._json(404, {"error": "not found"})
+                return self._send(200, png.read_bytes(), "image/png")
             if path == "/network":
                 return self._send(200, wp.render(wp.NETWORK, active="net", **session.network_context(), **page_ctx).encode(), html_type)
             if path == "/case":

@@ -342,3 +342,9 @@ How it stays trustworthy:
   it off per browser. Any error or timeout falls back to the offline answer.
 * Each question is audited with its mode (and the AI host), not its text.
 
+## Evaluate on BOSSbase
+
+Download BOSSbase 1.01 from the Binghamton DDE lab (dde.binghamton.edu → Downloads), unzip it,
+then run `netsteg experiment --covers <unzipped folder> --name bossbase`. See
+`docs/dataset_acquisition.md` for the full runbook and the RAISE (RQ4) variant.
+

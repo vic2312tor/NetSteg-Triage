@@ -14,6 +14,24 @@ of each archive in the decision log.
 
 ---
 
+## One command: `netsteg experiment`
+
+After downloading and unzipping BOSSbase (below), the whole evaluation is one command:
+
+```bash
+netsteg experiment --covers ~/Downloads/BOSSbase_1.01 --name bossbase            # ~10–20 min on a laptop
+netsteg experiment --covers ~/Downloads/BOSSbase_1.01 --name bossbase-quick --quick   # ~2 min check
+netsteg experiment --covers ~/data/BOSSbase_1.01 --test-covers ~/data/RAISE --colour --name boss-to-raise  # RQ4
+```
+
+It converts 1,000 covers (sorted order, centre crop 512 px, grayscale), splits them by
+cover 50/20/30 into Layer-3 training, threshold calibration and test, builds 11 versions
+of each test cover (clean, 9 pixel-stego, 1 structural), runs every layer and writes
+`results/<name>/summary.json`, `summary.md` and `roc.png` with RQ2, RQ3 (single layers vs
+fusion, with 95% bootstrap CIs) and RQ5 (top-10% recall at 1:100 and 1:1,000). The
+Evaluation page of `netsteg scan` shows every result it finds under `results/`.
+Results stay out of git; copy the tables you need into the report.
+
 ## T-007 — BOSSbase 1.01 (grayscale training covers, target 1,000)
 
 BOSSbase 1.01 is 10,000 grayscale 512×512 `.pgm` images, the standard
