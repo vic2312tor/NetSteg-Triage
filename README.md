@@ -259,3 +259,21 @@ data/              local only: covers, stego, pcaps (never committed)
   <img src="docs/assets/logo.svg" width="56" alt="NetSteg-Triage logo"><br>
   <sub>Katz School of Science and Health · Yeshiva University · Fall 2026</sub>
 </p>
+
+## Forensic views and case report
+
+Each file page in `netsteg scan` has, besides the Verdict and Detection tabs:
+
+* **Visual**: a map of the PNG's chunks sized by bytes (data after IEND in red), a bit-plane
+  viewer for any channel and bit, the lowest-bit noise per channel, and the pixel-value
+  pair histogram the chi-square test reads.
+* **Payload**: every region that could carry data (bytes after IEND, suspicious and text
+  chunks, a sequential LSB read), identified by magic bytes and entropy, with ZIP contents,
+  base64 decoding, a hex view and a download (each download is audited).
+* **MITRE ATT&CK** on the Verdict tab: T1027.003 for any Medium or High finding, plus
+  T1048.003 when the image left the network or T1001.002 when it came in.
+
+**Case report** (`/case`, in the top bar) is a printable summary of the session for the
+case file: counts, every Medium/High or reviewed file with hashes, flow, technique, ATT&CK
+and the analyst's decision, the method, the audit trail and signature lines.
+

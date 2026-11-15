@@ -21,6 +21,45 @@ LAYER_NAMES = {"structural": "Structural check", "chi_square": "Chi-square test"
 _CHUNK_RE = re.compile(r"chunk '(\w{4})' (?:\((\d+) bytes\)|is (\d+) bytes)")
 
 
+def _leaves_network(src: str | None, dst: str | None) -> bool:
+    """True when the bytes flowed from a private (internal) address to a public one."""
+    import ipaddress
+
+    def ip(x):
+        try:
+            return ipaddress.ip_address((x or "").rsplit(":", 1)[0].strip("[]"))
+        except ValueError:
+            return None
+    internal = [ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7")]
+
+    def inside(x):          # RFC 1918 only: documentation ranges count as "outside" here
+        return any(x.version == n.version and x in n for n in internal)
+    s, d = ip(src), ip(dst)
+    return bool(s and d and inside(s) and not inside(d))
+
+
+def attack(a: dict, tier: str, structural: bool, pixel: bool) -> list[dict]:
+    """MITRE ATT&CK techniques this finding points to (only for Medium or High)."""
+    if tier not in ("high", "medium") or not (structural or pixel):
+        return []
+    url = "https://attack.mitre.org/techniques/"
+    out = [{"id": "T1027.003", "name": "Obfuscated Files or Information: Steganography", "tactic": "Defense Evasion",
+            "why": "Data is hidden inside an image file to avoid detection.", "url": url + "T1027/003/"}]
+    proto, direction = (a.get("protocol") or "").lower(), (a.get("direction") or "").lower()
+    outbound = proto == "smtp" or direction in ("upload", "outbound-mail", "write") \
+        or (a.get("ftp_command") or "").upper() == "STOR" or _leaves_network(a.get("src"), a.get("dst"))
+    if outbound and proto in ("ftp", "smtp", "http"):
+        how = {"ftp": "an FTP upload", "smtp": "an outgoing email", "http": "an HTTP upload"}[proto]
+        out.append({"id": "T1048.003", "name": "Exfiltration Over Unencrypted Non-C2 Protocol", "tactic": "Exfiltration",
+                    "why": f"The image left the network in {how}, carrying the hidden data out.",
+                    "url": url + "T1048/003/"})
+    elif proto in ("http", "smb", "ftp") and not outbound:
+        out.append({"id": "T1001.002", "name": "Data Obfuscation: Steganography", "tactic": "Command and Control",
+                    "why": "The image came into the network; hidden data in inbound images can carry commands "
+                           "or tools to a compromised host.", "url": url + "T1001/002/"})
+    return out
+
+
 def _pct(x: float | None) -> str:
     return "–" if x is None else f"{x * 100:.1f}%"
 
@@ -216,7 +255,10 @@ def build(a: dict, triage: dict, detections: dict, thresholds: dict | None = Non
     if tier == "high":
         steps.append("Escalate this file and record the decision; its hash and chain of custody are in Details and History.")
 
+    structural_hit = any(f["layer"] == "structural" and f["strength"] in ("decisive", "strong") for f in findings)
+    pixel_hit = rs_f or spa_f
     return {
+        "attack": attack(a, tier, structural_hit, pixel_hit),
         "headline": headline, "tone": tone, "summary": summary, "tier": tier,
         "suspicion": round(suspicion, 4), "rank": triage.get("rank"),
         "fired_layers": fired, "held_layers": held,

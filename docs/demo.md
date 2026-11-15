@@ -24,6 +24,7 @@ Check the last lines read `recovered 16/16`, `8/9 flagged` and `clean images fla
 | 5:00 | Audrey | Rows 3–5 (structural) | "Data after the image end, a private chunk, a big text chunk: decisive on their own, caught every time, including inside an HTTP upload." |
 | 6:00 | Natasha / Shiella | **Show answer key**, click `badge_template.png` (clean), then row #9 | Chi-square fired on this clean image, but it is **Held**: chi-square and the ML model only count when RS or SPA agree. That one rule cut clean images flagged High from 10% to under 1% on our held-out benchmark. Row #9: two-bit LSB at 0.2 bpp is missed; LSB matching at 0.1 bpp is only Medium. "We measured this on 1,320 held-out images; it's in docs/accuracy.md." |
 | 6:45 | Victor | `netsteg scan` in a second terminal; drop a stego PNG with **Quick** (LOW, pixels not tested), then again with **Deep** (HIGH) | "Quick checks the file structure in milliseconds; Deep runs every layer. Same file, different depth." |
+| 7:00 | Victor | Same file: **Visual** tab (bit 0 is pure noise, bit 7 is the picture), **Payload** tab on an image with a ZIP after IEND (`secret_plan.txt` listed, hex view, download), then **Case report** → Print | "Detection says *something* is hidden; these views show *where* and *what*, map it to MITRE ATT&CK, and hand the case file to whoever acts on it." |
 | 7:30 | Victor | Close | Results on BOSSbase/RAISE come in the report; what's next. |
 
 ## What the numbers mean (say it if asked)

@@ -292,7 +292,60 @@ class ScanSession:
                 "layers": layers, "notrun": [L for L in layers if not L["ran"]], "n_held": len(held), "flags": sorted(set(flags)),
                 "hashes": file_hashes(a["path"]), "v": a.get("validation") or {}, "image": self._image(a),
                 "total": len(self.artifacts), "related": related, "relation_title": title, "history": hist,
-                "decision": dec, "upgrades": upgrades, "scanned_at": (a.get("rescanned") or [{}])[-1].get("at") or a.get("first_seen")}
+                "decision": dec, "upgrades": upgrades, "scanned_at": (a.get("rescanned") or [{}])[-1].get("at") or a.get("first_seen"),
+                **self.forensic_context(a)}
+
+    def case_context(self) -> dict:
+        """Everything the printable case report needs: counts, flagged or reviewed files, audit trail."""
+        decs = self.decisions()
+        tiers = {x["artifact_id"]: x for x in self.triage}
+        files = []
+        for a in self.artifacts:
+            t = tiers.get(a["artifact_id"], {})
+            d = decs.get(a["artifact_id"], {})
+            if t.get("tier") not in ("high", "medium") and not d.get("decision"):
+                continue
+            ctx = self.file_context(a)
+            files.append({"a": a, "t": t, "verdict": ctx["verdict"], "hashes": ctx["hashes"], "image": ctx["image"],
+                          "decision": d, "n_payloads": ctx["n_flagged_payloads"],
+                          "techniques": [x for x in ctx["verdict"].get("techniques", []) if x != "None detected"]})
+        files.sort(key=lambda f: (f["t"].get("rank") or 1e9))
+        p = self.root / "audit.jsonl"
+        trail = [json.loads(x) for x in p.read_text(encoding="utf-8").splitlines() if x.strip()] if p.exists() else []
+        sources = sorted({a.get("capture") or a.get("src") or a.get("protocol") or "upload" for a in self.artifacts})
+        analysts = sorted({r.get("user") for r in trail if r.get("user")})
+        return {"files": files, "trail": trail[-300:], "trail_total": len(trail), "sources": sources, "analysts": analysts,
+                "counts": {"total": len(self.artifacts), "high": self.counts.get("high", 0),
+                           "medium": self.counts.get("medium", 0), "low": self.counts.get("low", 0),
+                           "escalated": sum(1 for d in decs.values() if d.get("decision") == "escalated"),
+                           "dismissed": sum(1 for d in decs.values() if d.get("decision") == "dismissed")},
+                "describe": self.describe()}
+
+    def forensic_context(self, a: dict) -> dict:
+        """Anatomy map, bit-plane noise and carved payloads for the Visual and Payload tabs."""
+        from netsteg import forensics as fx
+        try:
+            data = fx.read(a["path"])
+            anat = fx.anatomy(data)
+            pls = fx.payloads(data, a["path"])
+            planes = fx.plane_randomness(a["path"])
+        except (OSError, ValueError):
+            return {"anatomy": {"ok": False, "chunks": [], "trailing": 0, "size": 0}, "payloads": [], "planes": []}
+        total = max(1, anat["size"])
+        for c in anat["chunks"]:
+            c["share"] = max(0.6, 100 * (c["length"] + 12) / total)
+        anat["trailing_share"] = max(1.5, 100 * anat["trailing"] / total) if anat["trailing"] else 0
+        return {"anatomy": anat, "planes": planes,
+                "payloads": [fx.public(p) for p in pls],
+                "n_flagged_payloads": sum(1 for p in pls if p["flagged"])}
+
+    def payload_bytes(self, a: dict, index: int) -> tuple[str, bytes]:
+        from netsteg import forensics as fx
+        pls = fx.payloads(fx.read(a["path"]), a["path"])
+        p = pls[index]
+        ext = {"zip": "zip", "pdf": "pdf", "png": "png", "jpeg": "jpg", "gif": "gif", "gzip": "gz", "text": "txt",
+               "base64": "txt", "7z": "7z", "rar": "rar"}.get(p["identity"]["type"], "bin")
+        return f"{a['artifact_id']}-payload-{index}.{ext}", p["bytes"]
 
     def rescan(self, artifact_id: str, scan_type: str, user: str | None = None) -> str:
         a = next((x for x in self.artifacts if x["artifact_id"] == artifact_id), None)
@@ -565,6 +618,31 @@ def make_handler(session: ScanSession, users=None, sessions=None, allow_signup: 
                         len(hits) == 1 and len(q) in (32, 40, 64):
                     return self._redirect("/file/" + hits[0]["sha256"])
                 return self._send(200, wp.render(wp.NOT_FOUND, results=hits, q=q, active="", **page_ctx).encode(), html_type)
+            if path.startswith("/file/") and path.count("/") >= 3:
+                from urllib.parse import parse_qs
+                from netsteg import forensics as fx
+                parts = path.split("/")            # ['', 'file', sha, view, ...]
+                a = session.by_sha(parts[2])
+                q = parse_qs(urlparse(self.path).query)
+                if a is None:
+                    return self._json(404, {"error": "not found"})
+                try:
+                    if parts[3] == "plane":
+                        c = int((q.get("c") or ["0"])[0]); b = int((q.get("b") or ["0"])[0])
+                        if not (0 <= c <= 2 and 0 <= b <= 7):
+                            return self._json(400, {"error": "channel 0-2, bit 0-7"})
+                        return self._send(200, fx.bit_plane_png(a["path"], c, b), "image/png")
+                    if parts[3] == "histogram":
+                        return self._json(200, fx.pair_histogram(a["path"], int((q.get("c") or ["0"])[0])))
+                    if parts[3] == "payload" and len(parts) == 5:
+                        name, blob = session.payload_bytes(a, int(parts[4].split(".")[0]))
+                        auth.audit(session.root, user, "payload_export", artifact_id=a["artifact_id"],
+                                   sha256=a["sha256"], file=name, bytes=len(blob))
+                        return self._send(200, blob, "application/octet-stream",
+                                          {"Content-Disposition": f'attachment; filename="{name}"'})
+                except (ValueError, IndexError, OSError) as exc:
+                    return self._json(400, {"error": str(exc)})
+                return self._json(404, {"error": "not found"})
             if path.startswith("/file/"):
                 key = path[len("/file/"):]
                 as_json = key.endswith(".json")
@@ -574,9 +652,16 @@ def make_handler(session: ScanSession, users=None, sessions=None, allow_signup: 
                 if as_json:
                     ctx = session.file_context(a)
                     return self._json(200, {"artifact": a, "triage": ctx["t"], "verdict": ctx["verdict"],
+                                            "anatomy": ctx["anatomy"], "payloads": ctx["payloads"],
                                             "hashes": ctx["hashes"], "layers": ctx["layers"],
                                             "decision": ctx["decision"], "history": ctx["history"]})
                 return self._send(200, wp.render(wp.FILE, active="", **session.file_context(a), **page_ctx).encode(), html_type)
+            if path == "/case":
+                from netsteg import __version__
+                auth.audit(session.root, user, "case_report")
+                return self._send(200, wp.render(wp.CASE, active="case", version=__version__, prepared_by=user,
+                                                 generated=auth.now_iso(), repo=wp.REPO_URL,
+                                                 **session.case_context(), **page_ctx).encode(), html_type)
             if path == "/api/audit":
                 p = session.root / "audit.jsonl"
                 rows = [json.loads(x) for x in p.read_text(encoding="utf-8").splitlines() if x.strip()] if p.exists() else []
