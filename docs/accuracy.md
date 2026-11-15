@@ -49,33 +49,51 @@ What it shows:
 
 ## Cover-source mismatch: BOSSbase → RAISE (RQ4, 15 Nov 2026)
 
-`netsteg experiment --covers BOSSbase_1.01 --test-covers RAISE --name boss-to-raise`. Layer 3 and the
-thresholds are exactly those of the BOSSbase run above (same 500 training covers, same 200 calibration
-covers; the summary records a hash of the training list). The test covers are 100 RAISE-1k TIFFs
-(Nikon cameras, centre crop 512 px, grayscale): 1,100 test images.
+Layer 3 and the BOSSbase thresholds are exactly those of the BOSSbase run above (same 500 training and
+200 calibration covers; every summary records a hash of the training list). Test covers are RAISE-1k
+TIFFs (Nikon cameras, centre crop 512 px, grayscale).
+
+### 1. Drop on an unseen source (`--test-covers RAISE`, 300 RAISE covers, 3,300 images)
 
 | (rule 2b) | BOSSbase test | RAISE test |
 |---|---|---|
-| Clean images flagged at all | 1.0% | **3.0%** (CI 0–6%) |
-| Clean images flagged High | 0.3% | **3.0%** |
-| AUC (pixel) | 0.816 | **0.818** |
-| SPA / RS fire on clean covers | 0.3% / 1.0% | 3.0% / 3.0% |
-| LSB replacement flagged 0.1 / 0.2 / 0.4 bpp | 4 / 99 / 100% | 7 / 98 / 100% |
-| Top 10% holds (RQ5, 1:100) | 74% | 68% |
+| Clean images flagged at all | 1.0% (0–2.3%) | **4.0%** (2.0–6.3%) |
+| Clean images flagged High | 0.3% (0–1.0%) | **2.7%** (1.0–4.3%) |
+| AUC (pixel) | 0.816 (0.80–0.83) | **0.817** (0.80–0.84) |
+| RS / SPA fire on clean covers | 1.0% / 0.3% | 4.0% / 2.7% |
+| LSB replacement flagged 0.1 / 0.2 / 0.4 bpp | 4 / 99 / 100% | 9 / 99 / 100% |
+| Top 10% holds (RQ5, 1:100) | 74% | 67% |
 
-What it shows:
+**Ranking transfers, calibration does not.** AUC is unchanged, but four times as many clean photos are
+flagged (the interval excludes the 1% design target). Rule 2b still matters: without it 9.0% would be flagged.
 
-- **Ranking transfers; false alarms rise.** AUC is unchanged (0.816 vs 0.818) and detection of LSB
-  replacement is the same, but clean RAISE photos are flagged about three times as often (3% vs 1%),
-  all of them High. RS and SPA each fire on 3% of clean RAISE covers against a 1% design target.
-- **Small sample.** 100 clean RAISE covers: 3% is three photos, CI 0–6%. Detection at 1% false alarms
-  rests on a single clean image and is not reported as a headline.
-- **Correction.** An earlier run the same morning reported 6% false alarms and 96% detection at 0.1 bpp.
-  That run trained Layer 3 and fitted thresholds on a different subset of BOSSbase (a bug, now fixed
-  and tested), so it was not comparable and is superseded by this table.
-- **Recalibration** (`--calib-covers RAISE`, thresholds refit on half the RAISE covers, tested on the
-  other half against the BOSSbase thresholds on the same images) is being re-run with 300 RAISE covers;
-  50 calibration images are too few to place a 1% threshold.
+### 2. Does recalibration fix it? (`--calib-covers RAISE`: 150 RAISE covers set the thresholds, the other 150 are tested with both sets of thresholds)
+
+| Same 150 RAISE test covers (rule 2b) | BOSSbase thresholds | RAISE thresholds |
+|---|---|---|
+| Clean images flagged at all | 6.0% (2.7–10%) | **0.7%** (0–2.0%) |
+| Clean images flagged High | 3.3% | **0.7%** |
+| LSB replacement flagged 0.1 / 0.2 / 0.4 bpp | 9 / 100 / 100% | 1 / **4** / 100% |
+| Two-bit LSB flagged at 0.4 bpp | 75% | **3%** |
+| AUC (pixel) | 0.808 | 0.761 |
+| Top 10% holds (RQ5, 1:100) | 62% | 48% |
+| RS / SPA thresholds | 0.604 / 0.606 | 0.907 / 0.801 |
+
+**Recalibration restores the false-alarm target but costs most of the sensitivity.** Clean RAISE photos
+already produce high RS and SPA estimates, so the 1% thresholds move up sharply (RS 0.60 → 0.91) and
+LSB replacement at 0.2 bpp drops from 100% to 4% flagged. Fused ranking also weakens (AUC 0.81 → 0.76)
+because the rescaled layer scores combine differently.
+
+### What RQ4 concludes
+
+- Under cover-source mismatch the detector still ranks well, but its fixed thresholds no longer mean
+  "1% false alarms": here they produce 4–6%.
+- Refitting thresholds on the new source brings false alarms back to target only by trading away
+  detection at 0.2 bpp. This is a genuine operating-point choice, not a free fix: per-source
+  calibration where false alarms are costly (e.g. bulk sweeps), source thresholds plus ranked review
+  where missing a payload is costlier.
+- The underlying limit is that pixel features trained on one source separate clean from stego less
+  cleanly on another. Better transfer needs training data from several sources (future work).
 
 ## Earlier: held-out demo photos
 
