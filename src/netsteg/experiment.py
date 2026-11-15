@@ -238,13 +238,13 @@ def run_experiment(covers: str | Path, out: str | Path, *, name: str = "experime
         return a is not None and b is not None and Path(a).expanduser().resolve() == Path(b).expanduser().resolve()
 
     # Covers from the main source: Layer 3 always, plus calibration/test unless they come from elsewhere.
-    n_main = n_train + (0 if calib_covers else n_cal) + (0 if test_covers else n_test)
-    main = import_covers(covers, allc, source=name, count=n_main, size=size, grayscale=grayscale, prefix="a")
-    order = list(np.random.default_rng(seed).permutation(len(main)))
-    take = lambda k: [main[i] for i in [order.pop(0) for _ in range(min(k, len(order)))]]   # noqa: E731
-    roles = {"train": take(n_train)}
-    roles["calib"] = [] if calib_covers else take(n_cal)
-    roles["test"] = [] if test_covers else take(n_test)
+    # Always the same `count` covers and the same shuffle, so every run with one seed trains Layer 3 on the
+    # same covers: runs that only change the calibration or test source are like-for-like.
+    main = import_covers(covers, allc, source=name, count=count, size=size, grayscale=grayscale, prefix="a")
+    order = np.random.default_rng(seed).permutation(len(main))
+    roles = {"train": [main[i] for i in order[:n_train]],
+             "calib": [] if calib_covers else [main[i] for i in order[n_train:n_train + n_cal]],
+             "test": [] if test_covers else [main[i] for i in order[n_train + n_cal:n_train + n_cal + n_test]]}
     if calib_covers and same(calib_covers, test_covers):
         # Recalibration experiment: one folder from the new source, split by cover into calibration and test.
         both = import_covers(test_covers, fresh("covers_new_source"), source=f"{name}-new", count=n_cal + n_test, size=size,
@@ -328,6 +328,7 @@ def run_experiment(covers: str | Path, out: str | Path, *, name: str = "experime
         "name": name, "version": __version__, "date": time.strftime("%Y-%m-%d"), "seed": seed, "target_fpr": fpr,
         "covers_source": str(covers), "test_source": str(test_covers) if test_covers else None, "mismatch": bool(test_covers),
         "calib_source": str(calib_covers) if calib_covers else None,
+        "train_covers_sha256": hashlib.sha256(",".join(sorted(c["cover_id"] for c in roles["train"])).encode()).hexdigest(),
         "recalibrated": bool(calib_covers) and not same(calib_covers, covers),
         "size": size, "grayscale": grayscale, "ml": bool(model_path), "split": {k: len(v) for k, v in roles.items()},
         "thresholds": {k: v["threshold"] for k, v in op_model["layers"].items()},

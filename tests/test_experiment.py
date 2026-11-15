@@ -44,3 +44,14 @@ def test_recalibration_splits_the_new_source_between_calibration_and_test(tmp_pa
     assert len(cal) == 12                           # one import from the new source, split by cover: 5 calibration + 7 test
     test_ids = {p.name.split("-")[0] for p in (out / "work" / "test").glob("*.png")}
     assert len(test_ids) == 7 and test_ids <= cal   # test covers come from the new source
+
+
+def test_same_seed_trains_on_the_same_covers_whatever_the_test_source(tmp_path):
+    fake_boss(tmp_path / "boss")
+    fake_boss(tmp_path / "raise", n=10)
+    kw = dict(count=24, size=96, use_ml=False, workers=2, n_boot=5, log=lambda m: None)
+    a = run_experiment(tmp_path / "boss", tmp_path / "a", name="a", **kw)
+    b = run_experiment(tmp_path / "boss", tmp_path / "b", name="b", test_covers=tmp_path / "raise", **kw)
+    c = run_experiment(tmp_path / "boss", tmp_path / "c", name="c", test_covers=tmp_path / "raise",
+                       calib_covers=tmp_path / "raise", **kw)
+    assert a["train_covers_sha256"] == b["train_covers_sha256"] == c["train_covers_sha256"]
