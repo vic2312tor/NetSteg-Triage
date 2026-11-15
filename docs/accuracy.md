@@ -1,5 +1,54 @@
 # Accuracy work: held-out benchmark and rule 2b
 
+## BOSSbase 1.01 (15 Nov 2026)
+
+`netsteg experiment --covers BOSSbase_1.01 --name bossbase` on a MacBook (1.7 min). 1,000 covers in
+sorted order, 512 px grayscale, split by cover: 500 train Layer 3, 200 set the 1% thresholds,
+300 test. 3,300 test images (each test cover clean, 9 pixel-stego versions, 1 structural).
+95% intervals are bootstrap over test covers (500 resamples).
+
+| | plain noisy-OR | rule 2b | 95% CI (rule 2b) |
+|---|---|---|---|
+| Clean images flagged High | 0.7% | **0.3%** | 0.0–1.0% |
+| Clean images flagged at all | 3.7% | **1.0%** | 0.0–2.3% |
+| Detected at 1% false alarms (pixel) | 31.7% | **33.1%** | 29.1–35.3% |
+| AUC (pixel) | 0.814 | **0.816** | 0.801–0.832 |
+
+| Layer alone (RQ3) | AUC | detected at 1% false alarms |
+|---|---|---|
+| Chi-square | 0.539 | 1.2% |
+| RS | 0.830 | 35.9% |
+| SPA | **0.833** | **41.6%** |
+| ML (Layer 3) | 0.733 | 9.0% |
+| Fused, rule 2b | 0.816 | 33.1% |
+
+| Technique (flagged, rule 2b) | 0.1 bpp | 0.2 bpp | 0.4 bpp |
+|---|---|---|---|
+| LSB replacement | 4% | 99% | 100% |
+| Two-bit LSB | 2% | 4% | 79% |
+| LSB matching (±1) | 1% | 2% | 6% |
+| Structural (3 kinds) | 100% | | |
+
+Review effort (RQ5): with 1 hidden image in 100 (and in 1,000), the top 10% of the ranked list holds
+**74%** of hidden images at ≥ 0.2 bpp or structural (95% CI 50–100%; target ≥ 80%).
+
+What it shows:
+
+- **False alarms hold on real photos.** 1.0% of clean BOSSbase images are flagged at all and 0.3%
+  High, inside the 1% design target. Rule 2b cut clean flags from 3.7% to 1.0% here too.
+- **Fusion does not beat the best single layer on pixel hiding (H3 not supported as stated).** SPA
+  alone detects 41.6% at 1% false alarms against 33.1% fused. Chi-square (AUC 0.54) and Layer 3
+  (AUC 0.73, the same on its own training covers) add noise on grayscale BOSSbase. Fusion's value is
+  coverage (structural hiding at 100%, which no pixel layer sees) and controlled false alarms.
+  Re-weighting toward SPA/RS must be fitted on the calibration split, not on these test results.
+- **Sharp threshold for LSB replacement**: 4% at 0.1 bpp, 99% at 0.2 bpp. The RS/SPA fire points
+  (about 0.60) sit just above the 0.1 bpp estimate on smooth BOSSbase images.
+- **LSB matching remains the blind spot** (1–6%), as on the demo photos.
+- **RQ5 is close but below target** (74% vs 80%), with a wide interval because each simulated list
+  holds only 10 hidden images. Undetectable LSB matching at 0.2/0.4 bpp is in the eligible pool.
+
+## Earlier: held-out demo photos
+
 **Result:** clean images flagged as High fell from **10% to under 1%**, and detection at a
 fixed 1% false-alarm rate rose from **31% to 54%**. LSB replacement and structural hiding
 lost nothing. The change is one fusion rule: chi-square and the ML model can no longer

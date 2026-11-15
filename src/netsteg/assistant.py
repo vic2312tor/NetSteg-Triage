@@ -295,6 +295,22 @@ class Assistant:
 
     def accuracy(self, _q):
         from netsteg import findings as F
+        from netsteg.experiment import find_results
+        from netsteg.releases import source_root
+        res = find_results(source_root(), Path.cwd(), self.s.root.parent)
+        if res:
+            r = res[0]
+            f = r["fusion"]["after"]
+            best = max(((k, v) for k, v in r["layers"].items() if k != "structural"), key=lambda kv: kv[1]["dr_at_fpr"])
+            tech = {(t["method"], t["bpp"]): t["flagged"] for t in r["by_technique"]}
+            lines = [f"Measured on **{r['name']}** ({r['n']['images']:,} test images, {r['date']}):",
+                     f"- Clean images flagged: **{f['clean_flagged'] * 100:.1f}%** (High {f['clean_high'] * 100:.1f}%)",
+                     f"- Detected at 1% false alarms: **{f['dr_at_fpr'] * 100:.1f}%** (95% CI {f['ci']['dr_at_fpr'][0] * 100:.0f}–{f['ci']['dr_at_fpr'][1] * 100:.0f}%); "
+                     f"best single layer {best[0]} {best[1]['dr_at_fpr'] * 100:.1f}%",
+                     f"- LSB replacement 0.1/0.2/0.4 bpp: " + "/".join(f"{tech.get(('lsb_replacement', b), 0) * 100:.0f}%" for b in (0.1, 0.2, 0.4))
+                     + "; LSB matching: " + "/".join(f"{tech.get(('lsb_matching', b), 0) * 100:.0f}%" for b in (0.1, 0.2, 0.4)),
+                     f"- Ranked review (1:100): top 10% holds **{r['prevalence'][0]['found_in_top_10pct'] * 100:.0f}%** of hidden images"]
+            return "\n".join(lines), [("Evaluation", "/evaluation")], ["What is LSB matching?", "What is rule 2b?"]
         r = {m["metric"]: m for m in F.RULE_2B}
         lines = [f"On {F.BENCHMARK['images']:,} held-out images (thresholds fitted on different photos):",
                  f"- Clean images flagged High: **{r['Clean images flagged High']['after']}%** (was {r['Clean images flagged High']['before']}% before rule 2b)",

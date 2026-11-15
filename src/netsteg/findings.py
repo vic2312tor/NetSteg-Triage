@@ -33,18 +33,20 @@ QUESTIONS = [
      "status": "on-track", "finding": "16 of 16 images recovered byte-exact from the demo capture across HTTP, uploads, SMTP, FTP and SMB, "
      "each checked against the SHA-256 of the original.", "next": "Repeat on the lab captures with packet loss and reordering."},
     {"id": "RQ2", "q": "Which features detect which embedding methods and payload rates?", "target": "ROC-AUC per method and rate",
-     "status": "partial", "finding": "LSB replacement is caught from 0.1 bpp and structural hiding always. LSB matching stays near 20–25% "
-     "at every rate: it leaves no pairs fingerprint, so RS, SPA and chi-square cannot see it.", "next": "Per-method AUC on BOSSbase; SPAM features for LSB matching."},
+     "status": "partial", "finding": "On BOSSbase (3,300 test images): LSB replacement 4% at 0.1 bpp, 99% at 0.2, 100% at 0.4; two-bit LSB "
+     "79% at 0.4; structural hiding 100%. LSB matching stays at 1–6% at every rate: it leaves no pairs fingerprint.", "next": "Stronger features for LSB matching (full SPAM, SRM); repeat on RAISE colour."},
     {"id": "RQ3", "q": "Does a layered detector beat a single model?", "target": "Detection rate at 1% false-positive rate",
-     "status": "partial", "finding": "Fusion with rule 2b detects 53.9% at 1% false alarms against 30.8% for plain noisy-OR. The ML layer alone rarely fires on unseen photos.",
-     "next": "Single-layer vs fused comparison on BOSSbase with confidence intervals."},
+     "status": "partial", "finding": "On BOSSbase, fusion detects 33.1% at 1% false alarms (CI 29–35%), but SPA alone detects 41.6%: "
+     "fusion does not beat the best single layer on pixel hiding. Its value is coverage (structural 100%) and false alarms held at 1.0%.",
+     "next": "Fit layer weights on the calibration split (never the test split), then re-test."},
     {"id": "RQ4", "q": "How much does performance drop on unseen image sources?", "target": "AUC drop under cover-source mismatch",
      "status": "observed", "finding": "Layer 3 scores about 0.89 AUC on its own photos but rates unseen clean photos around 0.75–0.86, "
      "so its 1% threshold sits at 0.99. RS and SPA transfer; chi-square and ML drift. This is why rule 2b exists.",
      "next": "Train on BOSSbase, test on RAISE (and the reverse)."},
     {"id": "RQ5", "q": "How much manual review does ranking save?", "target": "Top 10% of the list holds ≥ 80% of stego at ≥ 0.2 bpp",
-     "status": "pending", "finding": "Ranking works in the demo, but it has 9 hidden images in 16, far above 1:100, so it cannot answer the question yet. The live figure below shows the review load for this session.",
-     "next": "Simulate 1:100 and 1:1,000 prevalence by mixing stego into large clean sets."},
+     "status": "partial", "finding": "On BOSSbase at 1:100 and 1:1,000 prevalence, the top 10% of the ranked list holds 74% of hidden images "
+     "(95% CI 50–100%), just below the 80% target. Undetectable LSB matching pulls it down.",
+     "next": "Larger simulated lists for a tighter interval; repeat on RAISE."},
 ]
 
 TRIED = [
