@@ -795,7 +795,8 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
       var right = L.layer === 'structural'
         ? (L.score >= 1 ? 'anomaly found' : 'no anomaly')
         : 'score ' + fmt(L.score) + (L.threshold != null ? ' · fires above ' + fmt(L.threshold) : '');
-      top.appendChild(el('span', L.fired ? 'badge badge-high' : 'text-muted', L.fired ? 'FIRED · ' + right : right));
+      top.appendChild(el('span', L.fired ? 'badge badge-high' : (L.held ? 'badge badge-med' : 'text-muted'),
+        L.fired ? 'FIRED · ' + right : (L.held ? 'HELD · ' + right : right)));
       box.appendChild(top);
       if (L.layer !== 'structural' && typeof L.score === 'number') {
         var m = el('div', 'meter'), f = el('div', 'fill');
@@ -804,6 +805,7 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
         box.appendChild(m);
       }
       if (L.explanation) box.appendChild(el('div', 'layer-expl', L.explanation));
+      if (L.held) box.appendChild(el('div', 'layer-expl', 'Held: above its fire point, but this layer only counts when RS or SPA also fires.'));
       if (L.flags && L.flags.length) {
         var fl = el('div', 'layer-flags');
         L.flags.forEach(function (x) { fl.appendChild(el('span', 'badge layer-badge', x)); });

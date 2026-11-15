@@ -88,6 +88,7 @@ def report_details(artifacts, detections, triage, op_model=None, out_dir=None) -
 
     thresholds = {k: v["threshold"] for k, v in (op_model or {}).get("layers", {}).items()}
     fired = {t["artifact_id"]: set(t.get("fired_layers", [])) for t in triage}
+    held = {t["artifact_id"]: set(t.get("held_layers", [])) for t in triage}
     by_art: dict[str, list] = {}
     for d in detections:
         by_art.setdefault(d["artifact_id"], []).append(d)
@@ -106,7 +107,8 @@ def report_details(artifacts, detections, triage, op_model=None, out_dir=None) -
             layers.append({"layer": layer, "score": d.get("score"), "flags": d.get("flags") or [],
                            "explanation": d.get("explanation", ""),
                            "threshold": None if layer == "structural" else thresholds.get(layer, fire_default),
-                           "fired": layer in fired.get(aid, set())})
+                           "fired": layer in fired.get(aid, set()),
+                           "held": layer in held.get(aid, set())})
         v = a.get("validation") or {}
         out[aid] = {"image": rel, "filename": a.get("filename") or a.get("uri"),
                     "first_seen": a.get("first_seen"), "size_bytes": a.get("size_bytes"),

@@ -19,6 +19,15 @@ not a black box:
    (score >= ``FIRE_THRESHOLD``) combine by noisy-OR of weighted scores:
    ``1 - product(1 - weight_l * score_l)``. One strong layer is enough, and two
    fired layers that agree score higher than either alone.
+   **Supporting layers need corroboration.** Chi-square and the ML model are
+   *supporting* layers (``SUPPORTING_LAYERS``): they count only when RS or SPA
+   (``CORROBORATING_LAYERS``) has also fired. On their own they are *held*: kept
+   below the fire point and listed in ``held_layers``. Measured on held-out photos,
+   chi-square's prefix test fires on smooth clean images (it is designed for
+   sequential embedding, not scattered), and the ML model's scores shift with the
+   photo source (RQ4); alone, both raised mostly false alarms. Holding them cut
+   clean images flagged high from about 10% to 1% with no loss on LSB replacement
+   (see ``docs/accuracy.md``).
 3. **Below-threshold evidence orders, but never escalates.** If no layer fired,
    suspicion is scaled from the strongest weighted score to stay strictly below
    the medium tier. Clean photos give the statistical layers small non-zero
@@ -56,6 +65,10 @@ FIRE_THRESHOLD = 0.50     # a layer "fired" (named in fired_layers) at or above 
 STRUCTURAL_FLOOR = 0.90   # a structural hit forces suspicion to at least this
 TIER_HIGH = 0.70
 TIER_MEDIUM = 0.40
+# Layers whose hits do not transfer well across image sources: they count only when a
+# corroborating layer fired too (rule 2b). Pass supporting_layers=() to fuse() to disable.
+SUPPORTING_LAYERS = ("chi_square", "ml")
+CORROBORATING_LAYERS = ("rs", "spa")
 
 
 def _provenance_map(artifacts) -> dict[str, dict]:
@@ -69,7 +82,8 @@ def _provenance_map(artifacts) -> dict[str, dict]:
 
 def fuse(detections, artifacts=None, *, weights=None, fire_threshold=FIRE_THRESHOLD,
          structural_floor=STRUCTURAL_FLOOR, tier_high=TIER_HIGH, tier_medium=TIER_MEDIUM,
-         operating_points=None):
+         operating_points=None, supporting_layers=SUPPORTING_LAYERS,
+         corroborating_layers=CORROBORATING_LAYERS):
     """Fuse per-layer Detection results into ranked Triage records.
 
     Parameters
@@ -82,6 +96,9 @@ def fuse(detections, artifacts=None, *, weights=None, fire_threshold=FIRE_THRESH
         ``stream_id``, ``protocol``). A list is indexed by ``artifact_id``.
     weights : dict, optional
         Per-layer weights; defaults to ``LAYER_WEIGHTS``.
+    supporting_layers, corroborating_layers : tuple of str
+        Rule 2b: a supporting layer that fired counts only if a corroborating layer
+        fired too; otherwise it is held (listed in ``held_layers``). ``()`` disables.
     operating_points : dict, optional
         A model from ``scoring.operating_points``. Each listed layer's score is
         rescaled so that its clean-image threshold sits at ``fire_threshold``.
@@ -109,6 +126,14 @@ def fuse(detections, artifacts=None, *, weights=None, fire_threshold=FIRE_THRESH
     records = []
     for aid, scores in by_artifact.items():
         fired = sorted(layer for layer, s in scores.items() if s >= fire_threshold)
+
+        # Rule 2b: supporting layers need a corroborating layer to have fired too.
+        held = []
+        if supporting_layers and not any(c in fired for c in corroborating_layers):
+            held = [layer for layer in fired if layer in supporting_layers]
+            if held:
+                fired = [layer for layer in fired if layer not in held]
+                scores = {**scores, **{layer: min(scores[layer], fire_threshold - 0.01) for layer in held}}
 
         # Rule 2: noisy-OR over the weighted scores of the layers that fired.
         stat_fired = [layer for layer in fired if layer != "structural"]
@@ -139,6 +164,7 @@ def fuse(detections, artifacts=None, *, weights=None, fire_threshold=FIRE_THRESH
             "suspicion": round(suspicion, 4),
             "tier": tier,
             "fired_layers": fired,
+            "held_layers": held,
             "sha256": a.get("sha256", ""),
             "provenance": {
                 "pcap_sha256": a.get("pcap_sha256"),

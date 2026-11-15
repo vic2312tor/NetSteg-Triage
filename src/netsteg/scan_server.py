@@ -233,6 +233,7 @@ class ScanSession:
         aid = a["artifact_id"]
         t = next((x for x in self.triage if x["artifact_id"] == aid), {"tier": "low", "suspicion": 0.0, "rank": None})
         fired = set(t.get("fired_layers", []))
+        held = set(t.get("held_layers", []))
         dets = {d["layer"]: d for d in self.detections if d["artifact_id"] == aid}
         thr = {k: v["threshold"] for k, v in (self.op_model or {}).get("layers", {}).items()}
         from netsteg.scoring.fusion import FIRE_THRESHOLD
@@ -243,7 +244,7 @@ class ScanSession:
             title, group, about = LAYER_INFO[key]
             d = dets.get(key)
             L = {"key": key, "title": title, "group": group, "about": about, "ran": d is not None,
-                 "fired": key in fired, "score": None, "threshold": None, "explanation": "", "label": "Flagged"}
+                 "fired": key in fired, "held": key in held, "score": None, "threshold": None, "explanation": "", "label": "Flagged"}
             if d is not None:
                 L.update(score=d.get("score"), explanation=d.get("explanation", ""),
                          threshold=None if key == "structural" else thr.get(key, FIRE_THRESHOLD))
@@ -280,7 +281,7 @@ class ScanSession:
         n_ran = sum(L["ran"] for L in layers)
         return {"a": a, "t": t, "tier": t.get("tier", "low"), "fired": len(fired), "ran": n_ran,
                 "ring": {"high": "var(--high)", "medium": "var(--med)"}.get(t.get("tier"), "var(--low)"),
-                "layers": layers, "notrun": [L for L in layers if not L["ran"]], "flags": sorted(set(flags)),
+                "layers": layers, "notrun": [L for L in layers if not L["ran"]], "n_held": len(held), "flags": sorted(set(flags)),
                 "hashes": file_hashes(a["path"]), "v": a.get("validation") or {}, "image": self._image(a),
                 "total": len(self.artifacts), "related": related, "relation_title": title, "history": hist,
                 "decision": dec, "upgrades": upgrades, "scanned_at": (a.get("rescanned") or [{}])[-1].get("at") or a.get("first_seen")}
