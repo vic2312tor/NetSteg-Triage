@@ -47,6 +47,35 @@ What it shows:
 - **RQ5 is close but below target** (74% vs 80%), with a wide interval because each simulated list
   holds only 10 hidden images. Undetectable LSB matching at 0.2/0.4 bpp is in the eligible pool.
 
+## Cover-source mismatch: BOSSbase → RAISE (RQ4, 15 Nov 2026)
+
+`netsteg experiment --covers BOSSbase_1.01 --test-covers RAISE --name boss-to-raise`. Layer 3 and the
+thresholds come from BOSSbase exactly as above (500 train, 200 calibration); the test covers are 100
+RAISE-1k TIFFs (Nikon cameras, centre crop 512 px, grayscale), 1,100 test images.
+
+| (rule 2b) | BOSSbase test | RAISE test | change |
+|---|---|---|---|
+| Clean images flagged at all | 1.0% | **6.0%** (CI 2–10.5%) | ×6 |
+| Clean images flagged High | 0.3% | **3.0%** (CI 0–6%) | ×10 |
+| AUC (pixel) | 0.816 | **0.847** (CI 0.82–0.88) | ranking holds |
+| SPA fires on clean covers | 0.3% | 6.0% | threshold drift |
+| RS fires on clean covers | 1.0% | 3.0% | threshold drift |
+| ML (Layer 3) AUC | 0.733 | 0.727 | weak on both |
+| LSB replacement flagged 0.1 / 0.2 / 0.4 bpp | 4 / 99 / 100% | 96 / 100 / 100% | |
+
+What it shows:
+
+- **The cost of a new source is false alarms, not ranking.** AUC is as good or better on RAISE, so the
+  order of the list still works, but the 1% thresholds fitted on BOSSbase let through 6% of clean
+  RAISE photos (3% as High). SPA drifts most. The same shift explains why LSB replacement at 0.1 bpp
+  jumps from 4% to 96% flagged: everything on RAISE scores higher, hidden data or not.
+- **Rule 2b still helps** (clean flagged 9% → 6%), but cannot fix calibration on its own.
+- **Practical answer:** refit the thresholds on 100–200 clean images from the source being
+  investigated before trusting tiers; rank-based review (RQ5: 76% in the top 10%) is unaffected.
+- Caveats: 100 RAISE covers only, so "detected at 1% false alarms" rests on one or two clean images
+  (CI 12–41%) and is not reported as a headline. Centre crops of 16-megapixel photos are smoother
+  than BOSSbase's downsampled images.
+
 ## Earlier: held-out demo photos
 
 **Result:** clean images flagged as High fell from **10% to under 1%**, and detection at a

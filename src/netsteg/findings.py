@@ -40,9 +40,9 @@ QUESTIONS = [
      "fusion does not beat the best single layer on pixel hiding. Its value is coverage (structural 100%) and false alarms held at 1.0%.",
      "next": "Fit layer weights on the calibration split (never the test split), then re-test."},
     {"id": "RQ4", "q": "How much does performance drop on unseen image sources?", "target": "AUC drop under cover-source mismatch",
-     "status": "observed", "finding": "Layer 3 scores about 0.89 AUC on its own photos but rates unseen clean photos around 0.75–0.86, "
-     "so its 1% threshold sits at 0.99. RS and SPA transfer; chi-square and ML drift. This is why rule 2b exists.",
-     "next": "Train on BOSSbase, test on RAISE (and the reverse)."},
+     "status": "on-track", "finding": "Trained and calibrated on BOSSbase, tested on RAISE: AUC holds (0.816 → 0.847), but clean photos "
+     "flagged rise from 1.0% to 6.0% (High 0.3% → 3.0%) because the thresholds drift, SPA most. Ranking transfers; calibration does not.",
+     "next": "Refit thresholds on 100–200 clean images from the new source and re-test; more RAISE covers for tighter intervals."},
     {"id": "RQ5", "q": "How much manual review does ranking save?", "target": "Top 10% of the list holds ≥ 80% of stego at ≥ 0.2 bpp",
      "status": "partial", "finding": "On BOSSbase at 1:100 and 1:1,000 prevalence, the top 10% of the ranked list holds 74% of hidden images "
      "(95% CI 50–100%), just below the 80% target. Undetectable LSB matching pulls it down.",
