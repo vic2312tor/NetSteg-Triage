@@ -10,7 +10,7 @@ shows the same list from `src/netsteg/releases.py`; keep the two in step.
 - Review-effort simulation at 1:100 and 1:1,000 prevalence (RQ5)
 - Final report, slides and a reproducible results bundle
 
-## 0.10.0: Investigation suite, 2026-11-15 (not tagged yet)
+## 0.10.0: Investigation suite, 2026-11-15
 
 - Verdict tab: one explained decision from all layers, with MITRE ATT&CK mapping
 - Visual and Payload tabs: file anatomy, bit planes, carved hidden files with hex view and download
@@ -20,6 +20,9 @@ shows the same list from `src/netsteg/releases.py`; keep the two in step.
 - App and account menus, Manage account, two-factor sign-in (TOTP) with recovery codes
 - NetSteg Assistant: offline by default, optional open-weight AI model
 - VS Code code tour and debug configurations; this Downloads page
+- netsteg experiment and carving-eval: measured results for RQ1-RQ5 on BOSSbase and RAISE
+
+Tag: `v0.10.0`
 
 ## 0.9-demo: Demo build, 2026-11-14
 
