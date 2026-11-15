@@ -121,10 +121,71 @@ class Sessions:
             self._fails.setdefault(addr, []).append(time.time())
 
 
+_AUDIT_LOCK = threading.Lock()
+GENESIS = "0" * 64
+
+
+def _entry_hash(prev: str, rec: dict) -> str:
+    body = {k: v for k, v in rec.items() if k not in ("prev", "hash")}
+    return hashlib.sha256((prev + json.dumps(body, sort_keys=True, separators=(",", ":"))).encode()).hexdigest()
+
+
+def _last_hash(path: Path) -> str:
+    if not path.exists():
+        return GENESIS
+    with open(path, "rb") as f:                      # read only the tail: the log can grow large
+        f.seek(0, os.SEEK_END)
+        size = f.tell()
+        f.seek(max(0, size - 65536))
+        lines = [x for x in f.read().splitlines() if x.strip()]
+    for line in reversed(lines):
+        try:
+            return json.loads(line).get("hash") or GENESIS
+        except json.JSONDecodeError:
+            continue
+    return GENESIS
+
+
 def audit(root: str | Path, user: str | None, action: str, **fields) -> None:
-    rec = {"time": now_iso(), "user": user, "action": action, **fields}
-    with open(Path(root) / "audit.jsonl", "a", encoding="utf-8") as f:
-        f.write(json.dumps(rec) + "\n")
+    """Append one entry, chained to the one before by SHA-256 (tamper-evident, like a ledger)."""
+    path = Path(root) / "audit.jsonl"
+    with _AUDIT_LOCK:
+        prev = _last_hash(path)
+        rec = {"time": now_iso(), "user": user, "action": action, **fields}
+        rec["prev"], rec["hash"] = prev, _entry_hash(prev, rec)
+        with open(path, "a", encoding="utf-8") as f:
+            f.write(json.dumps(rec) + "\n")
+
+
+def verify_audit(root: str | Path) -> dict:
+    """Recompute the chain. Any edited, deleted, inserted or reordered entry breaks it at that line."""
+    path = Path(root) / "audit.jsonl"
+    out = {"ok": True, "entries": 0, "chained": 0, "legacy": 0, "broken_at": None, "reason": "", "head": GENESIS}
+    if not path.exists():
+        return out
+    prev = None
+    for n, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+        if not line.strip():
+            continue
+        out["entries"] += 1
+        try:
+            rec = json.loads(line)
+        except json.JSONDecodeError:
+            return {**out, "ok": False, "broken_at": n, "reason": "line is not valid JSON"}
+        if "hash" not in rec:
+            if prev is not None:
+                return {**out, "ok": False, "broken_at": n, "reason": "unchained entry inside the chain"}
+            out["legacy"] += 1                     # written before chaining existed
+            continue
+        expect_prev = GENESIS if prev is None else prev
+        if rec.get("prev") != expect_prev:
+            return {**out, "ok": False, "broken_at": n, "reason": "does not follow the entry before it (deleted, inserted or reordered)"}
+        if _entry_hash(rec["prev"], rec) != rec["hash"]:
+            return {**out, "ok": False, "broken_at": n, "reason": "contents were changed after it was written"}
+        prev = rec["hash"]
+        out["chained"] += 1
+    out["head"] = prev or GENESIS
+    return out
 
 
 from netsteg.theme import THEME_CSS, THEME_HEAD, THEME_SWITCH, logo as _logo  # noqa: E402

@@ -277,3 +277,20 @@ Each file page in `netsteg scan` has, besides the Verdict and Detection tabs:
 case file: counts, every Medium/High or reviewed file with hashes, flow, technique, ATT&CK
 and the analyst's decision, the method, the audit trail and signature lines.
 
+## Investigation features
+
+* **Network view** (`/network`): hosts from carved traffic, your network (RFC 1918) on the left
+  and the internet on the right. Image flows are coloured by suspicion; flagged images leaving
+  the network (possible exfiltration) and coming in are counted separately. Click a flow to
+  list its images.
+* **Limits tab** on each file: hides random data in *that* image at rates from 0.02 to 0.8
+  bits per value with LSB replacement and LSB matching, re-runs the pixel layers and plots
+  the suspicion. It shows the smallest payload the tool would flag in an image like this one.
+* **Evaluation page** (`/evaluation`): the five research questions with what has been measured,
+  the detection heatmap, the effect of rule 2b, the operating points in use, live session figures
+  and the ideas tried and dropped. Figures come from `src/netsteg/findings.py`; keep it in step
+  with `docs/accuracy.md`.
+* **Tamper-evident audit log**: every `audit.jsonl` entry stores the SHA-256 of the entry before
+  it. `/api/audit/verify` and the case report recompute the chain, and name the first line that
+  was edited, deleted or reordered.
+

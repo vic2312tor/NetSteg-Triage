@@ -71,6 +71,7 @@ class ScanSession:
         self.sweep_state: dict = {"running": False}
         self._sweep_cancel = threading.Event()
         self.counts = {"high": 0, "medium": 0, "low": 0}
+        self._limits: dict = {}
         self.triage: list = []
         self.artifacts = self._read("artifacts.jsonl")
         self.detections = self._read("detections.jsonl")
@@ -271,7 +272,7 @@ class ScanSession:
                     continue
                 h = json.loads(line)
                 if h.get("sha256") == a["sha256"] or h.get("artifact_id") == aid:
-                    extra = {k: v for k, v in h.items() if k not in ("time", "user", "action", "sha256", "artifact_id")}
+                    extra = {k: v for k, v in h.items() if k not in ("time", "user", "action", "sha256", "artifact_id", "prev", "hash")}
                     h["summary"] = " · ".join(f"{k}: {v}" for k, v in extra.items())
                     hist.append(h)
         dec = self.decisions().get(aid, {})
@@ -295,6 +296,121 @@ class ScanSession:
                 "decision": dec, "upgrades": upgrades, "scanned_at": (a.get("rescanned") or [{}])[-1].get("at") or a.get("first_seen"),
                 **self.forensic_context(a)}
 
+    LIMIT_RATES = (0.02, 0.05, 0.1, 0.2, 0.4, 0.8)
+    LIMIT_METHODS = (("lsb_replacement", "LSB replacement"), ("lsb_matching", "LSB matching (±1)"))
+
+    def limits(self, a: dict) -> dict:
+        """Hide random data in this image at rising rates and record where the tool starts to see it.
+
+        Uses this file as the cover, so the answer is specific to its size, texture and
+        colour, unlike a benchmark average. Cached per file; takes a few seconds.
+        """
+        import tempfile
+
+        from netsteg.dataset.embed import embed, stable_seed
+        from netsteg.pipeline import detect_one
+        from netsteg.scoring.fusion import fuse
+
+        if a["sha256"] in self._limits:
+            return self._limits[a["sha256"]]
+        cover = Path(a["path"]).read_bytes()
+        groups = ("classical", "ml") if self.ml is not None else ("classical",)
+        w, h = a.get("width") or 0, a.get("height") or 0
+        try:
+            from PIL import Image
+            with Image.open(a["path"]) as im:
+                ch = 1 if im.mode in ("L", "LA", "1", "I", "I;16") else 3
+        except OSError:
+            ch = 3
+        series = []
+        with tempfile.TemporaryDirectory() as tmp:
+            dets, _ = detect_one(a["path"], "base", self.ml, groups)
+            base = fuse(dets, operating_points=self.op_model)[0]
+            for method, label in self.LIMIT_METHODS:
+                pts = []
+                for r in self.LIMIT_RATES:
+                    p = Path(tmp) / f"{method}_{r}.png"
+                    p.write_bytes(embed(cover, method, r, stable_seed(7, a["sha256"], method, r)))
+                    d, _ = detect_one(p, "x", self.ml, groups)
+                    t = fuse(d, operating_points=self.op_model)[0]
+                    pts.append({"rate": r, "suspicion": round(t["suspicion"], 4), "tier": t["tier"],
+                                "fired": t.get("fired_layers", []), "bytes": int(w * h * ch * r / 8)})
+                first = next((x for x in pts if x["tier"] != "low"), None)
+                series.append({"method": method, "label": label, "points": pts,
+                               "floor": first["rate"] if first else None, "floor_bytes": first["bytes"] if first else None})
+        out = {"base": {"suspicion": round(base["suspicion"], 4), "tier": base["tier"]}, "series": series,
+               "rates": list(self.LIMIT_RATES), "tiers": {"high": 0.70, "medium": 0.40}, "ml": self.ml is not None,
+               "capacity_bytes": int(w * h * ch / 8)}
+        self._limits[a["sha256"]] = out
+        return out
+
+    def evaluation_context(self) -> dict:
+        """Research questions with measured results, plus what this session shows live."""
+        from netsteg import findings as ev
+        from netsteg.web_pages import LAYER_INFO
+        op = self.op_model or {}
+        layers = [{"key": k, "title": LAYER_INFO.get(k, (k,))[0], **v} for k, v in (op.get("layers") or {}).items()]
+        carved = [a for a in self.artifacts if a.get("pcap_sha256")]
+        n = len(self.artifacts)
+        flagged = sum(1 for t in self.triage if t["tier"] != "low")
+        return {"questions": ev.QUESTIONS, "detection": ev.DETECTION, "rule2b": ev.RULE_2B, "tried": ev.TRIED,
+                "bench": ev.BENCHMARK, "op_layers": layers, "op": op,
+                "live": {"files": n, "carved": len(carved), "complete": sum(1 for a in carved if a.get("status") == "complete"),
+                         "flagged": flagged, "review_pct": round(100 * flagged / n, 1) if n else 0},
+                "describe": self.describe()}
+
+    def network_context(self) -> dict:
+        """Hosts and image flows from carved traffic, laid out inside (left) vs outside (right)."""
+        from netsteg.verdict import host_of, is_internal
+        rank = {"high": 3, "medium": 2, "low": 1}
+        edges: dict = {}
+        for a in self.artifacts:
+            if is_internal(a.get("src")) is None or is_internal(a.get("dst")) is None:
+                continue                          # uploads and disk files have no network flow
+            s, d = host_of(a["src"]), host_of(a["dst"])
+            key = (s, d, (a.get("protocol") or "?").upper())
+            e = edges.setdefault(key, {"src": s, "dst": d, "proto": key[2], "images": [], "tier": "low"})
+            sm = self.summary(a)
+            e["images"].append(sm)
+            if rank[sm["tier"]] > rank[e["tier"]]:
+                e["tier"] = sm["tier"]
+        hosts: dict = {}
+        for e in edges.values():
+            for h, role in ((e["src"], "out"), (e["dst"], "in")):
+                H = hosts.setdefault(h, {"ip": h, "internal": is_internal(h) is not False, "sent": 0, "received": 0, "flagged": 0})
+                H["sent" if role == "out" else "received"] += len(e["images"])
+                H["flagged"] += sum(1 for i in e["images"] if i["tier"] != "low")
+        inside = sorted((h for h in hosts.values() if h["internal"]), key=lambda h: h["ip"])
+        outside = sorted((h for h in hosts.values() if not h["internal"]), key=lambda h: h["ip"])
+        W, row = 1000, 92
+        H = max(len(inside), len(outside), 1) * row + 70
+        for col, x in ((inside, 420), (outside, W - 190)):
+            top = (H - len(col) * row) / 2 + row / 2
+            for i, h in enumerate(col):
+                h["x"], h["y"] = x, top + i * row
+        out = []
+        for n, e in enumerate(sorted(edges.values(), key=lambda e: rank[e["tier"]])):
+            a, b = hosts[e["src"]], hosts[e["dst"]]
+            e["id"] = n
+            e["outbound"] = a["internal"] and not b["internal"]
+            e["inbound"] = b["internal"] and not a["internal"]
+            e["n_flagged"] = sum(1 for i in e["images"] if i["tier"] != "low")
+            e["width"] = min(2 + len(e["images"]) * 1.4, 9)
+            if a is b:
+                e["path"] = f"M{a['x']},{a['y'] - 20} c60,-60 60,60 0,40"
+            else:
+                mx = (a["x"] + b["x"]) / 2
+                bend = 0 if a["x"] != b["x"] else (-300 if a["x"] < W / 2 else 300)
+                e["path"] = f"M{a['x']},{a['y']} C{mx + bend},{a['y']} {mx + bend},{b['y']} {b['x']},{b['y']}"
+            e["lx"], e["ly"] = (a["x"] + b["x"]) / 2 + (0 if a["x"] != b["x"] else (-262 if a["x"] < W / 2 else 262)), (a["y"] + b["y"]) / 2
+            out.append(e)
+        flagged = [e for e in out if e["n_flagged"]]
+        return {"hosts": inside + outside, "edges": out, "W": W, "H": H, "n_inside": len(inside), "n_outside": len(outside),
+                "exfil": sum(e["n_flagged"] for e in flagged if e["outbound"]),
+                "infil": sum(e["n_flagged"] for e in flagged if e["inbound"]),
+                "lateral": sum(e["n_flagged"] for e in flagged if not e["outbound"] and not e["inbound"]),
+                "n_images": sum(len(e["images"]) for e in out), "describe": self.describe()}
+
     def case_context(self) -> dict:
         """Everything the printable case report needs: counts, flagged or reviewed files, audit trail."""
         decs = self.decisions()
@@ -314,12 +430,13 @@ class ScanSession:
         trail = [json.loads(x) for x in p.read_text(encoding="utf-8").splitlines() if x.strip()] if p.exists() else []
         sources = sorted({a.get("capture") or a.get("src") or a.get("protocol") or "upload" for a in self.artifacts})
         analysts = sorted({r.get("user") for r in trail if r.get("user")})
+        from netsteg.auth import verify_audit
         return {"files": files, "trail": trail[-300:], "trail_total": len(trail), "sources": sources, "analysts": analysts,
                 "counts": {"total": len(self.artifacts), "high": self.counts.get("high", 0),
                            "medium": self.counts.get("medium", 0), "low": self.counts.get("low", 0),
                            "escalated": sum(1 for d in decs.values() if d.get("decision") == "escalated"),
                            "dismissed": sum(1 for d in decs.values() if d.get("decision") == "dismissed")},
-                "describe": self.describe()}
+                "describe": self.describe(), "chain": verify_audit(self.root)}
 
     def forensic_context(self, a: dict) -> dict:
         """Anatomy map, bit-plane noise and carved payloads for the Visual and Payload tabs."""
@@ -632,6 +749,8 @@ def make_handler(session: ScanSession, users=None, sessions=None, allow_signup: 
                         if not (0 <= c <= 2 and 0 <= b <= 7):
                             return self._json(400, {"error": "channel 0-2, bit 0-7"})
                         return self._send(200, fx.bit_plane_png(a["path"], c, b), "image/png")
+                    if parts[3] == "limits":
+                        return self._json(200, session.limits(a))
                     if parts[3] == "histogram":
                         return self._json(200, fx.pair_histogram(a["path"], int((q.get("c") or ["0"])[0])))
                     if parts[3] == "payload" and len(parts) == 5:
@@ -656,12 +775,18 @@ def make_handler(session: ScanSession, users=None, sessions=None, allow_signup: 
                                             "hashes": ctx["hashes"], "layers": ctx["layers"],
                                             "decision": ctx["decision"], "history": ctx["history"]})
                 return self._send(200, wp.render(wp.FILE, active="", **session.file_context(a), **page_ctx).encode(), html_type)
+            if path == "/evaluation":
+                return self._send(200, wp.render(wp.EVALUATION, active="eval", **session.evaluation_context(), **page_ctx).encode(), html_type)
+            if path == "/network":
+                return self._send(200, wp.render(wp.NETWORK, active="net", **session.network_context(), **page_ctx).encode(), html_type)
             if path == "/case":
                 from netsteg import __version__
                 auth.audit(session.root, user, "case_report")
                 return self._send(200, wp.render(wp.CASE, active="case", version=__version__, prepared_by=user,
                                                  generated=auth.now_iso(), repo=wp.REPO_URL,
                                                  **session.case_context(), **page_ctx).encode(), html_type)
+            if path == "/api/audit/verify":
+                return self._json(200, auth.verify_audit(session.root))
             if path == "/api/audit":
                 p = session.root / "audit.jsonl"
                 rows = [json.loads(x) for x in p.read_text(encoding="utf-8").splitlines() if x.strip()] if p.exists() else []

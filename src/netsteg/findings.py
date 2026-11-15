@@ -1,0 +1,55 @@
+"""What the evaluation has measured so far, per research question, for the /evaluation page.
+
+The figures are from the held-out benchmark in ``docs/accuracy.md``
+(``lab/accuracy/benchmark.py``). Keep the two in step when the benchmark is re-run on
+BOSSbase/RAISE. Live figures (operating points, this session's carving and review load)
+are added by ``ScanSession.evaluation_context``.
+"""
+
+BENCHMARK = {
+    "images": 1320, "clean": 120,
+    "test_photos": "chelsea, rocket, coffee, astronaut (crops)",
+    "calibration_photos": "camera, moon, coins, hubble_deep_field (crops)",
+    "script": "lab/accuracy/benchmark.py",
+}
+
+# Detection rate (% flagged Medium or High) by method and rate, after rule 2b.
+DETECTION = [
+    {"method": "LSB replacement", "rates": {"0.1": 76, "0.2": 100, "0.4": 100}},
+    {"method": "Two-bit LSB", "rates": {"0.1": 27, "0.2": 56, "0.4": 100}},
+    {"method": "LSB matching (±1)", "rates": {"0.1": 19, "0.2": 23, "0.4": 25}},
+    {"method": "Structural (3 kinds)", "rates": {"0.1": 100, "0.2": 100, "0.4": 100}},
+]
+
+RULE_2B = [
+    {"metric": "Clean images flagged", "before": 14.2, "after": 3.3, "unit": "%", "better": "lower"},
+    {"metric": "Clean images flagged High", "before": 10.0, "after": 0.8, "unit": "%", "better": "lower"},
+    {"metric": "AUC, pixel hiding", "before": 0.785, "after": 0.817, "unit": "", "better": "higher"},
+    {"metric": "Detected at 1% false alarms", "before": 30.8, "after": 53.9, "unit": "%", "better": "higher"},
+]
+
+QUESTIONS = [
+    {"id": "RQ1", "q": "How reliably can PNGs be recovered byte-exact from network captures?", "target": "≥ 95% byte-exact recovery",
+     "status": "on-track", "finding": "16 of 16 images recovered byte-exact from the demo capture across HTTP, uploads, SMTP, FTP and SMB, "
+     "each checked against the SHA-256 of the original.", "next": "Repeat on the lab captures with packet loss and reordering."},
+    {"id": "RQ2", "q": "Which features detect which embedding methods and payload rates?", "target": "ROC-AUC per method and rate",
+     "status": "partial", "finding": "LSB replacement is caught from 0.1 bpp and structural hiding always. LSB matching stays near 20–25% "
+     "at every rate: it leaves no pairs fingerprint, so RS, SPA and chi-square cannot see it.", "next": "Per-method AUC on BOSSbase; SPAM features for LSB matching."},
+    {"id": "RQ3", "q": "Does a layered detector beat a single model?", "target": "Detection rate at 1% false-positive rate",
+     "status": "partial", "finding": "Fusion with rule 2b detects 53.9% at 1% false alarms against 30.8% for plain noisy-OR. The ML layer alone rarely fires on unseen photos.",
+     "next": "Single-layer vs fused comparison on BOSSbase with confidence intervals."},
+    {"id": "RQ4", "q": "How much does performance drop on unseen image sources?", "target": "AUC drop under cover-source mismatch",
+     "status": "observed", "finding": "Layer 3 scores about 0.89 AUC on its own photos but rates unseen clean photos around 0.75–0.86, "
+     "so its 1% threshold sits at 0.99. RS and SPA transfer; chi-square and ML drift. This is why rule 2b exists.",
+     "next": "Train on BOSSbase, test on RAISE (and the reverse)."},
+    {"id": "RQ5", "q": "How much manual review does ranking save?", "target": "Top 10% of the list holds ≥ 80% of stego at ≥ 0.2 bpp",
+     "status": "pending", "finding": "Ranking works in the demo, but it has 9 hidden images in 16, far above 1:100, so it cannot answer the question yet. The live figure below shows the review load for this session.",
+     "next": "Simulate 1:100 and 1:1,000 prevalence by mixing stego into large clean sets."},
+]
+
+TRIED = [
+    ("RS/SPA on the second bit plane", "Two-bit LSB at 0.2 bpp: 56% → 100%, but 44–50% of clean images flagged."),
+    ("HCF-COM (Ker) for LSB matching", "AUC 0.79 at 0.4 bpp, 0.58 at 0.1 bpp; no gain after fusion."),
+    ("Calibrating on more varied photos", "0% false alarms, but LSB replacement at 0.1 bpp fell to 34%."),
+    ("Learned fusion (logistic regression)", "Same AUC as rule 2b, harder to explain to an analyst."),
+]
