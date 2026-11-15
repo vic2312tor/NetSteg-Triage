@@ -169,6 +169,7 @@ def _experiment(args) -> int:
     from netsteg.experiment import run_experiment
     count, size = (200, 256) if args.quick else (args.count, args.size or None)
     run_experiment(args.covers, args.out or f"results/{args.name}", name=args.name, test_covers=args.test_covers,
+                   calib_covers=args.calib_covers,
                    count=count, size=size, grayscale=not args.colour, workers=args.workers, use_ml=not args.no_ml,
                    seed=args.seed, n_boot=200 if args.quick else 500)
     return 0
@@ -328,6 +329,8 @@ def main(argv=None) -> int:
     ex = sub.add_parser("experiment", help="evaluate on a real cover database such as BOSSbase 1.01 (RQ2, RQ3, RQ5; RQ4 with --test-covers)")
     ex.add_argument("--covers", required=True, help="folder of cover images (.pgm, .png, .tif, .jpg), e.g. the unzipped BOSSbase_1.01")
     ex.add_argument("--test-covers", help="test on covers from a different source (cover-source mismatch, RQ4), e.g. RAISE")
+    ex.add_argument("--calib-covers", help="fit the thresholds on clean covers from this folder instead (recalibration for a new source); "
+                                           "if it is the same folder as --test-covers, its covers are split half for calibration, half for test")
     ex.add_argument("--name", default="bossbase", help="experiment name; results go to results/<name>/")
     ex.add_argument("--out", help="output folder (default results/<name>)")
     ex.add_argument("--count", type=int, default=1000, help="covers to use, split 50%% train / 20%% calibration / 30%% test (default 1000)")

@@ -1213,10 +1213,10 @@ table.t tr:last-child td { border-bottom:0; }
 
 
   {% for m in measured %}{% set f = m.fusion.after %}{% set b = m.fusion.before %}
-  <h2>Measured: {{ m.name }}{% if m.mismatch %} (cover-source mismatch){% endif %}</h2>
+  <h2>Measured: {{ m.name }}{% if m.mismatch %} (cover-source mismatch{{ ', recalibrated' if m.recalibrated else '' }}){% endif %}</h2>
   <div class="box"><div class="mhead">
       <div><b>{{ m.n.images|int }} test images</b> from {{ m.split.test }} {{ 'unseen-source' if m.mismatch else 'held-out' }} covers · {{ m.split.train }} train · {{ m.split.calib }} calibration ·
-        {{ m.size or 'original' }} px {{ 'grayscale' if m.grayscale else 'colour' }} · Layer 3 {{ 'on' if m.ml else 'off' }} · NetSteg {{ m.version }} · {{ m.date }}</div>
+        {{ m.size or 'original' }} px {{ 'grayscale' if m.grayscale else 'colour' }} · Layer 3 {{ 'on' if m.ml else 'off' }}{% if m.recalibrated %} · <b>thresholds refit on {{ m.split.calib }} clean covers from the new source</b>{% endif %} · NetSteg {{ m.version }} · {{ m.date }}</div>
       <span class="badge on-track">measured</span></div>
     <div class="grid2" style="padding:0 1rem 1rem">
       <table class="t"><thead><tr><th>Metric</th><th class="heat">No rule 2b</th><th class="heat">Rule 2b</th><th class="heat">95% CI</th></tr></thead><tbody>

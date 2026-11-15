@@ -202,6 +202,7 @@ def _roc_points(clean_ids, pix_ids, t, dets, n=60) -> dict:
 
 # ---------------------------------------------------------------- the experiment
 def run_experiment(covers: str | Path, out: str | Path, *, name: str = "experiment", test_covers: str | Path | None = None,
+                   calib_covers: str | Path | None = None,
                    count: int = 1000, size: int | None = 512, grayscale: bool = True, workers: int | None = None,
                    use_ml: bool = True, fpr: float = 0.01, seed: int = 2026, split=(0.5, 0.2, 0.3),
                    n_boot: int = 500, log=_log) -> dict:
@@ -217,27 +218,48 @@ def run_experiment(covers: str | Path, out: str | Path, *, name: str = "experime
     work = out / "work"
     workers = workers or max(1, (os.cpu_count() or 2) - 1)
     timings = {}
-    log(f"NetSteg experiment '{name}': {count} covers from {covers}" + (f", test covers from {test_covers}" if test_covers else ""))
+    log(f"NetSteg experiment '{name}': {count} covers from {covers}" + (f", test covers from {test_covers}" if test_covers else "")
+        + (f", thresholds from {calib_covers}" if calib_covers else ""))
 
     # 1. covers
     t0 = time.time()
     allc = work / "covers"
     if allc.exists():
         shutil.rmtree(allc)
-    n_test_src = round(count * split[2]) if test_covers else 0
-    main = import_covers(covers, allc, source=name, count=count - n_test_src, size=size, grayscale=grayscale, prefix="a")
-    order = np.random.default_rng(seed).permutation(len(main))
-    n_train = round(count * split[0])
-    n_cal = round(count * split[1])
-    roles = {"train": [main[i] for i in order[:n_train]], "calib": [main[i] for i in order[n_train:n_train + n_cal]]}
-    if test_covers:
-        tdir = work / "covers_test_source"
-        if tdir.exists():
-            shutil.rmtree(tdir)
-        roles["test"] = import_covers(test_covers, tdir, source=f"{name}-test", count=n_test_src, size=size,
-                                      grayscale=grayscale, prefix="b")
+    n_train, n_cal, n_test = round(count * split[0]), round(count * split[1]), round(count * split[2])
+
+    def fresh(sub):
+        d = work / sub
+        if d.exists():
+            shutil.rmtree(d)
+        return d
+
+    def same(a, b):
+        return a is not None and b is not None and Path(a).expanduser().resolve() == Path(b).expanduser().resolve()
+
+    # Covers from the main source: Layer 3 always, plus calibration/test unless they come from elsewhere.
+    n_main = n_train + (0 if calib_covers else n_cal) + (0 if test_covers else n_test)
+    main = import_covers(covers, allc, source=name, count=n_main, size=size, grayscale=grayscale, prefix="a")
+    order = list(np.random.default_rng(seed).permutation(len(main)))
+    take = lambda k: [main[i] for i in [order.pop(0) for _ in range(min(k, len(order)))]]   # noqa: E731
+    roles = {"train": take(n_train)}
+    roles["calib"] = [] if calib_covers else take(n_cal)
+    roles["test"] = [] if test_covers else take(n_test)
+    if calib_covers and same(calib_covers, test_covers):
+        # Recalibration experiment: one folder from the new source, split by cover into calibration and test.
+        both = import_covers(test_covers, fresh("covers_new_source"), source=f"{name}-new", count=n_cal + n_test, size=size,
+                             grayscale=grayscale, prefix="b")
+        o = np.random.default_rng(seed + 2).permutation(len(both))
+        half = max(1, min(n_cal, len(both) // 2))
+        roles["calib"] = [both[i] for i in o[:half]]
+        roles["test"] = [both[i] for i in o[half:half + n_test]]
     else:
-        roles["test"] = [main[i] for i in order[n_train + n_cal:]]
+        if calib_covers:
+            roles["calib"] = import_covers(calib_covers, fresh("covers_calib_source"), source=f"{name}-calib", count=n_cal,
+                                           size=size, grayscale=grayscale, prefix="c")
+        if test_covers:
+            roles["test"] = import_covers(test_covers, fresh("covers_test_source"), source=f"{name}-test", count=n_test,
+                                          size=size, grayscale=grayscale, prefix="b")
     for r, cs in roles.items():
         if not cs:
             raise ValueError(f"not enough covers for the {r} split: use --count of at least 20")
@@ -305,6 +327,8 @@ def run_experiment(covers: str | Path, out: str | Path, *, name: str = "experime
     res.update({
         "name": name, "version": __version__, "date": time.strftime("%Y-%m-%d"), "seed": seed, "target_fpr": fpr,
         "covers_source": str(covers), "test_source": str(test_covers) if test_covers else None, "mismatch": bool(test_covers),
+        "calib_source": str(calib_covers) if calib_covers else None,
+        "recalibrated": bool(calib_covers) and not same(calib_covers, covers),
         "size": size, "grayscale": grayscale, "ml": bool(model_path), "split": {k: len(v) for k, v in roles.items()},
         "thresholds": {k: v["threshold"] for k, v in op_model["layers"].items()},
         "timings_s": {k: round(v, 1) for k, v in timings.items()}, "runtime_s": round(time.time() - t_start, 1),
@@ -334,7 +358,8 @@ def to_markdown(r: dict) -> str:
     b = r["fusion"]["before"]
     lines = [f"# NetSteg evaluation: {r['name']}", "",
              f"NetSteg {r['version']} · {r['date']} · seed {r['seed']} · covers `{r['covers_source']}`"
-             + (f" · test covers `{r['test_source']}` (cover-source mismatch)" if r["mismatch"] else ""),
+             + (f" · test covers `{r['test_source']}` (cover-source mismatch)" if r["mismatch"] else "")
+             + (f" · thresholds recalibrated on `{r['calib_source']}`" if r.get("recalibrated") else ""),
              f"Split by cover: {r['split']['train']} train, {r['split']['calib']} calibration, {r['split']['test']} test "
              f"({r['n']['images']} test images). {r['size']} px, {'grayscale' if r['grayscale'] else 'colour'}. "
              f"Layer 3: {'on' if r['ml'] else 'off'}. Runtime {r['runtime_s'] / 60:.1f} min.", "",

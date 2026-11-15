@@ -30,3 +30,17 @@ def test_experiment_runs_and_reports_every_research_question(tmp_path):
     assert s["name"] == "tiny" and (out / "summary.md").read_text().startswith("# NetSteg evaluation: tiny")
     assert (out / "roc.png").exists() and (out / "thresholds.json").exists()
     assert find_results(tmp_path)[0]["name"] == "tiny"
+
+
+def test_recalibration_splits_the_new_source_between_calibration_and_test(tmp_path):
+    fake_boss(tmp_path / "boss")
+    fake_boss(tmp_path / "raise", n=12, size=96)
+    out = tmp_path / "results" / "recal"
+    r = run_experiment(tmp_path / "boss", out, name="recal", test_covers=tmp_path / "raise", calib_covers=tmp_path / "raise",
+                       count=24, size=96, use_ml=False, workers=2, n_boot=10, log=lambda m: None)
+    assert r["recalibrated"] and r["mismatch"]
+    assert r["split"]["train"] == 12 and r["split"]["calib"] == 5 and r["split"]["test"] == 7
+    cal = {p.stem for p in (out / "work" / "covers_new_source").glob("*.png")}
+    assert len(cal) == 12                           # one import from the new source, split by cover: 5 calibration + 7 test
+    test_ids = {p.name.split("-")[0] for p in (out / "work" / "test").glob("*.png")}
+    assert len(test_ids) == 7 and test_ids <= cal   # test covers come from the new source
