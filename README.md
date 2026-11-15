@@ -151,6 +151,11 @@ each image's rank against the ground truth. Training, threshold and capture
 photos are three separate sets, so nothing is scored on images it was tuned on.
 Use `--covers DIR` for your own photos (e.g. a BOSSbase subset) and `--fresh` to
 rebuild. Outputs land in `demo_run/`; the HTML report is `demo_run/triage/report.html`.
+**Accuracy:** measured on 1,320 held-out images, chi-square and the ML model only count
+when RS or SPA agree (fusion rule 2b). That cut clean images flagged High from 10% to
+under 1%. Method, results and what did not work: [docs/accuracy.md](docs/accuracy.md).
+Re-run it with `python lab/accuracy/benchmark.py`.
+
 **Scan portal:** `netsteg scan` opens a file-analysis portal on this computer: a
 landing page with **File / Search / Folder** tabs, and a permanent report for every
 file at `/file/<sha256>` with a detection ring (layers flagged out of layers run),
