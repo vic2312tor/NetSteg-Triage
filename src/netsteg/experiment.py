@@ -296,6 +296,16 @@ def run_experiment(covers: str | Path, out: str | Path, *, name: str = "experime
     op_model = op.fit(dict(clean), fpr)
     op_model["fitted_on"].update({"images": f"{name} calibration covers", "clean_images": len(roles["calib"])})
     op.save(op_model, out / "thresholds.json")
+    op_source = None
+    if calib_covers:
+        # Baseline for the same test images: thresholds from the training source, as without recalibration.
+        base = [main[i] for i in order[n_train:n_train + n_cal]]
+        log(f"  baseline: thresholds from {len(base)} clean covers of the training source, for comparison…")
+        bd = detect_all([(Path(c["path"]), c["cover_id"]) for c in base], model_path, workers, log, "baseline")
+        bc: dict[str, list[float]] = defaultdict(list)
+        for d in bd:
+            bc[d["layer"]].append(float(d.get("score") or 0.0))
+        op_source = op.fit(dict(bc), fpr)
     timings["thresholds"] = time.time() - t0
 
     # 4. test set
@@ -323,6 +333,11 @@ def run_experiment(covers: str | Path, out: str | Path, *, name: str = "experime
     # 5. metrics
     t0 = time.time()
     res = evaluate(rows, td, op_model, fpr=fpr, n_boot=n_boot, seed=seed)
+    if op_source is not None:
+        b = evaluate(rows, td, op_source, fpr=fpr, n_boot=n_boot, seed=seed)
+        res["without_recalibration"] = {"fusion": b["fusion"], "layers": b["layers"], "by_technique": b["by_technique"],
+                                        "prevalence": b["prevalence"],
+                                        "thresholds": {k: v["threshold"] for k, v in op_source["layers"].items()}}
     timings["metrics"] = time.time() - t0
     res.update({
         "name": name, "version": __version__, "date": time.strftime("%Y-%m-%d"), "seed": seed, "target_fpr": fpr,
@@ -380,6 +395,19 @@ def to_markdown(r: dict) -> str:
     lines += ["", "## Review effort (RQ5)", "", "| Prevalence | List size | Hidden images | Found in top 10% | 95% CI |", "|---|---|---|---|---|"]
     for p in r["prevalence"]:
         lines.append(f"| {p['prevalence']} | {p['list_size']:,} | {p['hidden']} | {_pct(p['found_in_top_10pct'])} | {_pct(p['ci'][0])} – {_pct(p['ci'][1])} |")
+    w = r.get("without_recalibration")
+    if w:
+        wf = w["fusion"]["after"]
+        lines += ["", "## Same test images, without recalibration (RQ4)", "",
+                  "| (rule 2b) | Training-source thresholds | Recalibrated |", "|---|---|---|"]
+        for key, label in (("clean_flagged", "Clean flagged at all"), ("clean_high", "Clean flagged High"),
+                           ("dr_at_fpr", "Detected at 1% false alarms"), ("auc_pixel", "AUC (pixel)")):
+            fmt = _num if key == "auc_pixel" else _pct
+            lines.append(f"| {label} | {fmt(wf[key])} | {fmt(f[key])} |")
+        tw = {(t["method"], t["bpp"]): t["flagged"] for t in w["by_technique"]}
+        tr = {(t["method"], t["bpp"]): t["flagged"] for t in r["by_technique"]}
+        for b in (0.1, 0.2, 0.4):
+            lines.append(f"| LSB replacement {b:g} bpp flagged | {_pct(tw.get(('lsb_replacement', b)))} | {_pct(tr.get(('lsb_replacement', b)))} |")
     lines += ["", "Thresholds (1% false alarms on calibration covers): "
               + ", ".join(f"{k} {v:.4f}" for k, v in r["thresholds"].items()), ""]
     return "\n".join(lines)

@@ -39,6 +39,8 @@ def test_recalibration_splits_the_new_source_between_calibration_and_test(tmp_pa
     r = run_experiment(tmp_path / "boss", out, name="recal", test_covers=tmp_path / "raise", calib_covers=tmp_path / "raise",
                        count=24, size=96, use_ml=False, workers=2, n_boot=10, log=lambda m: None)
     assert r["recalibrated"] and r["mismatch"]
+    assert "fusion" in r["without_recalibration"]          # baseline on the same test images
+    assert "without recalibration" in (out / "summary.md").read_text()
     assert r["split"]["train"] == 12 and r["split"]["calib"] == 5 and r["split"]["test"] == 7
     cal = {p.stem for p in (out / "work" / "covers_new_source").glob("*.png")}
     assert len(cal) == 12                           # one import from the new source, split by cover: 5 calibration + 7 test

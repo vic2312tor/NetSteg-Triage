@@ -50,31 +50,32 @@ What it shows:
 ## Cover-source mismatch: BOSSbase → RAISE (RQ4, 15 Nov 2026)
 
 `netsteg experiment --covers BOSSbase_1.01 --test-covers RAISE --name boss-to-raise`. Layer 3 and the
-thresholds come from BOSSbase exactly as above (500 train, 200 calibration); the test covers are 100
-RAISE-1k TIFFs (Nikon cameras, centre crop 512 px, grayscale), 1,100 test images.
+thresholds are exactly those of the BOSSbase run above (same 500 training covers, same 200 calibration
+covers; the summary records a hash of the training list). The test covers are 100 RAISE-1k TIFFs
+(Nikon cameras, centre crop 512 px, grayscale): 1,100 test images.
 
-| (rule 2b) | BOSSbase test | RAISE test | change |
-|---|---|---|---|
-| Clean images flagged at all | 1.0% | **6.0%** (CI 2–10.5%) | ×6 |
-| Clean images flagged High | 0.3% | **3.0%** (CI 0–6%) | ×10 |
-| AUC (pixel) | 0.816 | **0.847** (CI 0.82–0.88) | ranking holds |
-| SPA fires on clean covers | 0.3% | 6.0% | threshold drift |
-| RS fires on clean covers | 1.0% | 3.0% | threshold drift |
-| ML (Layer 3) AUC | 0.733 | 0.727 | weak on both |
-| LSB replacement flagged 0.1 / 0.2 / 0.4 bpp | 4 / 99 / 100% | 96 / 100 / 100% | |
+| (rule 2b) | BOSSbase test | RAISE test |
+|---|---|---|
+| Clean images flagged at all | 1.0% | **3.0%** (CI 0–6%) |
+| Clean images flagged High | 0.3% | **3.0%** |
+| AUC (pixel) | 0.816 | **0.818** |
+| SPA / RS fire on clean covers | 0.3% / 1.0% | 3.0% / 3.0% |
+| LSB replacement flagged 0.1 / 0.2 / 0.4 bpp | 4 / 99 / 100% | 7 / 98 / 100% |
+| Top 10% holds (RQ5, 1:100) | 74% | 68% |
 
 What it shows:
 
-- **The cost of a new source is false alarms, not ranking.** AUC is as good or better on RAISE, so the
-  order of the list still works, but the 1% thresholds fitted on BOSSbase let through 6% of clean
-  RAISE photos (3% as High). SPA drifts most. The same shift explains why LSB replacement at 0.1 bpp
-  jumps from 4% to 96% flagged: everything on RAISE scores higher, hidden data or not.
-- **Rule 2b still helps** (clean flagged 9% → 6%), but cannot fix calibration on its own.
-- **Practical answer:** refit the thresholds on 100–200 clean images from the source being
-  investigated before trusting tiers; rank-based review (RQ5: 76% in the top 10%) is unaffected.
-- Caveats: 100 RAISE covers only, so "detected at 1% false alarms" rests on one or two clean images
-  (CI 12–41%) and is not reported as a headline. Centre crops of 16-megapixel photos are smoother
-  than BOSSbase's downsampled images.
+- **Ranking transfers; false alarms rise.** AUC is unchanged (0.816 vs 0.818) and detection of LSB
+  replacement is the same, but clean RAISE photos are flagged about three times as often (3% vs 1%),
+  all of them High. RS and SPA each fire on 3% of clean RAISE covers against a 1% design target.
+- **Small sample.** 100 clean RAISE covers: 3% is three photos, CI 0–6%. Detection at 1% false alarms
+  rests on a single clean image and is not reported as a headline.
+- **Correction.** An earlier run the same morning reported 6% false alarms and 96% detection at 0.1 bpp.
+  That run trained Layer 3 and fitted thresholds on a different subset of BOSSbase (a bug, now fixed
+  and tested), so it was not comparable and is superseded by this table.
+- **Recalibration** (`--calib-covers RAISE`, thresholds refit on half the RAISE covers, tested on the
+  other half against the BOSSbase thresholds on the same images) is being re-run with 300 RAISE covers;
+  50 calibration images are too few to place a 1% threshold.
 
 ## Earlier: held-out demo photos
 
