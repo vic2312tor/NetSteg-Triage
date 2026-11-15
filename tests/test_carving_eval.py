@@ -1,6 +1,10 @@
 """RQ1 carving evaluation: impairment and byte-exact scoring."""
 import json
 
+import pytest
+
+pytest.importorskip("skimage")      # the demo captures use scikit-image sample photos ([demo] extra)
+
 from netsteg.carving_eval import impair, run_carving_eval
 
 
