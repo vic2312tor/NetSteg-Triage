@@ -14,6 +14,11 @@ of each archive in the decision log.
 
 ---
 
+## RQ1: `netsteg carving-eval`
+
+No download needed: `netsteg carving-eval --name carving` builds 20 captures, impairs them and
+scores byte-exact recovery (about 20 seconds). Results in `results/carving/`.
+
 ## One command: `netsteg experiment`
 
 After downloading and unzipping BOSSbase (below), the whole evaluation is one command:

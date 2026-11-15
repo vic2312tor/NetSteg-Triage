@@ -1,5 +1,31 @@
 # Accuracy work: held-out benchmark and rule 2b
 
+## Carving under impairment (RQ1, 15 Nov 2026)
+
+`netsteg carving-eval --name carving`: 20 demo captures (320 PNGs: 140 HTTP downloads, 20 HTTP uploads,
+60 SMTP attachments, 40 FTP transfers, 60 SMB2 reads), each rewritten with capture loss (TCP data
+segments dropped, as when a sensor drops packets) or reordering, then extracted twice. Recovered = a
+carved file with exactly the sent file's SHA-256.
+
+| Condition | Protocol-aware (+ carver fallback) | Signature carving only |
+|---|---|---|
+| No impairment | **100%** | 56.2% |
+| Capture loss 0.1% | **90.0%** | 51.9% |
+| Capture loss 0.5% | **58.4%** | 37.8% |
+| Capture loss 1% | **36.2%** | 25.0% |
+| Capture loss 2% | **17.8%** | 11.9% |
+| Capture loss 5% | 0.9% | 0.9% |
+| Reordering 5% / 20% | **100% / 100%** | 56.2% / 56.2% |
+
+- **H1 supported.** 100% byte-exact on unimpaired traffic (target 95%), and protocol-aware extraction
+  beats signature carving at every loss level below 5%. Carving alone cannot decode base64 mail,
+  chunked or gzip HTTP, or SMB2 framing, so it tops out at 56%.
+- **Reordering costs nothing**: reassembly sorts segments by sequence number.
+- **Byte-exact recovery falls fast with loss**, because one missing segment breaks the whole file:
+  at 1% loss a 100 KB image (about 70 segments) survives intact about half the time. By protocol at
+  1% loss: FTP 42.5%, HTTP 45.0%, SMB2 33.3%, SMTP 13.3% (base64 makes mail larger). Partial files are
+  still carved and marked truncated, but are not counted here.
+
 ## BOSSbase 1.01 (15 Nov 2026)
 
 `netsteg experiment --covers BOSSbase_1.01 --name bossbase` on a MacBook (1.7 min). 1,000 covers in

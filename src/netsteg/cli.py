@@ -175,6 +175,12 @@ def _experiment(args) -> int:
     return 0
 
 
+def _carving_eval(args) -> int:
+    from netsteg.carving_eval import run_carving_eval
+    run_carving_eval(f"results/{args.name}", reps=args.reps, seed=args.seed)
+    return 0
+
+
 def _users(args) -> int:
     from pathlib import Path
 
@@ -341,6 +347,12 @@ def main(argv=None) -> int:
     ex.add_argument("--quick", action="store_true", help="a 10-minute check: 200 covers at 256 px")
     ex.add_argument("--seed", type=int, default=2026)
     ex.set_defaults(func=_experiment)
+
+    ce = sub.add_parser("carving-eval", help="RQ1: byte-exact PNG recovery under capture loss and reordering, vs signature carving alone")
+    ce.add_argument("--name", default="carving", help="results go to results/<name>/")
+    ce.add_argument("--reps", type=int, default=20, help="captures of 16 PNGs each (default 20 = 320 PNGs)")
+    ce.add_argument("--seed", type=int, default=2026)
+    ce.set_defaults(func=_carving_eval)
 
     sc = sub.add_parser("scan", help="open a local page to drop in your own PNGs or captures and scan them")
     sc.add_argument("--work", default="scan_session", help="where scanned files are kept (default scan_session)")
