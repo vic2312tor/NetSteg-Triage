@@ -11,7 +11,7 @@ from jinja2 import Environment, StrictUndefined
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Union
 
-from netsteg.theme import APP_MENU, MENU_CSS, MENU_JS, THEME_CSS, THEME_HEAD, THEME_SWITCH, USER_MENU
+from netsteg.theme import APP_MENU, ASSISTANT_WIDGET, MENU_CSS, MENU_JS, THEME_CSS, THEME_HEAD, THEME_SWITCH, USER_MENU
 from netsteg.theme import logo as theme_logo
 
 
@@ -235,7 +235,7 @@ class TriageReporter:
                    "user": "•", "user_mfa": False, "can_setup": False}
             menus = {k: Markup(menu_env.from_string(t).render(**ctx)) for k, t in
                      (("app_menu", APP_MENU), ("user_menu", USER_MENU))}
-            menus["menu_js"] = Markup(MENU_JS)
+            menus["menu_js"] = Markup(MENU_JS + ASSISTANT_WIDGET)
         html = template.render(title=title, subtitle_text=subtitle_text,
                                total=total, high=high, medium=medium, low=low,
                                records=self.records, protocols=protocols,

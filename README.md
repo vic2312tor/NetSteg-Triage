@@ -307,3 +307,15 @@ and the analyst's decision, the method, the audit trail and signature lines.
   3. From then on, sign-in asks for a code after the password. Used codes cannot be replayed.
 * Lost phone and recovery codes: an administrator runs `netsteg users reset-mfa <name>`.
 
+## NetSteg Assistant
+
+A chat helper on every page (**Ask NetSteg**, bottom right, or Ctrl/⌘ + J). It is **offline**:
+no AI service and no internet. Questions are matched to intents and every answer is built from
+this session's evidence (triage, verdicts, carved payloads, network flows, audit chain) or from
+the measured results in `src/netsteg/findings.py`, so each answer can be traced to data.
+
+Try: *What did you find?* · *What should I look at first?* · *Did anything leave the network?* ·
+*Why is scan_0007 flagged?* · *What is hidden in #3?* · *What is rule 2b?* · *How accurate is this?* ·
+*How do I add MFA?* On a file page, *this* means that file. Questions are logged to the audit
+trail by intent only, not by text.
+

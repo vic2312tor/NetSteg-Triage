@@ -213,3 +213,130 @@ MENU_JS = """<script>
   }); });
 })();
 </script>"""
+
+
+# ---- NetSteg Assistant widget (offline; talks only to /api/assistant on this computer)
+ASSISTANT_WIDGET = r"""
+<style>
+.nsa-fab { position:fixed; right:22px; bottom:22px; z-index:60; display:flex; align-items:center; gap:.55rem; padding:.7rem 1.05rem .7rem .8rem;
+  border-radius:999px; border:1px solid rgb(var(--accent-rgb) / .5); background:var(--accent-2); color:var(--on-accent); font:inherit; font-weight:700;
+  font-size:.88rem; cursor:pointer; box-shadow:0 10px 28px rgb(var(--shadow-rgb) / .28); transition:transform .15s; }
+.nsa-fab:hover { transform:translateY(-2px); } .nsa-fab svg { width:20px; height:20px; }
+.nsa-fab kbd { font:inherit; font-size:.68rem; font-weight:600; opacity:.75; border:1px solid currentColor; border-radius:4px; padding:0 .3rem; }
+.nsa { position:fixed; right:22px; bottom:22px; z-index:61; width:min(410px, calc(100vw - 32px)); height:min(600px, calc(100vh - 100px));
+  display:flex; flex-direction:column; background:var(--surface); border:1px solid var(--border-2); border-radius:16px; overflow:hidden;
+  box-shadow:0 24px 60px rgb(var(--shadow-rgb) / .32); animation:nsaIn .16s ease-out; }
+@keyframes nsaIn { from { opacity:0; transform:translateY(10px) scale(.98); } to { opacity:1; transform:none; } }
+@media (prefers-reduced-motion: reduce) { .nsa { animation:none; } .nsa-fab { transition:none; } }
+.nsa header { display:flex; align-items:center; gap:.65rem; padding:.8rem .9rem; border-bottom:1px solid var(--border);
+  background:linear-gradient(135deg, rgb(var(--accent-rgb) / .12), transparent 70%); }
+.nsa header .ic { width:34px; height:34px; border-radius:10px; display:grid; place-items:center; background:var(--accent-2); color:var(--on-accent); }
+.nsa header .ic svg { width:19px; height:19px; } .nsa header b { display:block; font-size:.95rem; }
+.nsa header small { color:var(--muted); font-size:.74rem; display:flex; align-items:center; gap:.3rem; }
+.nsa header small i { width:7px; height:7px; border-radius:50%; background:var(--low); display:inline-block; }
+.nsa header .sp { flex:1; }
+.nsa header button { background:none; border:0; color:var(--muted); cursor:pointer; padding:.35rem; border-radius:6px; font:inherit; font-size:.75rem; }
+.nsa header button:hover { background:var(--surface-2); color:var(--text); } .nsa header button svg { width:18px; height:18px; display:block; }
+.nsa .log { flex:1; overflow-y:auto; padding:1rem .9rem; display:flex; flex-direction:column; gap:.75rem; scroll-behavior:smooth; }
+.nsa .msg { max-width:92%; font-size:.86rem; line-height:1.5; padding:.6rem .8rem; border-radius:12px; overflow-wrap:anywhere; }
+.nsa .msg.bot { background:var(--surface-2); border:1px solid var(--border); border-top-left-radius:4px; align-self:flex-start; color:var(--text); }
+.nsa .msg.me { background:var(--accent-2); color:var(--on-accent); border-top-right-radius:4px; align-self:flex-end; }
+.nsa .msg p { margin:0 0 .4rem; } .nsa .msg p:last-child { margin:0; }
+.nsa .msg ul { margin:.2rem 0 .45rem; padding-left:1.1rem; } .nsa .msg li { margin:.15rem 0; }
+.nsa .msg code { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:.8em; background:rgb(var(--accent-rgb) / .12); padding:.05rem .3rem; border-radius:4px; }
+.nsa .links { display:flex; flex-wrap:wrap; gap:.35rem; margin-top:.5rem; }
+.nsa .links a { font-size:.76rem; font-weight:600; border:1px solid rgb(var(--accent-rgb) / .45); color:var(--accent); border-radius:999px; padding:.18rem .6rem; }
+.nsa .links a:hover { background:rgb(var(--accent-rgb) / .1); text-decoration:none; }
+.nsa .typing span { display:inline-block; width:6px; height:6px; margin-right:3px; border-radius:50%; background:var(--muted); animation:nsaDot 1s infinite; }
+.nsa .typing span:nth-child(2) { animation-delay:.15s; } .nsa .typing span:nth-child(3) { animation-delay:.3s; }
+@keyframes nsaDot { 0%, 80%, 100% { opacity:.25; } 40% { opacity:1; } }
+.nsa .chips { display:flex; gap:.4rem; flex-wrap:wrap; padding:0 .9rem .6rem; }
+.nsa .chips button { font:inherit; font-size:.76rem; border:1px solid var(--border-2); background:var(--surface); color:var(--text-2); border-radius:999px;
+  padding:.28rem .65rem; cursor:pointer; } .nsa .chips button:hover { border-color:var(--accent); color:var(--accent); }
+.nsa form { display:flex; gap:.5rem; padding:.7rem .8rem; border-top:1px solid var(--border); background:var(--surface); }
+.nsa form input { flex:1; padding:.6rem .75rem; border-radius:10px; border:1px solid var(--border-2); background:var(--input); color:var(--text); font:inherit; font-size:.88rem; }
+.nsa form input:focus { outline:none; border-color:var(--accent); box-shadow:0 0 0 3px rgb(var(--accent-rgb) / .15); }
+.nsa form button { width:40px; border-radius:10px; border:0; background:var(--accent-2); color:var(--on-accent); cursor:pointer; display:grid; place-items:center; }
+.nsa form button svg { width:18px; height:18px; }
+.nsa .foot { font-size:.68rem; color:var(--muted); text-align:center; padding:0 .8rem .55rem; }
+@media print { .nsa, .nsa-fab { display:none !important; } }
+</style>
+<button class="nsa-fab" id="nsaFab" type="button" aria-label="Open the NetSteg assistant" aria-controls="nsa">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/><path d="M9 10h.01M12 10h.01M15 10h.01"/></svg>
+  Ask NetSteg <kbd id="nsaKey">Ctrl J</kbd></button>
+<section class="nsa" id="nsa" role="dialog" aria-label="NetSteg assistant" hidden>
+  <header><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5M9 11h4M11 9v4"/></svg></span>
+    <div><b>NetSteg Assistant</b><small><i></i>Offline · answers from this session's evidence</small></div><span class="sp"></span>
+    <button type="button" id="nsaClear" title="Clear conversation">Clear</button>
+    <button type="button" id="nsaClose" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></header>
+  <div class="log" id="nsaLog" aria-live="polite"></div>
+  <div class="chips" id="nsaChips"></div>
+  <form id="nsaForm" autocomplete="off"><input id="nsaIn" maxlength="500" placeholder="Ask about a file, the network, a layer…" aria-label="Question">
+    <button type="submit" aria-label="Send"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button></form>
+  <div class="foot">No AI service and no internet: every answer is built from data on this computer.</div>
+</section>
+<script>
+(function () {
+  var fab = document.getElementById('nsaFab'), box = document.getElementById('nsa'), log = document.getElementById('nsaLog'),
+      chips = document.getElementById('nsaChips'), form = document.getElementById('nsaForm'), inp = document.getElementById('nsaIn');
+  if (!fab) return;
+  if (/Mac|iPhone|iPad/.test(navigator.platform)) document.getElementById('nsaKey').textContent = '⌘J';
+  var m = location.pathname.match(/^\/file\/([0-9a-f]{64})/), SHA = m ? m[1] : null, KEY = 'netsteg:assistant';
+  var hist = []; try { hist = JSON.parse(sessionStorage.getItem(KEY) || '[]'); } catch (e) {}
+  function save() { try { sessionStorage.setItem(KEY, JSON.stringify(hist.slice(-40))); } catch (e) {} }
+  function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function md(t) {
+    var out = '', list = false;
+    esc(t).split('\n').forEach(function (line) {
+      line = line.replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/`(.+?)`/g, '<code>$1</code>');
+      if (/^- /.test(line)) { if (!list) { out += '<ul>'; list = true; } out += '<li>' + line.slice(2) + '</li>'; }
+      else { if (list) { out += '</ul>'; list = false; } if (line.trim()) out += '<p>' + line + '</p>'; }
+    });
+    return out + (list ? '</ul>' : '');
+  }
+  function add(role, text, links) {
+    var d = document.createElement('div'); d.className = 'msg ' + role;
+    d.innerHTML = role === 'me' ? esc(text) : md(text);
+    if (links && links.length) {
+      var l = document.createElement('div'); l.className = 'links';
+      links.forEach(function (k) { if (!/^\/(?!\/)/.test(k.href)) return; var a = document.createElement('a'); a.href = k.href; a.textContent = k.label; l.appendChild(a); });
+      d.appendChild(l);
+    }
+    log.appendChild(d); log.scrollTop = role === 'bot' ? Math.max(0, d.offsetTop - log.offsetTop - 10) : log.scrollHeight; return d;
+  }
+  function setChips(list) {
+    chips.innerHTML = '';
+    (list || []).slice(0, 4).forEach(function (s) { var b = document.createElement('button'); b.type = 'button'; b.textContent = s;
+      b.addEventListener('click', function () { ask(s); }); chips.appendChild(b); });
+  }
+  function ask(q) {
+    q = (q || '').trim(); if (!q) return;
+    add('me', q); hist.push({ r: 'me', t: q }); save(); inp.value = ''; setChips([]);
+    var t = document.createElement('div'); t.className = 'msg bot typing'; t.innerHTML = '<span></span><span></span><span></span>'; log.appendChild(t); log.scrollTop = log.scrollHeight;
+    fetch('/api/assistant', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ q: q, sha: SHA }) })
+      .then(function (r) { if (r.status === 401) throw new Error('auth'); return r.json(); })
+      .then(function (d) { t.remove(); add('bot', d.answer, d.links); hist.push({ r: 'bot', t: d.answer, l: d.links }); save(); setChips(d.suggest); })
+      .catch(function (e) { t.remove(); add('bot', e.message === 'auth' ? 'Your session has ended. Sign in again to use the assistant.' : 'Something went wrong. Try again.'); });
+  }
+  function greet() {
+    var hello = SHA ? "Hi! I can explain **this file**: why it was flagged, what is hidden in it and what to do next. I can also answer questions about the whole session."
+                    : "Hi! I'm the NetSteg assistant. Ask me what was found, what to look at first, what left the network, how a detection layer works or how to use a feature.";
+    add('bot', hello);
+    setChips(SHA ? ['Why was this flagged?', 'What is hidden in it?', 'What should I look at first?', 'What is rule 2b?']
+                 : ['What did you find?', 'What should I look at first?', 'Did anything leave the network?', 'How accurate is this?']);
+  }
+  function open() { box.hidden = false; fab.hidden = true;
+    if (!log.childElementCount) { if (hist.length) { hist.forEach(function (h) { add(h.r, h.t, h.l); }); log.scrollTop = log.scrollHeight; setChips(SHA ? ['Why was this flagged?', 'What is hidden in it?'] : ['What did you find?', 'What should I look at first?']); } else greet(); }
+    setTimeout(function () { inp.focus(); }, 30); }
+  function close() { box.hidden = true; fab.hidden = false; fab.focus(); }
+  fab.addEventListener('click', open);
+  document.getElementById('nsaClose').addEventListener('click', close);
+  document.getElementById('nsaClear').addEventListener('click', function () { hist = []; save(); log.innerHTML = ''; greet(); inp.focus(); });
+  form.addEventListener('submit', function (e) { e.preventDefault(); ask(inp.value); });
+  document.addEventListener('keydown', function (e) {
+    if ((e.metaKey || e.ctrlKey) && (e.key === 'j' || e.key === 'J')) { e.preventDefault(); box.hidden ? open() : close(); }
+    else if (e.key === 'Escape' && !box.hidden) close();
+  });
+})();
+</script>
+"""

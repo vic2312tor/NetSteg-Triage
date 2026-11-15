@@ -26,7 +26,8 @@ Check the last lines read `recovered 16/16`, `8/9 flagged` and `clean images fla
 | 6:45 | Victor | `netsteg scan` in a second terminal; drop a stego PNG with **Quick** (LOW, pixels not tested), then again with **Deep** (HIGH) | "Quick checks the file structure in milliseconds; Deep runs every layer. Same file, different depth." |
 | 7:00 | Victor | Same file: **Visual** tab (bit 0 is pure noise, bit 7 is the picture), **Payload** tab on an image with a ZIP after IEND (`secret_plan.txt` listed, hex view, download), then **Case report** → Print | "Detection says *something* is hidden; these views show *where* and *what*, map it to MITRE ATT&CK, and hand the case file to whoever acts on it." |
 | 7:30 | Victor | **Network** (exfil flows dashed red, click the FTP flow) → on a clean image, **Limits** → *Run the test* → **Evaluation** | "Where it went, how little we can catch, and how we know: LSB matching is our honest blind spot, and the audit log is hash-chained so the record itself is evidence." |
-| 8:15 | Victor | Close | Results on BOSSbase/RAISE come in the report; what's next. |
+| 8:15 | Victor | **Ask NetSteg** (⌘J): *Did anything leave the network?*, then *What is hidden in quarterly_chart?* | "An assistant that never leaves the machine: every answer comes from the evidence, with links to it." |
+| 8:45 | Victor | Close | Results on BOSSbase/RAISE come in the report; what's next. |
 
 ## What the numbers mean (say it if asked)
 

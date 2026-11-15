@@ -228,7 +228,7 @@ class ScanSession:
     def by_sha(self, sha: str) -> dict | None:
         return next((a for a in self.artifacts if a["sha256"] == sha.lower()), None)
 
-    def file_context(self, a: dict) -> dict:
+    def file_context(self, a: dict, forensics: bool = True) -> dict:
         from netsteg.web_pages import LAYER_INFO, LAYER_ORDER, file_hashes, pretty_flag
 
         aid = a["artifact_id"]
@@ -294,7 +294,7 @@ class ScanSession:
                 "hashes": file_hashes(a["path"]), "v": a.get("validation") or {}, "image": self._image(a),
                 "total": len(self.artifacts), "related": related, "relation_title": title, "history": hist,
                 "decision": dec, "upgrades": upgrades, "scanned_at": (a.get("rescanned") or [{}])[-1].get("at") or a.get("first_seen"),
-                **self.forensic_context(a)}
+                **(self.forensic_context(a) if forensics else {})}
 
     LIMIT_RATES = (0.02, 0.05, 0.1, 0.2, 0.4, 0.8)
     LIMIT_METHODS = (("lsb_replacement", "LSB replacement"), ("lsb_matching", "LSB matching (±1)"))
@@ -981,6 +981,17 @@ def make_handler(session: ScanSession, users=None, sessions=None, allow_signup: 
             ok, user = self._user()
             if not ok:
                 return self._json(401, {"error": "sign in first"})
+            if path == "/api/assistant":
+                from netsteg.assistant import Assistant
+                try:
+                    body = json.loads(self.rfile.read(min(n, 8192)) or b"{}")
+                except json.JSONDecodeError:
+                    return self._json(400, {"error": "bad request"})
+                sha = str(body.get("sha") or "")[:64] or None
+                with session.lock:
+                    r = Assistant(session).ask(str(body.get("q") or ""), sha)
+                auth.audit(session.root, user, "assistant_query", intent=r["intent"])
+                return self._json(200, r)
             if path == "/api/reset":
                 if session.sweep_state.get("running"):
                     return self._json(409, {"error": "stop the sweep first"})

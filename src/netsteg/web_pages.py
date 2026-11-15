@@ -13,7 +13,7 @@ from pathlib import Path
 
 from jinja2 import ChainableUndefined, Environment
 
-from netsteg.theme import APP_MENU, MENU_CSS, MENU_JS, THEME_CSS, THEME_HEAD, THEME_SWITCH, USER_MENU, icon, logo
+from netsteg.theme import APP_MENU, ASSISTANT_WIDGET, MENU_CSS, MENU_JS, THEME_CSS, THEME_HEAD, THEME_SWITCH, USER_MENU, icon, logo
 
 LAYER_INFO = {
     "structural": ("Structural", "Layer 1", "PNG structure: data after IEND, private or oversized chunks, CRC errors"),
@@ -104,6 +104,7 @@ _FOOTER = """
   <div class="fbottom"><div><span>© 2026 NetSteg-Triage · v{{ version }}</span>
     <span><span class="dot"></span>Running locally{% if describe %} · {{ describe }}{% endif %}</span></div></div>
 </footer>
+""" + ASSISTANT_WIDGET + """
 """
 
 HOME = """<!DOCTYPE html>
