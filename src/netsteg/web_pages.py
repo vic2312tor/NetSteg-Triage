@@ -13,7 +13,7 @@ from pathlib import Path
 
 from jinja2 import ChainableUndefined, Environment
 
-from netsteg.theme import THEME_CSS, THEME_HEAD, THEME_SWITCH, logo
+from netsteg.theme import APP_MENU, MENU_CSS, MENU_JS, THEME_CSS, THEME_HEAD, THEME_SWITCH, USER_MENU, icon, logo
 
 LAYER_INFO = {
     "structural": ("Structural", "Layer 1", "PNG structure: data after IEND, private or oversized chunks, CRC errors"),
@@ -27,7 +27,7 @@ LAYER_ORDER = ["structural", "chi_square", "rs", "spa", "ml"]
 # Artifacts differ by source (upload, capture, disk), so a missing field renders empty.
 _ENV = Environment(autoescape=True, undefined=ChainableUndefined)
 
-_BASE_CSS = THEME_CSS + r"""
+_BASE_CSS = THEME_CSS + MENU_CSS + r"""
 
 * { box-sizing:border-box; }
 html { font-size:clamp(15px, calc(8px + .5vw), 18px); }
@@ -79,24 +79,17 @@ _LOGO = logo(28)
 
 _TOPBAR = """
 <div class="topbar">
-  <a class="logo" href="/">{{ logo|safe }}<span>NetSteg</span></a>
+  """ + APP_MENU + """
   <form class="topsearch" action="/search" method="get" role="search">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
     <input name="q" value="{{ q }}" placeholder="SHA-256, SHA-1, MD5, artifact ID or file name" aria-label="Search" autocomplete="off" spellcheck="false">
   </form>
   <nav class="nav">
-    <a href="/" class="{{ 'on' if active == 'home' else '' }}">Scan</a>
-    <a href="/dashboard" class="{{ 'on' if active == 'dash' else '' }}">All results</a>
-    <a href="/network" class="{{ 'on' if active == 'net' else '' }}">Network</a>
-    <a href="/case" class="{{ 'on' if active == 'case' else '' }}">Case report</a>
-    <a href="/evaluation" class="{{ 'on' if active == 'eval' else '' }}">Evaluation</a>
     {{ theme_switch|safe }}
-    <a href="/support" class="{{ 'on' if active == 'support' else '' }}">Support</a>
-    {% if user %}<span class="who"><span class="avatar">{{ user[0] }}</span>{{ user }}</span>
-    <form method="post" action="/logout" style="margin:0"><button class="btn" type="submit">Sign out</button></form>
-    {% elif can_setup %}<a class="btn outline" href="/setup">Set up sign-in</a>{% endif %}
+    """ + USER_MENU + """
   </nav>
 </div>
+""" + MENU_JS + """
 """
 
 _FOOTER = """
@@ -1258,6 +1251,168 @@ table.t tr:last-child td { border-bottom:0; }
 """ + _FOOTER + """
 </body></html>"""
 
+ACCOUNT = """<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NetSteg · Account</title>
+""" + THEME_HEAD + """
+<style>""" + _BASE_CSS + r"""
+.wrap { max-width:1040px; margin:0 auto; padding:2rem 1.25rem 0; }
+.acc { display:grid; grid-template-columns:230px minmax(0,1fr); gap:1.6rem; align-items:start; }
+.side { position:sticky; top:72px; display:flex; flex-direction:column; gap:.15rem; }
+.side a { display:flex; gap:.6rem; align-items:center; padding:.5rem .7rem; border-radius:8px; color:var(--text-2); font-size:.88rem; }
+.side a svg { width:17px; height:17px; color:var(--muted); } .side a:hover { background:var(--surface-2); text-decoration:none; }
+.prof { display:flex; gap:1rem; align-items:center; margin-bottom:1.4rem; }
+.prof .avatar { width:58px; height:58px; font-size:1.5rem; }
+.prof h1 { margin:0; font-size:1.45rem; } .prof p { margin:.15rem 0 0; color:var(--muted); font-size:.86rem; }
+.role { font-size:.66rem; font-weight:800; letter-spacing:.08em; text-transform:uppercase; padding:.15rem .5rem; border-radius:999px;
+        background:rgb(var(--accent-rgb) / .14); color:var(--accent); margin-left:.4rem; vertical-align:3px; }
+.card { background:var(--surface); border:1px solid var(--border); border-radius:12px; margin-bottom:1.1rem; scroll-margin-top:72px; }
+.card > header { padding:1rem 1.2rem .9rem; border-bottom:1px solid var(--border); display:flex; justify-content:space-between; align-items:center; gap:1rem; }
+.card > header h2 { margin:0; font-size:1rem; } .card > header p { margin:.2rem 0 0; color:var(--muted); font-size:.84rem; }
+.card .body { padding:1.1rem 1.2rem; }
+dl.facts { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:.8rem 1.2rem; margin:0; }
+dl.facts dt { font-size:.7rem; letter-spacing:.07em; text-transform:uppercase; color:var(--muted); } dl.facts dd { margin:.15rem 0 0; font-size:.9rem; }
+form.f { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.8rem 1rem; max-width:620px; }
+form.f .full { grid-column:1/-1; }
+label { display:block; font-size:.72rem; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); margin-bottom:.3rem; }
+input.in { width:100%; padding:.6rem .75rem; border-radius:8px; border:1px solid var(--border-2); background:var(--input); color:var(--text); font:inherit; }
+input.in:focus { outline:none; border-color:var(--accent); box-shadow:0 0 0 3px rgb(var(--accent-rgb) / .15); }
+input.code { font-size:1.25rem; letter-spacing:.3em; text-align:center; font-family:ui-monospace,SFMono-Regular,Menlo,monospace; max-width:220px; }
+.status { display:inline-flex; align-items:center; gap:.4rem; font-size:.72rem; font-weight:800; letter-spacing:.07em; text-transform:uppercase;
+          padding:.25rem .65rem; border-radius:999px; background:var(--chip); color:var(--muted); white-space:nowrap; }
+.status.on { background:rgb(var(--low-rgb) / .15); color:var(--low); } .status .d { width:7px; height:7px; border-radius:50%; background:currentColor; }
+.flash { border-radius:10px; padding:.75rem 1rem; margin-bottom:1rem; font-size:.9rem; border:1px solid; }
+.flash.ok { border-color:rgb(var(--low-rgb) / .45); background:rgb(var(--low-rgb) / .08); }
+.flash.err { border-color:rgb(var(--high-rgb) / .45); background:rgb(var(--high-rgb) / .07); color:var(--high-text); }
+.steps { display:grid; grid-template-columns:auto minmax(0,1fr); gap:1.4rem; align-items:start; }
+.qr { background:#fff; border-radius:12px; padding:.6rem; border:1px solid var(--border); line-height:0; }
+.qr svg { width:200px; height:200px; }
+.step { display:flex; gap:.7rem; margin-bottom:1rem; } .step .n { width:24px; height:24px; border-radius:50%; flex:none; display:grid; place-items:center;
+  background:rgb(var(--accent-rgb) / .15); color:var(--accent); font-weight:800; font-size:.8rem; }
+.step p { margin:.1rem 0 0; color:var(--text-2); font-size:.88rem; line-height:1.5; }
+.secret { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:.92rem; background:var(--surface-2); border:1px dashed var(--border-3);
+          border-radius:8px; padding:.45rem .7rem; display:inline-block; margin-top:.35rem; letter-spacing:.06em; user-select:all; }
+.codes { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:.5rem; margin:.8rem 0; }
+.codes code { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; background:var(--surface-2); border:1px solid var(--border); border-radius:6px;
+              padding:.45rem; text-align:center; font-size:.9rem; }
+.row { display:flex; gap:.6rem; flex-wrap:wrap; align-items:center; }
+.apps { font-size:.8rem; color:var(--muted); }
+.split { display:grid; grid-template-columns:1fr 1fr; gap:1.2rem; }
+.split > div { border:1px solid var(--border); border-radius:10px; padding:1rem; }
+.split h3 { margin:0 0 .3rem; font-size:.92rem; } .split p { margin:0 0 .8rem; color:var(--muted); font-size:.84rem; }
+.btn.danger { border-color:rgb(var(--high-rgb) / .5); color:var(--high-text); }
+table.act { width:100%; border-collapse:collapse; font-size:.84rem; }
+table.act td { padding:.55rem 1.2rem; border-bottom:1px solid var(--border); } table.act tr:last-child td { border-bottom:0; }
+table.act td:first-child { color:var(--muted); white-space:nowrap; width:1%; }
+.empty { padding:1.2rem; color:var(--muted); font-size:.88rem; }
+@media (max-width:860px) { .acc { grid-template-columns:1fr; } .side { position:static; flex-direction:row; flex-wrap:wrap; }
+  dl.facts, .split, form.f { grid-template-columns:1fr; } .steps { grid-template-columns:1fr; } .codes { grid-template-columns:1fr 1fr; } }
+@media print { .topbar, .site-footer, .side, form { display:none !important; } }
+</style></head><body>
+""" + _TOPBAR + """
+<main class="wrap">
+  {% if msg %}<div class="flash ok" role="status">{{ msg }}</div>{% endif %}
+  {% if err %}<div class="flash err" role="alert">{{ err }}</div>{% endif %}
+  <div class="prof"><span class="avatar">{{ user[0] }}</span><div><h1>{{ user }}<span class="role">{{ me.role or 'analyst' }}</span></h1>
+    <p>Local account on this computer · {% if me.mfa %}protected by password and two-factor sign-in{% else %}protected by password only{% endif %}</p></div></div>
+  <div class="acc">
+    <nav class="side" aria-label="Account sections">
+      <a href="#profile">""" + icon("user") + """Profile</a>
+      <a href="#security">""" + icon("key") + """Password</a>
+      <a href="#mfa">""" + icon("shield") + """Two-factor (MFA)</a>
+      <a href="#activity">""" + icon("clock") + """My activity</a>
+    </nav>
+    <div>
+      <section class="card" id="profile"><header><div><h2>Profile</h2><p>Your name is recorded against every scan, decision and download.</p></div></header>
+        <div class="body"><dl class="facts">
+          <div><dt>User name</dt><dd class="mono">{{ user }}</dd></div>
+          <div><dt>Role</dt><dd>{{ (me.role or 'analyst')|capitalize }}</dd></div>
+          <div><dt>Created</dt><dd>{{ (me.created or '—').replace('T', ' ')[:16] }}</dd></div>
+          <div><dt>Last sign-in</dt><dd>{{ (me.last_login or '—').replace('T', ' ')[:16] }}</dd></div>
+          <div><dt>Password changed</dt><dd>{{ (me.password_changed or 'never').replace('T', ' ')[:16] }}</dd></div>
+          <div><dt>Accounts on this computer</dt><dd>{{ n_users }}</dd></div>
+        </dl></div></section>
+
+      <section class="card" id="security"><header><div><h2>Change password</h2><p>At least 8 characters. Other open sessions for this account are signed out.</p></div></header>
+        <div class="body"><form class="f" method="post" action="/account/password" autocomplete="on">
+          <input type="text" name="user" value="{{ user }}" autocomplete="username" hidden>
+          <div class="full"><label for="cur">Current password</label><input class="in" id="cur" name="current" type="password" autocomplete="current-password" required></div>
+          <div><label for="n1">New password</label><input class="in" id="n1" name="new" type="password" autocomplete="new-password" minlength="8" required></div>
+          <div><label for="n2">Confirm new password</label><input class="in" id="n2" name="new2" type="password" autocomplete="new-password" minlength="8" required></div>
+          {% if me.mfa %}<div class="full"><label for="pc">Authentication code</label><input class="in code" id="pc" name="code" inputmode="numeric" autocomplete="one-time-code" required placeholder="123456"></div>{% endif %}
+          <div class="full"><button class="btn primary" type="submit">Update password</button></div>
+        </form></div></section>
+
+      <section class="card" id="mfa"><header><div><h2>Two-factor authentication (MFA)</h2>
+          <p>After your password, NetSteg asks for a 6-digit code from an authenticator app on your phone. A stolen password alone is then not enough.</p></div>
+          <span class="status {{ 'on' if me.mfa else '' }}"><span class="d"></span>{{ 'On' if me.mfa else 'Off' }}</span></header>
+        <div class="body">
+        {% if codes %}
+          <h3 style="margin:0 0 .2rem;font-size:.95rem">Your recovery codes</h3>
+          <p class="apps">Each code works once, if you lose your phone. Store them somewhere safe (a password manager, or printed). They will not be shown again.</p>
+          <div class="codes" id="codes">{% for c in codes %}<code>{{ c }}</code>{% endfor %}</div>
+          <div class="row"><button class="btn" type="button" id="copyCodes">Copy codes</button><button class="btn" type="button" onclick="window.print()">Print</button>
+            <a class="btn" download="netsteg-recovery-codes.txt" id="dlCodes" href="#">Download .txt</a></div>
+        {% elif setup %}
+          <div class="steps">
+            <div class="qr" aria-label="QR code for your authenticator app">{% if setup.qr %}{{ setup.qr|safe }}{% else %}<div style="width:200px;height:200px;display:grid;place-items:center;color:#334;font-size:.8rem;line-height:1.4;text-align:center;padding:1rem">Install <code>segno</code> to show a QR code. Use the key instead.</div>{% endif %}</div>
+            <div>
+              <div class="step"><span class="n">1</span><div><b>Scan the QR code</b><p>Use Google Authenticator, Microsoft Authenticator, Authy, 1Password or any TOTP app.
+                Can't scan? Choose "enter a setup key" and type:</p><span class="secret">{{ setup.grouped }}</span></div></div>
+              <div class="step"><span class="n">2</span><div><b>Enter the 6-digit code it shows</b><p>This proves your app is set up before MFA is switched on.</p>
+                <form method="post" action="/account/mfa/enable" class="row" style="margin-top:.6rem">
+                  <input class="in code" name="code" inputmode="numeric" autocomplete="one-time-code" required placeholder="123456" autofocus aria-label="6-digit code">
+                  <button class="btn primary" type="submit">Verify and turn on</button></form></div></div>
+              <a href="/account#mfa" class="apps">Cancel</a>
+            </div>
+          </div>
+        {% elif me.mfa %}
+          <dl class="facts" style="margin-bottom:1.1rem">
+            <div><dt>Turned on</dt><dd>{{ (me.mfa_since or '—').replace('T', ' ')[:16] }}</dd></div>
+            <div><dt>Method</dt><dd>Authenticator app (TOTP)</dd></div>
+            <div><dt>Recovery codes left</dt><dd>{{ me.recovery_left }} of 8{% if me.recovery_left < 3 %} · <b style="color:var(--high-text)">make new ones</b>{% endif %}</dd></div>
+          </dl>
+          <div class="split">
+            <div><h3>New recovery codes</h3><p>Replaces all unused codes. Enter a current code from your app.</p>
+              <form method="post" action="/account/mfa/recovery" class="row"><input class="in code" name="code" inputmode="numeric" autocomplete="one-time-code" required placeholder="123456" aria-label="Code">
+                <button class="btn" type="submit">Generate</button></form></div>
+            <div><h3>Turn off two-factor sign-in</h3><p>Needs your password and a current code.</p>
+              <form method="post" action="/account/mfa/disable" style="display:grid;gap:.5rem">
+                <input class="in" name="password" type="password" autocomplete="current-password" required placeholder="Password" aria-label="Password">
+                <div class="row"><input class="in code" name="code" inputmode="numeric" autocomplete="one-time-code" required placeholder="123456" aria-label="Code">
+                <button class="btn danger" type="submit">Turn off</button></div></form></div>
+          </div>
+        {% else %}
+          <div class="row" style="justify-content:space-between">
+            <p style="margin:0;color:var(--text-2);font-size:.9rem;max-width:520px">You handle evidence: protect this account with a second factor. It takes about a minute and works offline: codes are made on your phone, nothing is sent anywhere.</p>
+            <form method="post" action="/account/mfa/start"><button class="btn primary" type="submit">""" + icon("shield") + """ Add MFA</button></form>
+          </div>
+        {% endif %}
+        </div></section>
+
+      <section class="card" id="activity"><header><div><h2>My activity</h2><p>Your latest entries in the tamper-evident audit log.</p></div><a class="btn" href="/case">Case report</a></header>
+        {% if activity %}<table class="act">{% for r in activity %}<tr><td class="mono">{{ (r.time or '').replace('T', ' ')[:16] }}</td>
+          <td>{{ r.action|replace('_', ' ')|capitalize }}{% for k, v in r.items() if k not in ('time', 'user', 'action', 'prev', 'hash') %} · {{ k|replace('_', ' ') }}: {{ v }}{% endfor %}</td></tr>{% endfor %}</table>
+        {% else %}<div class="empty">Nothing yet.</div>{% endif %}
+      </section>
+    </div>
+  </div>
+</main>
+""" + _FOOTER + """
+{% if codes or setup %}<script>document.getElementById('mfa').scrollIntoView({ block: 'start' });</script>
+{% elif err and ('password' in err|lower or 'match' in err|lower) %}<script>document.getElementById('security').scrollIntoView({ block: 'start' });</script>{% endif %}
+<script>
+(function () {
+  var c = document.getElementById('codes'); if (!c) return;
+  var txt = 'NetSteg recovery codes for {{ user }} (each works once)\\n\\n' + Array.prototype.map.call(c.querySelectorAll('code'), function (x) { return x.textContent; }).join('\\n') + '\\n';
+  document.getElementById('dlCodes').href = 'data:text/plain;charset=utf-8,' + encodeURIComponent(txt);
+  document.getElementById('copyCodes').addEventListener('click', function (e) {
+    navigator.clipboard.writeText(txt).then(function () { e.target.textContent = 'Copied'; });
+  });
+})();
+</script>
+</body></html>"""
+
 REPO_URL = "https://github.com/vic2312tor/NetSteg-Triage"
 
 SUPPORT = """<!DOCTYPE html>
@@ -1402,4 +1557,6 @@ def render(template: str, **ctx) -> str:
     ctx.setdefault("version", __version__)
     ctx.setdefault("user", None)
     ctx.setdefault("can_setup", False)
+    ctx.setdefault("user_mfa", False)
+    ctx.setdefault("active", "")
     return _ENV.from_string(template).render(**ctx)

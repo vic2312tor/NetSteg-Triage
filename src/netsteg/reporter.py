@@ -11,7 +11,7 @@ from jinja2 import Environment, StrictUndefined
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Union
 
-from netsteg.theme import THEME_CSS, THEME_HEAD, THEME_SWITCH
+from netsteg.theme import APP_MENU, MENU_CSS, MENU_JS, THEME_CSS, THEME_HEAD, THEME_SWITCH, USER_MENU
 from netsteg.theme import logo as theme_logo
 
 
@@ -227,13 +227,22 @@ class TriageReporter:
         # script goes through |tojson, which escapes <, > and & inside <script>.
         env = Environment(autoescape=True, undefined=StrictUndefined)
         template = env.from_string(_HTML_TEMPLATE)
+        menus = {"app_menu": "", "user_menu": "", "menu_js": ""}
+        if upload:      # served by `netsteg scan`: same header menus as the other pages; the user is filled in by script
+            from markupsafe import Markup
+            menu_env = Environment(autoescape=True)
+            ctx = {"logo": Markup(theme_logo(28)), "active": "dash", "repo": "https://github.com/vic2312tor/NetSteg-Triage",
+                   "user": "•", "user_mfa": False, "can_setup": False}
+            menus = {k: Markup(menu_env.from_string(t).render(**ctx)) for k, t in
+                     (("app_menu", APP_MENU), ("user_menu", USER_MENU))}
+            menus["menu_js"] = Markup(MENU_JS)
         html = template.render(title=title, subtitle_text=subtitle_text,
                                total=total, high=high, medium=medium, low=low,
                                records=self.records, protocols=protocols,
                                details=details or {}, answer_key=answer_key or {},
                                upload=upload, storage_key="netsteg:" + (pcap_name or title),
                                theme_css=THEME_CSS, theme_head=THEME_HEAD if upload else THEME_HEAD.split("<link")[0],
-                               theme_switch=THEME_SWITCH, logo=theme_logo(28))
+                               theme_switch=THEME_SWITCH, logo=theme_logo(28), menu_css=MENU_CSS if upload else "", **menus)
         out.write_text(html, encoding="utf-8")
         return out
 
@@ -247,6 +256,7 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
   {{ theme_head|safe }}
   <style>
     {{ theme_css|safe }}
+    {{ menu_css|safe }}
 * { box-sizing: border-box; }
     html { font-size: 15px; }
     body { margin: 0; background: var(--bg); color: var(--text); line-height: 1.45;
@@ -484,10 +494,12 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
 </head>
 <body>
   <div class="appbar">
-    <div class="brand">
+{% if upload %}    {{ app_menu }}
+{% else %}    <div class="brand">
       {{ logo|safe }}
-      NetSteg <small>{% if upload %}Scan{% else %}Triage{% endif %}</small>
+      NetSteg <small>Triage</small>
     </div>
+{% endif %}
 {% if upload %}
     <nav class="tabs" aria-label="Views">
       <a class="tab" href="/" style="display:flex;align-items:center;text-decoration:none">New scan</a>
@@ -500,10 +512,7 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
 {% if upload %}    <a class="tab" href="/support" style="display:flex;align-items:center;text-decoration:none;height:auto">Support</a>{% endif %}
 {% if upload %}
     <a id="setupLink" class="btn primary-link" href="/setup" hidden>Set up sign-in</a>
-    <form id="who" method="post" action="/logout" hidden>
-      <span class="avatar" id="whoAvatar"></span><strong id="whoName"></strong>
-      <button class="btn ghost" type="submit">Sign out</button>
-    </form>
+    <div id="who" hidden>{{ user_menu }}</div>
 {% endif %}
   </div>
 
@@ -967,8 +976,15 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
           if (!st) return;
           decisions = st.decisions || {};
           rows.forEach(function (tr) { paintDecision(tr); tr._hay = haystack(tr); });
-          if (st.user) { document.getElementById('whoName').textContent = st.user; document.getElementById('whoAvatar').textContent = st.user.charAt(0);
-                         document.getElementById('who').hidden = false; }
+          if (st.user) {
+            var who = document.getElementById('who');
+            who.querySelectorAll('.avatar').forEach(function (a) { a.textContent = st.user.charAt(0); });
+            who.querySelectorAll('.uname, .uhead b').forEach(function (a) { a.textContent = st.user; });
+            who.querySelector('.uhead small').textContent = st.mfa ? 'Two-factor sign-in on' : 'Password only';
+            var m = who.querySelector('a[href="/account#mfa"]');
+            if (m && st.mfa) m.querySelector('span').innerHTML = '<b>Two-factor sign-in</b><em class="pill ok">On</em>';
+            who.hidden = false;
+          }
           if (window.__netstegSweep) window.__netstegSweep(st);
           else if (!st.login && st.can_setup) document.getElementById('setupLink').hidden = false;
           if (st.scan_types && window.__netstegTypes) window.__netstegTypes(st.scan_types);
@@ -1113,6 +1129,7 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
     }
   })();
   </script>
+{% if upload %}{{ menu_js }}{% endif %}
 </body>
 </html>
 """

@@ -646,10 +646,92 @@ def make_handler(session: ScanSession, users=None, sessions=None, allow_signup: 
         def _redirect(self, where, headers=None):
             self._send(303, b"", "text/plain", {"Location": where, **(headers or {})})
 
-        def _token(self):
+        def _cookie(self, name):
             from http.cookies import SimpleCookie
-            c = SimpleCookie(self.headers.get("Cookie") or "")
-            return c["netsteg_session"].value if "netsteg_session" in c else None
+            try:
+                c = SimpleCookie(self.headers.get("Cookie") or "")
+            except Exception:
+                return None
+            return c[name].value if name in c else None
+
+        def _token(self):
+            return self._cookie("netsteg_session")
+
+        def _account(self, user, msg="", err="", codes=None, enrol=None, status=200):
+            from netsteg import __version__
+            from netsteg import web_pages as wp
+            p = session.root / "audit.jsonl"
+            mine = []
+            if p.exists():
+                for line in reversed(p.read_text(encoding="utf-8").splitlines()):
+                    try:
+                        r = json.loads(line)
+                    except json.JSONDecodeError:
+                        continue
+                    if r.get("user") == user:
+                        mine.append(r)
+                        if len(mine) == 12:
+                            break
+            setup = None
+            if enrol:
+                setup = {"secret": enrol, "uri": auth.otpauth_uri(enrol, user), "qr": auth.qr_svg(auth.otpauth_uri(enrol, user)),
+                         "grouped": " ".join(enrol[i:i + 4] for i in range(0, len(enrol), 4))}
+            body = wp.render(wp.ACCOUNT, active="account", user=user, can_setup=False, me=users.get(user), user_mfa=users.has_mfa(user),
+                             msg=msg, err=err, codes=codes, setup=setup, activity=mine, version=__version__,
+                             describe=session.describe(), n_users=len(users.users))
+            return self._send(status, body.encode(), "text/html; charset=utf-8")
+
+        def _account_post(self, path, n):
+            from urllib.parse import parse_qs
+            ok, user = self._user()
+            if not ok:
+                return self._redirect("/login")
+            form = {k: v[0] for k, v in parse_qs(self.rfile.read(min(n, 4096)).decode("utf-8", "replace")).items()}
+            addr = self.client_address[0]
+            if path == "/account/password":
+                time.sleep(sessions.failure_delay(addr))
+                if form.get("new") != form.get("new2"):
+                    return self._account(user, err="The two new passwords do not match.", status=400)
+                if users.has_mfa(user) and users.mfa_check(user, form.get("code", "")) is None:
+                    sessions.failed(addr)
+                    return self._account(user, err="Enter a valid authentication code to change your password.", status=400)
+                try:
+                    users.set_password(user, form.get("current", ""), form.get("new", ""))
+                except ValueError as exc:
+                    sessions.failed(addr)
+                    return self._account(user, err=str(exc).capitalize() + ".", status=400)
+                ended = sessions.end_user(user, keep=self._token())
+                auth.audit(session.root, user, "password_changed", other_sessions_ended=ended)
+                return self._account(user, msg="Password changed." + (f" Signed out {ended} other session(s)." if ended else ""))
+            if path == "/account/mfa/start":
+                if users.has_mfa(user):
+                    return self._redirect("/account#mfa")
+                return self._account(user, enrol=users.mfa_begin(user))
+            if path == "/account/mfa/enable":
+                codes = users.mfa_enable(user, form.get("code", ""))
+                if codes is None:
+                    sessions.failed(addr)
+                    pend = users.mfa_pending(user)
+                    return self._account(user, err="That code did not match. Make sure you scanned the code below and enter the newest 6 digits.",
+                                         enrol=pend, status=400)
+                auth.audit(session.root, user, "mfa_enabled")
+                return self._account(user, msg="Two-factor sign-in is on. Save your recovery codes now: they are shown only once.", codes=codes)
+            if path == "/account/mfa/recovery":
+                codes = users.mfa_regenerate(user, form.get("code", ""))
+                if codes is None:
+                    sessions.failed(addr)
+                    return self._account(user, err="That code is not valid.", status=400)
+                auth.audit(session.root, user, "mfa_recovery_regenerated")
+                return self._account(user, msg="New recovery codes made. The old ones no longer work.", codes=codes)
+            if path == "/account/mfa/disable":
+                time.sleep(sessions.failure_delay(addr))
+                if not users.check(user, form.get("password", "")) or users.mfa_check(user, form.get("code", "")) is None:
+                    sessions.failed(addr)
+                    return self._account(user, err="To turn off two-factor sign-in, enter your password and a valid code.", status=400)
+                users.mfa_disable(user)
+                auth.audit(session.root, user, "mfa_disabled")
+                return self._account(user, msg="Two-factor sign-in is off. Your account is protected by your password only.")
+            return self._json(404, {"error": "not found"})
 
         def _user(self):
             """(allowed, user). Open mode: allowed with no user."""
@@ -669,9 +751,10 @@ def make_handler(session: ScanSession, users=None, sessions=None, allow_signup: 
             body = (page or default).replace("__ERROR__", html.escape(error)).encode()
             self._send(200 if not error else 401, body, "text/html; charset=utf-8")
 
-        def _start_session(self, name, action):
+        def _start_session(self, name, action, **fields):
             token = sessions.create(name)
-            auth.audit(session.root, name, action)
+            users.touch(name)
+            auth.audit(session.root, name, action, **fields)
             return self._redirect("/", {"Set-Cookie": f"netsteg_session={token}; HttpOnly; "
                                                       f"SameSite=Strict; Path=/; Max-Age={auth.SESSION_HOURS * 3600}"})
 
@@ -684,6 +767,10 @@ def make_handler(session: ScanSession, users=None, sessions=None, allow_signup: 
                 if users is None or login_required():
                     return self._redirect("/")
                 return self._login_page(page=auth.SETUP_PAGE)
+            if path == "/login/mfa":
+                if not login_required() or sessions.pending_user(self._cookie("netsteg_mfa")) is None:
+                    return self._redirect("/login")
+                return self._login_page(page=auth.MFA_PAGE)
             if path == "/signup":
                 if users is None or not allow_signup:
                     return self._redirect("/login")
@@ -704,21 +791,28 @@ def make_handler(session: ScanSession, users=None, sessions=None, allow_signup: 
                                   f"Files scanned: {len(session.artifacts)}", f"Sign-in: {'on' if login_required() else 'off'}"
                                   + (", sign-up allowed" if login_required() and allow_signup else "")])
                 return self._send(200, wp.render(wp.SUPPORT, active="support", user=user if ok else None,
+                                                 user_mfa=bool(ok and user and users is not None and users.has_mfa(user)),
                                                  can_setup=users is not None and not login_required(),
                                                  repo=wp.REPO_URL, sysinfo=info, version=__version__,
                                                  work=str(session.root)).encode(), "text/html; charset=utf-8")
             ok, user = self._user()
             if not ok:
                 return self._json(401, {"error": "sign in first"}) if path.startswith("/api/") else self._redirect("/login")
+            if path == "/account":
+                if not login_required() or not user:
+                    return self._redirect("/setup" if users is not None else "/")
+                return self._account(user)
             if path == "/api/state":
                 return self._json(200, {"user": user, "login": login_required(), "can_setup": users is not None,
+                                        "mfa": bool(users is not None and user and users.has_mfa(user)),
                                         "scan_types": session.available_types(),
                                         "home": str(Path.home()), "sweep": session.sweep_state,
                                         "decisions": session.decisions()})
             if path == "/api/sweep":
                 return self._json(200, {**session.sweep_state, "counts": session.counts})
             from netsteg import web_pages as wp
-            page_ctx = {"user": user, "can_setup": users is not None and not login_required()}
+            page_ctx = {"user": user, "can_setup": users is not None and not login_required(),
+                        "user_mfa": bool(users is not None and user and users.has_mfa(user))}
             html_type = "text/html; charset=utf-8"
             if path in ("/", "/index.html"):
                 return self._send(200, wp.render(wp.HOME, active="home", home=str(Path.home()),
@@ -847,10 +941,35 @@ def make_handler(session: ScanSession, users=None, sessions=None, allow_signup: 
                 addr = self.client_address[0]
                 time.sleep(sessions.failure_delay(addr))
                 if users.check(name, pw):
+                    if users.has_mfa(name):
+                        tok = sessions.create_pending(name)
+                        auth.audit(session.root, name, "sign_in_password_ok", mfa="required")
+                        return self._redirect("/login/mfa", {"Set-Cookie": f"netsteg_mfa={tok}; HttpOnly; SameSite=Strict; Path=/; Max-Age=300"})
                     return self._start_session(name, "sign_in")
                 sessions.failed(addr)
                 auth.audit(session.root, None, "sign_in_failed", attempted_user=name[:64])
                 return self._login_page("Wrong user name or password.")
+            if path == "/login/mfa" and login_required():
+                from urllib.parse import parse_qs
+                form = parse_qs(self.rfile.read(min(n, 4096)).decode("utf-8", "replace"))
+                addr = self.client_address[0]
+                time.sleep(sessions.failure_delay(addr))
+                tok = self._cookie("netsteg_mfa")
+                name = sessions.pending_user(tok)
+                if name is None:
+                    return self._login_page("That sign-in took too long. Enter your password again.")
+                how = users.mfa_check(name, (form.get("code") or [""])[0])
+                if how is None:
+                    sessions.failed(addr)
+                    auth.audit(session.root, name, "mfa_failed")
+                    return self._login_page("That code is not valid. Check the time on your phone and try the newest code.", auth.MFA_PAGE)
+                sessions.pending_user(tok, consume=True)
+                if how == "recovery":
+                    left = users.get(name)["recovery_left"]
+                    return self._start_session(name, "sign_in", mfa="recovery_code", recovery_left=left)
+                return self._start_session(name, "sign_in", mfa="totp")
+            if path.startswith("/account/") and login_required():
+                return self._account_post(path, n)
             if path == "/logout":
                 _, user = self._user()
                 sessions.end(self._token())

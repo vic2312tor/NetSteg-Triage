@@ -294,3 +294,16 @@ and the analyst's decision, the method, the audit trail and signature lines.
   it. `/api/audit/verify` and the case report recompute the chain, and name the first line that
   was edited, deleted or reordered.
 
+## Menus and accounts
+
+* **App menu**: click the NetSteg logo (top left) for Scan, All results, Network view, Case report,
+  Evaluation, Support and the source code.
+* **Account menu**: click your name (top right) for Manage account, Change password, Add MFA,
+  My activity and Sign out.
+* **Manage account** (`/account`): profile, password change (signs out your other sessions), your
+  latest audit entries, and **two-factor sign-in (MFA)**:
+  1. *Add MFA* shows a QR code and a setup key for any authenticator app (TOTP, RFC 6238).
+  2. Enter the 6-digit code to switch it on; you get 8 single-use recovery codes (stored only as hashes).
+  3. From then on, sign-in asks for a code after the password. Used codes cannot be replayed.
+* Lost phone and recovery codes: an administrator runs `netsteg users reset-mfa <name>`.
+

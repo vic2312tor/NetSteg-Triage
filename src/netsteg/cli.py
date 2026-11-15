@@ -15,7 +15,7 @@ Usage:
     netsteg thresholds reports/calib_run --manifest data/stego/manifest.csv --out models/thresholds.json
     netsteg demo [--work demo_run] [--covers DIR] [--fresh]   (end-to-end demo, no download)
     netsteg scan [--model M --thresholds T] [--port 8765]     (drop in your own PNGs/captures)
-    netsteg users add|remove|list [name]                      (accounts for netsteg scan)
+    netsteg users add|remove|list|reset-mfa [name]            (accounts for netsteg scan)
 """
 import argparse
 import json
@@ -172,10 +172,15 @@ def _users(args) -> int:
         if not store.users:
             print("No accounts: `netsteg scan` is open on this computer.")
         for name, u in sorted(store.users.items()):
-            print(f"  {name:20s} {u.get('role', 'analyst'):10s} created {u.get('created', '?')}")
+            print(f"  {name:20s} {u.get('role', 'analyst'):10s} MFA {'on ' if u.get('mfa_secret') else 'off'}  created {u.get('created', '?')}")
         return 0
     if not args.name:
         raise ValueError("give a user name, e.g. netsteg users add victor")
+    if args.action == "reset-mfa":
+        ok = store.mfa_disable(args.name)
+        print(f"Two-factor sign-in turned off for {args.name}; they can add it again under Manage account."
+              if ok else f"{args.name} has no two-factor sign-in (or no account).")
+        return 0
     if args.action == "remove":
         print(f"Removed {args.name}." if store.remove(args.name) else f"No account named {args.name}.")
         return 0
@@ -320,7 +325,8 @@ def main(argv=None) -> int:
     sc.set_defaults(func=_scan)
 
     us = sub.add_parser("users", help="manage analyst accounts for `netsteg scan` (sign-in is required once one exists)")
-    us.add_argument("action", choices=("add", "remove", "list"))
+    us.add_argument("action", choices=("add", "remove", "list", "reset-mfa"),
+                    help="reset-mfa: turn off two-factor sign-in for someone who lost their phone and recovery codes")
     us.add_argument("name", nargs="?")
     us.add_argument("--work", default="scan_session", help="scan folder holding users.json (default scan_session)")
     us.add_argument("--role", default="analyst")

@@ -6,6 +6,8 @@
   Sessions live in memory and expire after ``SESSION_HOURS`` or on sign-out, so a
   restart signs everyone out.
 * Repeated wrong passwords from one address are slowed down.
+* Optional two-factor sign-in (TOTP, RFC 6238) with any authenticator app, plus
+  single-use recovery codes stored only as SHA-256 hashes.
 * Every sign-in, scan, reset and decision is appended to ``audit.jsonl`` with the
   analyst's name, so the record shows who handled which evidence and when.
 
@@ -63,8 +65,9 @@ class UserStore:
         if len(password) < MIN_PASSWORD:
             raise ValueError(f"password must be at least {MIN_PASSWORD} characters")
         salt = secrets.token_bytes(16)
-        self.users[name] = {"salt": salt.hex(), "hash": _hash(password, salt), "iterations": ITERATIONS,
-                            "role": role, "created": self.users.get(name, {}).get("created", now_iso())}
+        keep = self.users.get(name, {})        # resetting a password keeps two-factor settings
+        self.users[name] = {**keep, "salt": salt.hex(), "hash": _hash(password, salt), "iterations": ITERATIONS,
+                            "role": role, "created": keep.get("created", now_iso())}
         self._save()
 
     def remove(self, name: str) -> bool:
@@ -73,6 +76,96 @@ class UserStore:
             self._save()
         return found
 
+    def get(self, name: str) -> dict:
+        u = dict(self.users.get(name) or {})
+        for k in ("salt", "hash", "mfa_secret", "mfa_pending", "recovery"):
+            u.pop(k, None)
+        u["mfa"] = self.has_mfa(name)
+        u["recovery_left"] = len((self.users.get(name) or {}).get("recovery") or [])
+        return u
+
+    def touch(self, name: str) -> None:
+        if name in self.users:
+            self.users[name]["last_login"] = now_iso()
+            self._save()
+
+    def set_password(self, name: str, old: str, new: str) -> None:
+        if not self.check(name, old):
+            raise ValueError("current password is wrong")
+        if len(new) < MIN_PASSWORD:
+            raise ValueError(f"new password must be at least {MIN_PASSWORD} characters")
+        salt = secrets.token_bytes(16)
+        self.users[name].update(salt=salt.hex(), hash=_hash(new, salt), iterations=ITERATIONS, password_changed=now_iso())
+        self._save()
+
+    # -- two-factor
+    def has_mfa(self, name: str) -> bool:
+        return bool((self.users.get(name) or {}).get("mfa_secret"))
+
+    def mfa_begin(self, name: str) -> str:
+        """Start enrolment: a new secret, kept pending until the user proves their app has it."""
+        sec = totp_secret()
+        self.users[name]["mfa_pending"] = sec
+        self._save()
+        return sec
+
+    def mfa_pending(self, name: str) -> str | None:
+        return (self.users.get(name) or {}).get("mfa_pending")
+
+    def _new_recovery(self, name: str) -> list[str]:
+        codes = [f"{secrets.token_hex(2)}-{secrets.token_hex(2)}-{secrets.token_hex(2)}" for _ in range(N_RECOVERY)]
+        self.users[name]["recovery"] = [_code_hash(c) for c in codes]
+        return codes
+
+    def mfa_enable(self, name: str, code: str) -> list[str] | None:
+        """Confirm enrolment with a code from the app. Returns the recovery codes (shown once)."""
+        u = self.users.get(name) or {}
+        sec = u.get("mfa_pending")
+        step = totp_match(sec, code) if sec else None
+        if step is None:
+            return None
+        u.update(mfa_secret=sec, mfa_since=now_iso(), mfa_last_step=step)
+        u.pop("mfa_pending", None)
+        codes = self._new_recovery(name)
+        self._save()
+        return codes
+
+    def mfa_check(self, name: str, code: str) -> str | None:
+        """'totp' or 'recovery' if ``code`` is valid (a recovery code is used up), else None."""
+        u = self.users.get(name) or {}
+        sec = u.get("mfa_secret")
+        if not sec:
+            return None
+        step = totp_match(sec, code, u.get("mfa_last_step", -1))
+        if step is not None:
+            u["mfa_last_step"] = step
+            self._save()
+            return "totp"
+        h = _code_hash(code or "")
+        rec = u.get("recovery") or []
+        for i, x in enumerate(rec):
+            if hmac.compare_digest(x, h):
+                rec.pop(i)
+                self._save()
+                return "recovery"
+        return None
+
+    def mfa_regenerate(self, name: str, code: str) -> list[str] | None:
+        if self.mfa_check(name, code) is None:
+            return None
+        codes = self._new_recovery(name)
+        self._save()
+        return codes
+
+    def mfa_disable(self, name: str) -> bool:
+        u = self.users.get(name)
+        if not u or not u.get("mfa_secret"):
+            return False
+        for k in ("mfa_secret", "mfa_pending", "mfa_since", "mfa_last_step", "recovery"):
+            u.pop(k, None)
+        self._save()
+        return True
+
     def check(self, name: str, password: str) -> bool:
         u = self.users.get(name)
         if u is None:
@@ -80,6 +173,69 @@ class UserStore:
             return False
         got = _hash(password, bytes.fromhex(u["salt"]), u.get("iterations", ITERATIONS))
         return hmac.compare_digest(got, u["hash"])
+
+
+# ---- two-factor authentication (TOTP, RFC 6238; HOTP, RFC 4226)
+TOTP_STEP = 30
+TOTP_DIGITS = 6
+ISSUER = "NetSteg"
+N_RECOVERY = 8
+
+
+def totp_secret() -> str:
+    import base64
+    return base64.b32encode(secrets.token_bytes(20)).decode().rstrip("=")
+
+
+def _hotp(secret: str, counter: int) -> str:
+    import base64
+    import struct
+    key = base64.b32decode(secret + "=" * (-len(secret) % 8), casefold=True)
+    h = hmac.new(key, struct.pack(">Q", counter), hashlib.sha1).digest()
+    o = h[-1] & 0x0F
+    return str((struct.unpack(">I", h[o:o + 4])[0] & 0x7FFFFFFF) % 10 ** TOTP_DIGITS).zfill(TOTP_DIGITS)
+
+
+def totp(secret: str, at: float | None = None) -> str:
+    return _hotp(secret, int((time.time() if at is None else at) // TOTP_STEP))
+
+
+def totp_match(secret: str, code: str, after_step: int = -1, at: float | None = None, window: int = 1) -> int | None:
+    """Return the matching time step (allowing ±``window`` steps of clock drift), or None.
+
+    Steps at or before ``after_step`` are refused, so a code cannot be replayed.
+    """
+    code = re.sub(r"\s", "", code or "")
+    if not re.fullmatch(r"\d{%d}" % TOTP_DIGITS, code):
+        return None
+    now = int((time.time() if at is None else at) // TOTP_STEP)
+    for step in range(now - window, now + window + 1):
+        if step > after_step and hmac.compare_digest(_hotp(secret, step), code):
+            return step
+    return None
+
+
+def otpauth_uri(secret: str, user: str) -> str:
+    from urllib.parse import quote
+    return (f"otpauth://totp/{quote(ISSUER)}:{quote(user)}?secret={secret}&issuer={quote(ISSUER)}"
+            f"&algorithm=SHA1&digits={TOTP_DIGITS}&period={TOTP_STEP}")
+
+
+def qr_svg(text: str) -> str | None:
+    """An inline SVG QR code, or None if the optional ``segno`` package is missing."""
+    try:
+        import segno
+    except ImportError:
+        return None
+    import io
+    buf = io.BytesIO()
+    segno.make(text, error="m").save(buf, kind="svg", scale=5, border=2, xmldecl=False, svgns=True,
+                                     dark="#0b1220", light="#ffffff")
+    return buf.getvalue().decode()
+
+
+def _code_hash(code: str) -> str:
+    return hashlib.sha256(re.sub(r"[\s-]", "", code).lower().encode()).hexdigest()
 
 
 class Sessions:
@@ -104,6 +260,33 @@ class Sessions:
                 self._s.pop(token, None)
                 return None
             return v[0]
+
+    def create_pending(self, user: str, minutes: float = 5) -> str:
+        """A short-lived token for someone who passed the password step but not the code yet."""
+        token = secrets.token_urlsafe(32)
+        with self._lock:
+            self._pending = getattr(self, "_pending", {})
+            self._pending[token] = (user, time.time() + minutes * 60)
+        return token
+
+    def pending_user(self, token: str | None, consume: bool = False) -> str | None:
+        with self._lock:
+            p = getattr(self, "_pending", {})
+            v = p.get(token or "")
+            if v is None or v[1] < time.time():
+                p.pop(token or "", None)
+                return None
+            if consume:
+                p.pop(token, None)
+            return v[0]
+
+    def end_user(self, user: str, keep: str | None = None) -> int:
+        """Sign ``user`` out everywhere except the session ``keep`` (after a password change)."""
+        with self._lock:
+            gone = [t for t, (u, _) in self._s.items() if u == user and t != keep]
+            for t in gone:
+                self._s.pop(t, None)
+        return len(gone)
 
     def end(self, token: str | None) -> None:
         with self._lock:
@@ -249,6 +432,16 @@ def _page(title, action, heading, intro, fields, button, alt=""):
             .replace("__INTRO__", intro).replace("__FIELDS__", fields).replace("__BUTTON__", button)
             .replace("__ALT__", alt))
 
+
+MFA_PAGE = _page("Two-factor sign-in", "/login/mfa", "Enter your code",
+                 "Open your authenticator app and enter the 6-digit code for NetSteg. Lost your phone? "
+                 "Enter one of your recovery codes instead.",
+                 '<label for="c">Authentication code</label><input id="c" name="code" inputmode="numeric" '
+                 'autocomplete="one-time-code" required autofocus placeholder="123 456" maxlength="20" '
+                 'style="font-size:1.35rem;letter-spacing:.3em;text-align:center">',
+                 "Verify and sign in", "<a href=\"/login\">Use a different account</a>")
+# the MFA page has no user-name field
+MFA_PAGE = re.sub(r'<label for="u">User name</label><input id="u".*?>\n', "", MFA_PAGE, flags=re.S)
 
 LOGIN_PAGE = _page("Sign in", "/login", "Sign in",
                    "Sign in to scan evidence. Every scan and decision is recorded under your name.",

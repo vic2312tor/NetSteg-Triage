@@ -8,7 +8,8 @@ version = "0.1.0"
 description = "PCAP carving and layered steganalysis to rank PNG evidence for forensic triage"
 requires-python = ">=3.11"
 dependencies = [
-  "numpy", "pillow", "pandas", "scikit-learn", "matplotlib", "jinja2", "dpkt"
+  "numpy", "pillow", "pandas", "scikit-learn", "matplotlib", "jinja2", "dpkt",
+  "segno",            # QR code for two-factor setup (pure Python, no dependencies)
 ]
 
 [project.optional-dependencies]

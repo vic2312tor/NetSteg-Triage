@@ -111,3 +111,105 @@ document.documentElement.setAttribute('data-theme',t);try{localStorage.setItem('
 def logo(size: int = 28, cls: str = "ns-logo") -> str:
     """The project logo as inline SVG at ``size`` pixels."""
     return LOGO_SVG.replace("<svg ", f'<svg width="{size}" height="{size}" class="{cls}" ', 1)
+
+
+# ---- Header menus: the app menu opens from the logo, the account menu from the user's name.
+# Jinja snippets; context: logo, active, user, user_mfa, can_setup, repo.
+_I = {
+    "scan": '<path d="M4 7V5a1 1 0 0 1 1-1h2M17 4h2a1 1 0 0 1 1 1v2M20 17v2a1 1 0 0 1-1 1h-2M7 20H5a1 1 0 0 1-1-1v-2"/><path d="M4 12h16"/>',
+    "list": '<path d="M8 6h12M8 12h12M8 18h12"/><circle cx="4" cy="6" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="18" r="1"/>',
+    "net": '<circle cx="5" cy="12" r="2.5"/><circle cx="19" cy="6" r="2.5"/><circle cx="19" cy="18" r="2.5"/><path d="M7.3 11l9.3-4M7.3 13l9.3 4"/>',
+    "case": '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/>',
+    "eval": '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
+    "help": '<circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14M12 17.5v.01"/>',
+    "code": '<path d="M8 8l-4 4 4 4M16 8l4 4-4 4M14 5l-4 14"/>',
+    "user": '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+    "key": '<circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M17 6l3 3M14 9l2 2"/>',
+    "shield": '<path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z"/><path d="M9 12l2 2 4-4"/>',
+    "clock": '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+    "out": '<path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l5-5-5-5M15 12H4"/>',
+    "chev": '<path d="M6 9l6 6 6-6"/>',
+}
+
+
+def icon(name: str) -> str:
+    return ('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" '
+            f'stroke-linejoin="round" aria-hidden="true">{_I[name]}</svg>')
+
+
+_APP_ITEMS = [("/", "home", "scan", "Scan", "Images, captures or a whole folder"),
+              ("/dashboard", "dash", "list", "All results", "Ranked list of everything scanned"),
+              ("/network", "net", "net", "Network view", "Who sent which image to whom"),
+              ("/case", "case", "case", "Case report", "Printable summary with audit trail"),
+              ("/evaluation", "eval", "eval", "Evaluation", "Research questions and measured accuracy")]
+
+APP_MENU = ('<details class="hmenu appmenu"><summary class="logo" aria-label="NetSteg menu">{{ logo|safe }}<span>NetSteg</span>'
+            + icon("chev").replace("<svg", '<svg class="chev"') + '</summary>\n<div class="menu" role="menu">\n'
+            + "".join(f'<a role="menuitem" class="mi {{{{ \'on\' if active == \'{k}\' else \'\' }}}}" href="{h}">{icon(i)}'
+                      f'<span><b>{t}</b><small>{d}</small></span></a>\n' for h, k, i, t, d in _APP_ITEMS)
+            + '<div class="msep"></div>'
+            + f'<a role="menuitem" class="mi {{{{ \'on\' if active == \'support\' else \'\' }}}}" href="/support">{icon("help")}<span><b>Support</b><small>Getting started, FAQ, report a problem</small></span></a>'
+            + f'<a role="menuitem" class="mi" href="{{{{ repo }}}}" target="_blank" rel="noopener">{icon("code")}<span><b>Source on GitHub</b><small>vic2312tor/NetSteg-Triage</small></span></a>'
+            + '</div></details>')
+
+USER_MENU = ('{% if user %}<details class="hmenu usermenu"><summary aria-label="Account menu"><span class="avatar">{{ user[0] }}</span>'
+             '<span class="uname">{{ user }}</span>' + icon("chev").replace("<svg", '<svg class="chev"') + '</summary>\n'
+             '<div class="menu right" role="menu"><div class="uhead"><span class="avatar lg">{{ user[0] }}</span><div><b>{{ user }}</b>'
+             '<small>{% if user_mfa %}Two-factor sign-in on{% else %}Password only{% endif %}</small></div></div>\n'
+             f'<a role="menuitem" class="mi {{{{ \'on\' if active == \'account\' else \'\' }}}}" href="/account">{icon("user")}<span><b>Manage account</b></span></a>\n'
+             f'<a role="menuitem" class="mi" href="/account#security">{icon("key")}<span><b>Change password</b></span></a>\n'
+             f'<a role="menuitem" class="mi" href="/account#mfa">{icon("shield")}<span><b>{{% if user_mfa %}}Two-factor sign-in{{% else %}}Add MFA{{% endif %}}</b>'
+             '{% if user_mfa %}<em class="pill ok">On</em>{% else %}<em class="pill">Recommended</em>{% endif %}</span></a>\n'
+             f'<a role="menuitem" class="mi" href="/account#activity">{icon("clock")}<span><b>My activity</b></span></a>\n'
+             '<div class="msep"></div><form method="post" action="/logout"><button role="menuitem" class="mi danger" type="submit">'
+             + icon("out") + '<span><b>Sign out</b></span></button></form></div></details>'
+             '{% elif can_setup %}<a class="btn outline" href="/setup">Set up sign-in</a>{% endif %}')
+
+MENU_CSS = """
+.hmenu { position:relative; } .hmenu > summary { list-style:none; cursor:pointer; user-select:none; }
+.hmenu > summary::-webkit-details-marker { display:none; }
+.hmenu > summary svg.chev { width:14px !important; height:14px !important; color:var(--muted); transition:transform .15s; }
+.hmenu[open] > summary .chev { transform:rotate(180deg); }
+.appmenu > summary { display:flex; align-items:center; gap:.5rem; font-weight:700; color:var(--text); padding:.3rem .5rem .3rem .3rem;
+  margin-left:-.3rem; border-radius:8px; }
+.appmenu > summary:hover, .appmenu[open] > summary, .usermenu > summary:hover, .usermenu[open] > summary { background:var(--surface-2); }
+.usermenu > summary { display:flex; align-items:center; gap:.45rem; padding:.25rem .45rem .25rem .25rem; border-radius:999px; font-size:.85rem; color:var(--text); }
+.menu { position:absolute; top:calc(100% + 8px); left:0; z-index:50; min-width:300px; background:var(--surface); border:1px solid var(--border-2);
+  border-radius:12px; padding:.4rem; box-shadow:0 18px 40px rgb(var(--shadow-rgb) / .22); animation:menuIn .12s ease-out; }
+.menu.right { left:auto; right:0; min-width:270px; }
+@keyframes menuIn { from { opacity:0; transform:translateY(-4px); } to { opacity:1; transform:none; } }
+@media (prefers-reduced-motion: reduce) { .menu { animation:none; } }
+.mi { display:flex; gap:.7rem; align-items:center; width:100%; padding:.55rem .65rem; border-radius:8px; color:var(--text); text-align:left;
+  background:none; border:0; font:inherit; font-size:.86rem; cursor:pointer; text-decoration:none !important; }
+.hmenu .mi, .hmenu .mi:hover { color:var(--text); }
+.mi > svg { width:18px; height:18px; flex:none; color:var(--muted); }
+.mi span { display:flex; flex-direction:column; flex:1; } .mi b { font-weight:600; } .mi small { color:var(--muted); font-size:.75rem; margin-top:.05rem; }
+.usermenu .mi span { flex-direction:row; align-items:center; justify-content:space-between; gap:.6rem; }
+.mi:hover, .mi:focus-visible { background:var(--surface-2); outline:none; } .mi:hover > svg { color:var(--accent); }
+.mi.on { background:rgb(var(--accent-rgb) / .1); } .mi.on > svg, .mi.on b { color:var(--accent); }
+.mi.danger:hover, .mi.danger:hover > svg { color:var(--high-text); }
+.msep { height:1px; background:var(--border); margin:.35rem .3rem; }
+.menu form { margin:0; }
+.uhead { display:flex; gap:.7rem; align-items:center; padding:.6rem .65rem .7rem; border-bottom:1px solid var(--border); margin-bottom:.35rem; }
+.uhead b { display:block; } .uhead small { color:var(--muted); font-size:.75rem; }
+.avatar.lg { width:38px; height:38px; font-size:1rem; }
+.pill { font-style:normal; font-size:.64rem; font-weight:700; letter-spacing:.05em; text-transform:uppercase; padding:.12rem .45rem; border-radius:999px;
+  background:rgb(var(--med-rgb) / .15); color:var(--med-text); }
+.pill.ok { background:rgb(var(--low-rgb) / .15); color:var(--low); }
+@media (max-width:700px) { .usermenu .uname { display:none; } .appmenu > summary span { display:none; } }
+"""
+
+MENU_JS = """<script>
+(function () {
+  var menus = document.querySelectorAll('details.hmenu');
+  document.addEventListener('click', function (e) {
+    menus.forEach(function (m) { if (m.open && !m.contains(e.target)) m.open = false; });
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') menus.forEach(function (m) { if (m.open) { m.open = false; m.querySelector('summary').focus(); } });
+  });
+  menus.forEach(function (m) { m.addEventListener('toggle', function () {
+    if (m.open) menus.forEach(function (o) { if (o !== m) o.open = false; });
+  }); });
+})();
+</script>"""
