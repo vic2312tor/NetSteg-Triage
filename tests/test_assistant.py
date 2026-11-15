@@ -64,3 +64,27 @@ def test_empty_session_and_api(tmp_path):
         assert "assistant_query" in (tmp_path / "e" / "audit.jsonl").read_text()
     finally:
         httpd.shutdown()
+
+
+def test_downloads_page_and_source_zip(tmp_path):
+    import zipfile as zf
+    from http.server import ThreadingHTTPServer
+
+    from netsteg import __version__, releases
+    assert releases.current()["version"] == __version__          # every version has a changelog entry
+    s = ScanSession(tmp_path / "d")
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(s))
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{httpd.server_address[1]}"
+    try:
+        page = urllib.request.urlopen(base + "/downloads").read().decode()
+        assert f"Running v{__version__}" in page and "v0.9-demo" in page and "Install on another computer" in page
+        r = urllib.request.urlopen(base + "/downloads/source.zip")
+        assert f"NetSteg-Triage-{__version__}.zip" in r.headers["Content-Disposition"]
+        import io
+        names = zf.ZipFile(io.BytesIO(r.read())).namelist()
+        assert any(n.endswith("src/netsteg/scan_server.py") for n in names)
+        assert not any(n.endswith((".pcap", ".joblib", "users.json", "audit.jsonl")) for n in names)
+        assert "source_download" in (tmp_path / "d" / "audit.jsonl").read_text()
+    finally:
+        httpd.shutdown()

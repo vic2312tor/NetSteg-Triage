@@ -97,7 +97,7 @@ _FOOTER = """
   <div class="fwrap">
     <div class="fbrand">{{ logo|safe }}<b>NETSTEG</b>
       <p>Find the hidden payload before it finds you. Layered steganalysis of images and network captures, run entirely on this computer.</p></div>
-    <div class="fcol"><h4>Product</h4><a href="/">Scan a file</a><a href="/?tab=search">Search by hash</a><a href="/?tab=folder">Sweep a folder</a><a href="/dashboard">All results</a><a href="/network">Network view</a><a href="/case">Case report</a><a href="/evaluation">Evaluation</a></div>
+    <div class="fcol"><h4>Product</h4><a href="/">Scan a file</a><a href="/?tab=search">Search by hash</a><a href="/?tab=folder">Sweep a folder</a><a href="/dashboard">All results</a><a href="/network">Network view</a><a href="/case">Case report</a><a href="/evaluation">Evaluation</a><a href="/downloads">Download and versions</a></div>
     <div class="fcol"><h4>Help</h4><a href="/support">Support</a><a href="/support#start">Getting started</a><a href="/support#faq">FAQ</a><a href="{{ repo }}/issues/new" target="_blank" rel="noopener">Report a problem</a></div>
     <div class="fcol"><h4>Project</h4><a href="{{ repo }}" target="_blank" rel="noopener">Source on GitHub</a><span>M.S. Cybersecurity Capstone</span><span>Group 6 · Fall 2026</span></div>
   </div>
@@ -1409,6 +1409,177 @@ table.act td:first-child { color:var(--muted); white-space:nowrap; width:1%; }
   document.getElementById('dlCodes').href = 'data:text/plain;charset=utf-8,' + encodeURIComponent(txt);
   document.getElementById('copyCodes').addEventListener('click', function (e) {
     navigator.clipboard.writeText(txt).then(function () { e.target.textContent = 'Copied'; });
+  });
+})();
+</script>
+</body></html>"""
+
+DOWNLOADS = """<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NetSteg · Download</title>
+""" + THEME_HEAD + """
+<style>""" + _BASE_CSS + r"""
+.wrap { max-width:1080px; margin:0 auto; padding:2rem 1.25rem 0; }
+.dhero { display:flex; justify-content:space-between; gap:1.5rem; align-items:flex-end; flex-wrap:wrap; margin-bottom:1.4rem; }
+.dhero h1 { margin:0 0 .35rem; font-size:1.6rem; } .dhero p { margin:0; color:var(--muted); max-width:620px; line-height:1.55; }
+.chips { display:flex; gap:.5rem; flex-wrap:wrap; }
+.vchip { display:inline-flex; align-items:center; gap:.4rem; font-size:.78rem; font-weight:700; padding:.3rem .7rem; border-radius:999px; border:1px solid var(--border-2); background:var(--surface); }
+.vchip i { width:7px; height:7px; border-radius:50%; background:var(--low); } .vchip.acc i { background:var(--accent); }
+h2 { font-size:.78rem; letter-spacing:.1em; text-transform:uppercase; color:var(--muted); margin:2rem 0 .8rem; }
+.get { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:1rem; }
+.gcard { background:var(--surface); border:1px solid var(--border); border-radius:14px; padding:1.1rem 1.15rem; display:flex; flex-direction:column; gap:.55rem; }
+.gcard.main { border-color:rgb(var(--accent-rgb) / .55); box-shadow:0 10px 30px rgb(var(--accent-rgb) / .08); }
+.gcard .ic { width:38px; height:38px; border-radius:10px; display:grid; place-items:center; background:rgb(var(--accent-rgb) / .12); color:var(--accent); }
+.gcard .ic svg { width:20px; height:20px; } .gcard h3 { margin:0; font-size:1rem; } .gcard p { margin:0; color:var(--text-2); font-size:.86rem; line-height:1.5; }
+.gcard .meta { font-size:.74rem; color:var(--muted); line-height:1.5; word-break:break-all; } .gcard .acts { margin-top:auto; display:flex; gap:.5rem; flex-wrap:wrap; }
+.cmd { position:relative; font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:.78rem; background:var(--surface-2); border:1px solid var(--border);
+  border-radius:8px; padding:.55rem 2.6rem .55rem .7rem; white-space:pre-wrap; word-break:break-all; color:var(--text); margin:0; }
+.cmd button { position:absolute; top:.35rem; right:.35rem; font:inherit; font-size:.68rem; border:1px solid var(--border-2); background:var(--surface); color:var(--muted);
+  border-radius:6px; padding:.15rem .4rem; cursor:pointer; } .cmd button:hover { color:var(--accent); border-color:var(--accent); }
+.note { font-size:.8rem; color:var(--muted); line-height:1.5; }
+.os { background:var(--surface); border:1px solid var(--border); border-radius:14px; overflow:hidden; }
+.os .tabs { display:flex; border-bottom:1px solid var(--border); background:var(--surface-2); }
+.os .tabs button { font:inherit; font-size:.86rem; font-weight:600; background:none; border:0; border-bottom:2px solid transparent; color:var(--muted); padding:.75rem 1.1rem; cursor:pointer; }
+.os .tabs button.on { color:var(--accent); border-bottom-color:var(--accent); background:var(--surface); }
+.os .pane { padding:1.1rem 1.2rem; } .steps { counter-reset:s; display:flex; flex-direction:column; gap:1rem; margin:0; padding:0; list-style:none; }
+.steps li { display:grid; grid-template-columns:28px minmax(0,1fr); gap:.8rem; } .steps li::before { counter-increment:s; content:counter(s); width:26px; height:26px; border-radius:50%;
+  display:grid; place-items:center; font-size:.78rem; font-weight:800; background:rgb(var(--accent-rgb) / .14); color:var(--accent); }
+.steps b { display:block; margin-bottom:.3rem; font-size:.92rem; } .steps p { margin:0 0 .45rem; color:var(--text-2); font-size:.85rem; }
+.tl { position:relative; display:flex; flex-direction:column; gap:1rem; padding-left:1.4rem; }
+.tl::before { content:""; position:absolute; left:6px; top:8px; bottom:8px; width:2px; background:var(--border); }
+.rel { position:relative; background:var(--surface); border:1px solid var(--border); border-radius:14px; padding:1rem 1.15rem; }
+.rel::before { content:""; position:absolute; left:-1.4rem; top:1.15rem; width:14px; height:14px; border-radius:50%; background:var(--surface); border:3px solid var(--border-3); }
+.rel.released::before { border-color:var(--low); } .rel.unreleased::before { border-color:var(--accent); } .rel.planned::before { border-style:dashed; }
+.rel.running { border-color:rgb(var(--accent-rgb) / .55); }
+.rh { display:flex; justify-content:space-between; gap:1rem; flex-wrap:wrap; align-items:baseline; }
+.rh h3 { margin:0; font-size:1.05rem; } .rh h3 span { color:var(--muted); font-weight:500; margin-left:.4rem; font-size:.9rem; }
+.badges { display:flex; gap:.35rem; flex-wrap:wrap; }
+.bdg { font-size:.64rem; font-weight:800; letter-spacing:.07em; text-transform:uppercase; padding:.18rem .55rem; border-radius:999px; background:var(--chip); color:var(--muted); }
+.bdg.released { background:rgb(var(--low-rgb) / .15); color:var(--low); } .bdg.unreleased, .bdg.run { background:rgb(var(--accent-rgb) / .14); color:var(--accent); }
+.bdg.planned { background:rgb(var(--med-rgb) / .14); color:var(--med-text); }
+.rel ul { margin:.6rem 0 .7rem; padding-left:1.1rem; color:var(--text-2); font-size:.86rem; line-height:1.55; }
+.rel .acts { display:flex; gap:.5rem; flex-wrap:wrap; align-items:center; }
+table.req { width:100%; border-collapse:collapse; font-size:.86rem; background:var(--surface); border:1px solid var(--border); border-radius:12px; overflow:hidden; }
+table.req th, table.req td { text-align:left; padding:.6rem .9rem; border-bottom:1px solid var(--border); } table.req th { width:28%; color:var(--muted); font-weight:600; }
+table.req tr:last-child th, table.req tr:last-child td { border-bottom:0; }
+.upd { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:1rem; }
+.upd > div { background:var(--surface); border:1px solid var(--border); border-radius:14px; padding:1rem 1.1rem; }
+.upd h3 { margin:0 0 .4rem; font-size:.95rem; } #chk { margin-top:.6rem; font-size:.85rem; }
+@media (max-width:860px) { .get, .upd { grid-template-columns:1fr; } }
+</style></head><body>
+""" + _TOPBAR + """
+<main class="wrap">
+  <div class="dhero"><div><h1>Download and versions</h1>
+    <p>Install NetSteg-Triage on another computer, pick a specific version for your evaluation, or check what changed. Everything below works without sending anything from this computer, except the optional update check.</p></div>
+    <div class="chips"><span class="vchip acc"><i></i>Running v{{ version }}</span>{% if latest %}<span class="vchip"><i></i>Latest release {{ latest.tag }}</span>{% endif %}</div></div>
+
+  <h2>Get it</h2>
+  <div class="get">
+    <div class="gcard main"><span class="ic">""" + icon("case") + """</span><h3>This exact copy</h3>
+      <p>A .zip of the source this server is running (v{{ version }}), built on this computer. Works offline and without GitHub access.</p>
+      {% if src %}<div class="meta">{{ src.files }} files · {{ src.size }}<br>SHA-256 <span class="mono">{{ src.sha256 }}</span></div>
+      <div class="acts"><a class="btn primary" href="/downloads/source.zip">Download .zip</a></div>
+      <div class="note">Only files tracked by git: never datasets, captures, trained models or accounts.</div>
+      {% else %}<div class="note">Not available: this copy was installed as a package, not from a project folder. Use GitHub or pip.</div>{% endif %}</div>
+    <div class="gcard"><span class="ic">""" + icon("code") + """</span><h3>From GitHub</h3>
+      <p>Latest tagged release{% if latest %} <b>{{ latest.tag }}</b> ({{ latest.date }}){% endif %} as an archive, or clone the repository.</p>
+      {% if latest %}<div class="acts"><a class="btn" href="{{ latest.urls.zip }}" target="_blank" rel="noopener">.zip</a><a class="btn" href="{{ latest.urls.tar }}" target="_blank" rel="noopener">.tar.gz</a>
+        <a class="btn" href="{{ repo }}/tags" target="_blank" rel="noopener">All tags</a></div>{% endif %}
+      <pre class="cmd">git clone {{ repo }}.git<button type="button">Copy</button></pre>
+      <div class="note">The repository is private: sign in to GitHub with an account that has access (Group 6 and reviewers).</div></div>
+    <div class="gcard"><span class="ic">""" + icon("scan") + """</span><h3>With pip</h3>
+      <p>Install straight into a Python environment, pinned to a version.</p>
+      {% if latest %}<pre class="cmd">{{ latest.urls.pip }}<button type="button">Copy</button></pre>{% endif %}
+      <pre class="cmd">pip install "git+{{ repo }}.git@main"<button type="button">Copy</button></pre>
+      <div class="note">Needs GitHub access (private repository). Add <span class="mono">[demo]</span> for the sample photos used by <span class="mono">netsteg demo</span>.</div></div>
+  </div>
+
+  <h2>Install on another computer</h2>
+  <div class="os">
+    <div class="tabs" role="tablist">{% for k, label in [('mac','macOS'), ('win','Windows'), ('linux','Linux')] %}<button type="button" role="tab" data-os="{{ k }}" class="{{ 'on' if loop.first else '' }}">{{ label }}</button>{% endfor %}</div>
+    {% for k in ['mac', 'win', 'linux'] %}<div class="pane" data-ospane="{{ k }}" {{ '' if loop.first else 'hidden' }}><ol class="steps">
+      <li><div><b>Install Python 3.11 or newer</b>
+        <p>{% if k == 'mac' %}From python.org, or with Homebrew:{% elif k == 'win' %}From python.org (tick "Add python.exe to PATH"), or:{% else %}Most distributions have it; otherwise:{% endif %}</p>
+        <pre class="cmd">{% if k == 'mac' %}brew install python@3.12{% elif k == 'win' %}winget install Python.Python.3.12{% else %}sudo apt install python3 python3-venv python3-pip{% endif %}<button type="button">Copy</button></pre></div></li>
+      <li><div><b>Unzip and open a terminal in the folder</b><p>Use the .zip from "This exact copy" or GitHub, or clone the repository.</p>
+        <pre class="cmd">cd NetSteg-Triage-{{ version }}<button type="button">Copy</button></pre></div></li>
+      <li><div><b>Create an environment and install</b>
+        <pre class="cmd">{% if k == 'win' %}py -3.12 -m venv .venv
+.venv\\Scripts\\activate{% else %}python3 -m venv .venv
+source .venv/bin/activate{% endif %}
+pip install -e ".[demo]"<button type="button">Copy</button></pre></div></li>
+      <li><div><b>Check it works</b><pre class="cmd">netsteg --version<button type="button">Copy</button></pre><p>It should print <span class="mono">netsteg {{ version }}</span>.</p></div></li>
+      <li><div><b>Run it</b><p>Build the demo once (about a minute), then open the scan portal in your browser.</p>
+        <pre class="cmd">netsteg demo --fresh
+netsteg scan<button type="button">Copy</button></pre></div></li>
+    </ol></div>{% endfor %}
+  </div>
+
+  <h2>Versions</h2>
+  <div class="tl">{% for r in releases %}
+    <article class="rel {{ r.status }} {{ 'running' if r.version == version else '' }}">
+      <div class="rh"><h3>v{{ r.version }}<span>{{ r.name }}</span></h3>
+        <div class="badges">{% if r.version == version %}<span class="bdg run">Running here</span>{% endif %}
+          {% if latest and r.tag == latest.tag %}<span class="bdg released">Latest release</span>{% endif %}
+          <span class="bdg {{ r.status }}">{{ {'released':'Released','unreleased':'Not tagged yet','planned':'Planned','milestone':'Milestone'}[r.status] }}</span>
+          <span class="bdg">{{ 'due ' if r.status == 'planned' else '' }}{{ r.date }}</span></div></div>
+      <ul>{% for h in r.highlights %}<li>{{ h }}</li>{% endfor %}</ul>
+      <div class="acts">{% if r.urls %}<a class="btn" href="{{ r.urls.zip }}" target="_blank" rel="noopener">Download .zip</a><a class="btn" href="{{ r.urls.page }}" target="_blank" rel="noopener">Browse on GitHub</a>
+        <pre class="cmd" style="flex:1;min-width:260px">{{ r.urls.pip }}<button type="button">Copy</button></pre>
+        {% elif r.version == version and src %}<a class="btn" href="/downloads/source.zip">Download this copy</a><span class="note">Tag it from a terminal with git tag to publish it.</span>
+        {% elif r.status == 'planned' %}<span class="note">Will be tagged at submission.</span>{% else %}<span class="note">Part of the history on main; no separate download.</span>{% endif %}</div>
+    </article>{% endfor %}
+  </div>
+
+  <h2>Update and check</h2>
+  <div class="upd">
+    <div><h3>Update an installed copy</h3><pre class="cmd">git pull
+pip install -e ".[demo]"<button type="button">Copy</button></pre><p class="note">Or switch to a specific version: <span class="mono">git checkout v0.9-demo</span>. Restart <span class="mono">netsteg scan</span> afterwards.</p></div>
+    <div><h3>Is there a newer version?</h3><p class="note">Asks GitHub for the list of tags. This is the only button on this page that contacts the internet (api.github.com).</p>
+      <button class="btn" id="chkBtn" type="button">Check GitHub now</button><div id="chk" class="note"></div></div>
+  </div>
+
+  <h2>Requirements</h2>
+  <table class="req">
+    <tr><th>Python</th><td>3.11 or newer</td></tr>
+    <tr><th>Systems</th><td>macOS 12+, Windows 10/11, Linux. Tested on macOS (Apple silicon) and Ubuntu in CI.</td></tr>
+    <tr><th>Memory and disk</th><td>4 GB RAM; about 1 GB for the environment and demo files</td></tr>
+    <tr><th>Installed with it</th><td>numpy, pillow, pandas, scikit-learn, matplotlib, jinja2, dpkt, segno (QR codes for MFA)</td></tr>
+    <tr><th>Optional</th><td><span class="mono">[demo]</span> scikit-image sample photos · Wireshark to view captures · an AI provider key or Ollama for the assistant's AI mode</td></tr>
+    <tr><th>Network</th><td>None needed to scan. Sign-in, scans and reports stay on the computer.</td></tr>
+  </table>
+</main>
+""" + _FOOTER + """
+<script>
+(function () {
+  document.querySelectorAll('.cmd button').forEach(function (b) {
+    b.addEventListener('click', function () {
+      var t = b.parentNode.firstChild.textContent.replace(/\\s+$/, '');
+      navigator.clipboard.writeText(t).then(function () { b.textContent = 'Copied'; setTimeout(function () { b.textContent = 'Copy'; }, 1400); });
+    });
+  });
+  document.querySelectorAll('.os .tabs button').forEach(function (b) {
+    b.addEventListener('click', function () {
+      document.querySelectorAll('.os .tabs button').forEach(function (x) { x.classList.toggle('on', x === b); });
+      document.querySelectorAll('[data-ospane]').forEach(function (p) { p.hidden = p.dataset.ospane !== b.dataset.os; });
+    });
+  });
+  var guess = /Win/.test(navigator.platform) ? 'win' : /Linux/.test(navigator.platform) ? 'linux' : 'mac';
+  var gb = document.querySelector('.os .tabs [data-os="' + guess + '"]'); if (gb) gb.click();
+  var have = {{ known_tags|tojson }}, cur = {{ version|tojson }};
+  document.getElementById('chkBtn').addEventListener('click', function () {
+    var out = document.getElementById('chk'); out.textContent = 'Checking…';
+    fetch('https://api.github.com/repos/{{ repo_slug }}/tags', { headers: { Accept: 'application/vnd.github+json' } })
+      .then(function (r) { if (r.status === 404) throw new Error('private'); if (!r.ok) throw new Error('http ' + r.status); return r.json(); })
+      .then(function (tags) {
+        var names = tags.map(function (t) { return t.name; }), fresh = names.filter(function (n) { return have.indexOf(n) < 0; });
+        out.innerHTML = fresh.length ? '<b>New on GitHub:</b> ' + fresh.map(function (n) { return n.replace(/[<>&]/g, ''); }).join(', ') + '. Run git pull to update.'
+          : 'You are up to date: no tags newer than the ones listed here (' + names.join(', ') + ').';
+      })
+      .catch(function (e) {
+        out.innerHTML = e.message === 'private' ? 'GitHub did not answer because the repository is private. <a href="{{ repo }}/tags" target="_blank" rel="noopener">Open the tags page</a> while signed in.'
+          : 'Could not reach GitHub (' + e.message + '). You may be offline.';
+      });
   });
 })();
 </script>

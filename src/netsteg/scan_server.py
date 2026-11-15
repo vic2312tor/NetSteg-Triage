@@ -871,6 +871,28 @@ def make_handler(session: ScanSession, users=None, sessions=None, allow_signup: 
                                             "hashes": ctx["hashes"], "layers": ctx["layers"],
                                             "decision": ctx["decision"], "history": ctx["history"]})
                 return self._send(200, wp.render(wp.FILE, active="", **session.file_context(a), **page_ctx).encode(), html_type)
+            if path == "/downloads":
+                from netsteg import releases as rel
+                root = rel.source_root()
+                src = None
+                if root is not None:
+                    data, digest, nfiles = rel.build_source_zip(root)
+                    src = {"sha256": digest, "files": nfiles, "size": f"{len(data) / 2**20:.1f} MB" if len(data) > 2**20 else f"{len(data) // 1024} KB"}
+                rows = [{**r, "urls": rel.archive_urls(r["tag"]) if r["tag"] else None} for r in rel.RELEASES]
+                latest = next(({**r, "urls": rel.archive_urls(r["tag"])} for r in rel.RELEASES if r["status"] == "released"), None)
+                return self._send(200, wp.render(wp.DOWNLOADS, active="downloads", releases=rows, latest=latest, src=src,
+                                                 known_tags=[r["tag"] for r in rel.RELEASES if r["tag"]], repo_slug=rel.REPO,
+                                                 **page_ctx).encode(), html_type)
+            if path == "/downloads/source.zip":
+                from netsteg import __version__
+                from netsteg import releases as rel
+                root = rel.source_root()
+                if root is None:
+                    return self._json(404, {"error": "this copy was installed as a package; download it from GitHub"})
+                data, digest, nfiles = rel.build_source_zip(root)
+                auth.audit(session.root, user, "source_download", version=__version__, sha256=digest, files=nfiles)
+                return self._send(200, data, "application/zip",
+                                  {"Content-Disposition": f'attachment; filename="NetSteg-Triage-{__version__}.zip"'})
             if path == "/evaluation":
                 return self._send(200, wp.render(wp.EVALUATION, active="eval", **session.evaluation_context(), **page_ctx).encode(), html_type)
             if path == "/network":

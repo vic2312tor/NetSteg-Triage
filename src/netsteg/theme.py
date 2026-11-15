@@ -129,6 +129,7 @@ _I = {
     "clock": '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
     "out": '<path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l5-5-5-5M15 12H4"/>',
     "chev": '<path d="M6 9l6 6 6-6"/>',
+    "download": '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>',
 }
 
 
@@ -141,7 +142,8 @@ _APP_ITEMS = [("/", "home", "scan", "Scan", "Images, captures or a whole folder"
               ("/dashboard", "dash", "list", "All results", "Ranked list of everything scanned"),
               ("/network", "net", "net", "Network view", "Who sent which image to whom"),
               ("/case", "case", "case", "Case report", "Printable summary with audit trail"),
-              ("/evaluation", "eval", "eval", "Evaluation", "Research questions and measured accuracy")]
+              ("/evaluation", "eval", "eval", "Evaluation", "Research questions and measured accuracy"),
+              ("/downloads", "downloads", "download", "Download and versions", "Install on another computer, release history")]
 
 APP_MENU = ('<details class="hmenu appmenu"><summary class="logo" aria-label="NetSteg menu">{{ logo|safe }}<span>NetSteg</span>'
             + icon("chev").replace("<svg", '<svg class="chev"') + '</summary>\n<div class="menu" role="menu">\n'
