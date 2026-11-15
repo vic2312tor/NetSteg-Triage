@@ -216,6 +216,8 @@ def run_experiment(covers: str | Path, out: str | Path, *, name: str = "experime
     t_start = time.time()
     out = Path(out)
     work = out / "work"
+    work.mkdir(parents=True, exist_ok=True)
+    (work / ".netsteg-generated").write_text("Made by netsteg experiment: deliberately created stego images.\n")
     workers = workers or max(1, (os.cpu_count() or 2) - 1)
     timings = {}
     log(f"NetSteg experiment '{name}': {count} covers from {covers}" + (f", test covers from {test_covers}" if test_covers else "")

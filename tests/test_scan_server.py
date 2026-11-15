@@ -317,3 +317,21 @@ def test_file_report_has_verdict_tab_and_json(tmp_path):
     finally:
         httpd.shutdown()
         httpd.server_close()
+
+
+def test_sweep_skips_netsteg_generated_folders(tmp_path):
+    from netsteg.scan_server import ScanSession, is_generated
+    home = tmp_path / "home"
+    (home / "photos").mkdir(parents=True)
+    (home / "NetSteg-Triage" / "demo_run" / "train").mkdir(parents=True)
+    (home / "NetSteg-Triage" / "results" / "bossbase" / "work").mkdir(parents=True)
+    ds = home / "data" / "dataset"
+    ds.mkdir(parents=True)
+    (ds / "dataset_summary.json").write_text("{}")
+    assert is_generated(home / "NetSteg-Triage" / "demo_run") and is_generated(ds)
+    assert is_generated(home / "NetSteg-Triage" / "results" / "bossbase" / "work")
+    assert not is_generated(home / "photos")
+    s = ScanSession(tmp_path / "s")
+    s.sweep_state = {"folders": 0}
+    seen = [p.parent.name for p in s._walk(home, False)]
+    assert s.sweep_state.get("skipped_generated") == 3 and seen == []

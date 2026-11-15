@@ -1069,7 +1069,7 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
         document.getElementById('sweepBar').parentNode.classList.toggle('done', !st.running);
         var t = document.getElementById('sweepText'); t.textContent = '';
         t.appendChild(document.createTextNode((st.running ? 'Sweeping ' : (st.cancelled ? 'Cancelled: ' : 'Done: ')) + st.root + ' (' + st.scan_type + ') · ' +
-          fmt(st.pngs_found) + ' PNGs found · ' + fmt(st.scanned) + ' scanned · ' + fmt(st.skipped_small) + ' too small · '));
+          fmt(st.pngs_found) + ' PNGs found · ' + fmt(st.scanned) + ' scanned · ' + fmt(st.skipped_small) + ' too small · ' + (st.skipped_generated ? fmt(st.skipped_generated) + ' NetSteg demo/experiment folders skipped · ' : '')));
         var hb = el('b', 'h', fmt(high) + ' high'); t.appendChild(hb);
         document.getElementById('sweepCur').textContent = st.running ? st.current : (st.finished ? 'Finished ' + st.finished.replace('T', ' ') + ' UTC' : '');
         document.getElementById('sweepCancel').hidden = !st.running;

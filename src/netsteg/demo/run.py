@@ -233,6 +233,7 @@ def run_demo(work: str | Path = "demo_run", covers_dir=None, fresh: bool = False
     if fresh and work.exists():
         shutil.rmtree(work)
     work.mkdir(parents=True, exist_ok=True)
+    (work / ".netsteg-generated").write_text("Made by netsteg demo: deliberately created stego images.\n")
     t0 = time.time()
     src = f"photos in {covers_dir}" if covers_dir else "scikit-image sample photos"
     log(f"NetSteg-Triage demo ({src}) -> {work}")

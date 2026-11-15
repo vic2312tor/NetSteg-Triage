@@ -42,6 +42,18 @@ SCAN_LABELS = {"quick": "Quick", "standard": "Standard", "deep": "Deep"}
 SKIP_DIRS = {"Library", "System", "Applications", "Program Files", "Program Files (x86)", "Windows", "AppData",
              "node_modules", "site-packages", "dist-packages", "__pycache__", "venv", ".venv", "Caches", "proc", "sys",
              "dev", "usr", "bin", "sbin", "opt", "snap"}
+# Folders NetSteg writes itself (demo builds, experiment work, generated datasets). They hold deliberately
+# made stego images, so a sweep of a home folder would otherwise "find" hundreds of them.
+GENERATED_DIRS = {"demo_run", "scan_session"}
+GENERATED_MARKER = ".netsteg-generated"
+
+
+def is_generated(folder: Path) -> bool:
+    return (folder.name in GENERATED_DIRS or (folder / GENERATED_MARKER).exists()
+            or (folder / "dataset_summary.json").exists()
+            or (folder.name == "work" and folder.parent.parent.name == "results"))
+
+
 SKIP_SUFFIXES = (".app", ".framework", ".bundle", ".photoslibrary", ".xcassets", ".appex", ".plugin")
 PCAP_MAGIC = (b"\xd4\xc3\xb2\xa1", b"\xa1\xb2\xc3\xd4", b"\x4d\x3c\xb2\xa1", b"\xa1\xb2\x3c\x4d", b"\x0a\x0d\x0d\x0a")
 
@@ -525,6 +537,9 @@ class ScanSession:
                     continue                                   # never sweep our own evidence copies
                 if not include_system and (d.startswith(".") or d in SKIP_DIRS or d.endswith(SKIP_SUFFIXES)):
                     continue
+                if not include_system and is_generated(full):
+                    self.sweep_state["skipped_generated"] = self.sweep_state.get("skipped_generated", 0) + 1
+                    continue                                   # NetSteg's own demo/experiment images
                 if os.path.islink(full):
                     continue
                 keep.append(d)
