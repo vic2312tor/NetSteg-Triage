@@ -611,7 +611,7 @@ class ScanSession:
         return out
 
 
-def make_handler(session: ScanSession, users=None, sessions=None, allow_signup: bool = True):
+def make_handler(session: ScanSession, users=None, sessions=None, allow_signup: bool = True, ai=None):
     """Request handler. With ``users`` (a non-empty UserStore) every page and API
     call needs a signed-in analyst; without it the page is open on this machine."""
     from netsteg import auth
@@ -802,6 +802,8 @@ def make_handler(session: ScanSession, users=None, sessions=None, allow_signup: 
                 if not login_required() or not user:
                     return self._redirect("/setup" if users is not None else "/")
                 return self._account(user)
+            if path == "/api/assistant":
+                return self._json(200, {"ai": ai.info() if ai is not None else None})
             if path == "/api/state":
                 return self._json(200, {"user": user, "login": login_required(), "can_setup": users is not None,
                                         "mfa": bool(users is not None and user and users.has_mfa(user)),
@@ -988,9 +990,12 @@ def make_handler(session: ScanSession, users=None, sessions=None, allow_signup: 
                 except json.JSONDecodeError:
                     return self._json(400, {"error": "bad request"})
                 sha = str(body.get("sha") or "")[:64] or None
-                with session.lock:
-                    r = Assistant(session).ask(str(body.get("q") or ""), sha)
-                auth.audit(session.root, user, "assistant_query", intent=r["intent"])
+                use_ai = ai is not None and bool(body.get("ai"))
+                hist = body.get("history") if isinstance(body.get("history"), list) else None
+                r = Assistant(session).ask(str(body.get("q") or ""), sha, ai=ai if use_ai else None, history=hist,
+                                           lock=session.lock)
+                auth.audit(session.root, user, "assistant_query", intent=r["intent"], mode=r["mode"],
+                           **({"ai_host": ai.host} if use_ai else {}))
                 return self._json(200, r)
             if path == "/api/reset":
                 if session.sweep_state.get("running"):
@@ -1060,14 +1065,14 @@ def default_model_files(work_dirs=("demo_run",)) -> tuple[str | None, str | None
 
 
 def serve(work="scan_session", model=None, thresholds=None, port=8765, open_browser=True,
-          allow_signup: bool = True) -> None:
+          allow_signup: bool = True, ai=None) -> None:
     from netsteg.auth import UserStore
 
     if model is None and thresholds is None:
         model, thresholds = default_model_files()
     session = ScanSession(work, model=model, thresholds=thresholds)
     users = UserStore(Path(work) / "users.json")
-    httpd = ThreadingHTTPServer(("127.0.0.1", port), make_handler(session, users, allow_signup=allow_signup))
+    httpd = ThreadingHTTPServer(("127.0.0.1", port), make_handler(session, users, allow_signup=allow_signup, ai=ai))
     url = f"http://127.0.0.1:{httpd.server_address[1]}/"
     print(f"NetSteg scan page: {url}")
     print(f"  {session.describe()}")
@@ -1077,6 +1082,10 @@ def serve(work="scan_session", model=None, thresholds=None, port=8765, open_brow
     else:
         print("  Sign-in is not set up yet: click \"Set up sign-in\" on the page "
               f"(or run: netsteg users add <name> --work {work})")
+    if ai is not None:
+        where = "on this computer" if ai.local else f"online at {ai.host}"
+        print(f"  Assistant AI mode available: {ai.model} {where}"
+              + (" (IPs and file names masked)" if ai.redact else "") + ". Analysts switch it on in the assistant.")
     if session.ml_note:
         print(f"  {session.ml_note}  (run `netsteg demo` once to train a model)")
     if not session.op_model:

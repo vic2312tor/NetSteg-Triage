@@ -320,14 +320,67 @@ class Assistant:
                 "what to review next, how a detection layer works, or how to use a feature.", [], SUGGEST_DEFAULT)
 
     # ---- router
-    def ask(self, question: str, ctx_sha: str | None = None) -> dict:
+    def ask(self, question: str, ctx_sha: str | None = None, ai=None, history: list | None = None, lock=None) -> dict:
+        """Answer offline; with ``ai`` (an AIClient), let the model write the answer from the same evidence.
+
+        ``lock`` guards reading the session; the (slow) network call to the model happens outside it.
+        """
+        from contextlib import nullcontext
         q = " ".join((question or "").lower().split())[:500]
-        if not q:
-            ans, links, sugg, intent = *self.greet(q), "greet"
-        else:
-            ans, links, sugg, intent = self._route(q, ctx_sha)
-        return {"answer": ans, "links": [{"label": a, "href": b} for a, b in links],
-                "suggest": sugg or SUGGEST_DEFAULT[:3], "intent": intent}
+        with lock or nullcontext():
+            if not q:
+                ans, links, sugg, intent = *self.greet(q), "greet"
+            else:
+                ans, links, sugg, intent = self._route(q, ctx_sha)
+            evidence = self.evidence(q, ctx_sha, ans) if ai is not None and q and intent != "greet" else ""
+            names = [str(a.get("filename") or "") for a in self.s.artifacts]
+        out = {"answer": ans, "links": [{"label": a, "href": b} for a, b in links],
+               "suggest": sugg or SUGGEST_DEFAULT[:3], "intent": intent, "mode": "offline"}
+        if ai is None or not q or intent == "greet":
+            return out
+        from netsteg.ai import SYSTEM, AIError, redact_text, unredact
+        msgs = [{"role": "system", "content": SYSTEM}]
+        for h in (history or [])[-6:]:
+            if isinstance(h, dict) and h.get("role") in ("user", "assistant") and isinstance(h.get("content"), str):
+                msgs.append({"role": h["role"], "content": h["content"][:1500]})
+        user = f"QUESTION: {question.strip()[:500]}\n\nEVIDENCE (from NetSteg, this session):\n{evidence}"
+        back = {}
+        if ai.redact:
+            stems = [Path(n).stem for n in names]          # "quarterly_chart" without .png, but not plain words like "data"
+            names += [Path(n).name for n in names] + [x for x in stems if re.search(r"[_\-\d]", x) or len(x) >= 10]
+            user, back = redact_text(user, names)
+            msgs = [{**m, "content": redact_text(m["content"], names)[0]} if m["role"] != "system" else m for m in msgs]
+        msgs.append({"role": "user", "content": user})
+        try:
+            text = ai.chat(msgs)
+        except AIError as exc:
+            out["note"] = f"AI unavailable ({exc}); this is the offline answer."
+            return out
+        out.update(answer=unredact(text, back) if back else text, mode="ai", model=ai.model, host=ai.host)
+        return out
+
+    def evidence(self, q: str, ctx_sha: str | None, offline_answer: str) -> str:
+        """Text the model may use: the offline answer plus session context. No images, payload bytes or account data."""
+        parts = [f"[Direct answer from the tool]\n{offline_answer}"]
+        if self.s.artifacts:
+            parts.append("[Session overview]\n" + self.overview(q)[0])
+            a = self.find(q, ctx_sha) or (next((x for x in self.s.artifacts if x["sha256"] == ctx_sha), None) if ctx_sha else None)
+            if a is not None:
+                parts.append("[File in question]\n" + self.explain(a)[0])
+                parts.append("[Carved payloads of that file]\n" + self.payload_of(a)[0])
+            if _has(q, r"network|exfil|leave|host|flow|sent|ip|traffic|inbound|outbound") or a is None:
+                net = self.network(q)[0]
+                if "No network flows" not in net:
+                    parts.append("[Network]\n" + net)
+            if _has(q, r"review|decid|left|first|priorit|queue"):
+                parts.append("[Review queue]\n" + self.first(q)[0])
+        if _has(q, r"accura|false|reliab|trust|good|benchmark|detect|miss|limit|blind"):
+            parts.append("[Measured accuracy]\n" + self.accuracy(q)[0])
+        concepts = [f"{t}: {b}" for k, pat in CONCEPT_KEYS if _has(q, pat) for t, b in [CONCEPTS[k]]]
+        if concepts:
+            parts.append("[Background]\n" + "\n".join(concepts))
+        text = "\n\n".join(parts)
+        return text[:9000]
 
     def _route(self, q, ctx_sha):
         a = self.find(q, ctx_sha)

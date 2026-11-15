@@ -319,3 +319,26 @@ Try: *What did you find?* · *What should I look at first?* · *Did anything lea
 *How do I add MFA?* On a file page, *this* means that file. Questions are logged to the audit
 trail by intent only, not by text.
 
+### AI mode (optional, open-weight models)
+
+For fuller, conversational answers the assistant can use an open-weight model through any
+OpenAI-compatible API. It stays **off** unless you start the server with `--ai`:
+
+```bash
+export GROQ_API_KEY=gsk_...                 # free key from console.groq.com (never commit it)
+netsteg scan --ai groq                       # openai/gpt-oss-120b on Groq
+netsteg scan --ai groq --ai-redact           # mask IP addresses and file names before sending
+netsteg scan --ai ollama                     # fully private: a model on this Mac (ollama pull llama3.1)
+netsteg scan --ai openrouter --ai-model <model>    # or huggingface, or --ai-url for any compatible service
+```
+
+How it stays trustworthy:
+
+* The offline engine still finds the evidence; the model only gets that text and is told to answer
+  from it alone. Evidence links come from NetSteg, never from the model.
+* Only text leaves the computer (question, file names, scores, findings, flow addresses). Never
+  images, payload bytes, the audit log or account data. `--ai-redact` masks names and addresses too.
+* The assistant shows which model answered and where it runs; an **AI** switch in its header turns
+  it off per browser. Any error or timeout falls back to the offline answer.
+* Each question is audited with its mode (and the AI host), not its text.
+

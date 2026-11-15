@@ -258,6 +258,15 @@ ASSISTANT_WIDGET = r"""
 .nsa form input:focus { outline:none; border-color:var(--accent); box-shadow:0 0 0 3px rgb(var(--accent-rgb) / .15); }
 .nsa form button { width:40px; border-radius:10px; border:0; background:var(--accent-2); color:var(--on-accent); cursor:pointer; display:grid; place-items:center; }
 .nsa form button svg { width:18px; height:18px; }
+.nsa .aisw { display:flex; align-items:center; gap:.4rem; font-size:.72rem; font-weight:700; color:var(--muted); cursor:pointer; padding:.25rem .4rem; border-radius:999px; }
+.nsa .aisw input { position:absolute; opacity:0; width:0; height:0; }
+.nsa .aisw .tg { width:30px; height:17px; border-radius:999px; background:var(--border-3); position:relative; transition:background .15s; }
+.nsa .aisw .tg::after { content:""; position:absolute; top:2px; left:2px; width:13px; height:13px; border-radius:50%; background:#fff; transition:transform .15s; }
+.nsa .aisw input:checked + .tg { background:var(--accent-2); } .nsa .aisw input:checked + .tg::after { transform:translateX(13px); }
+.nsa .aisw input:focus-visible + .tg { outline:2px solid var(--accent); outline-offset:2px; }
+.nsa .tag { display:block; font-size:.64rem; font-weight:700; letter-spacing:.06em; text-transform:uppercase; color:var(--muted); margin-top:.45rem; }
+.nsa .tag.ai { color:var(--accent); }
+.nsa .notice { font-size:.74rem; color:var(--text-2); background:rgb(var(--med-rgb) / .1); border:1px solid rgb(var(--med-rgb) / .35); border-radius:10px; padding:.5rem .65rem; }
 .nsa .foot { font-size:.68rem; color:var(--muted); text-align:center; padding:0 .8rem .55rem; }
 @media print { .nsa, .nsa-fab { display:none !important; } }
 </style>
@@ -266,14 +275,15 @@ ASSISTANT_WIDGET = r"""
   Ask NetSteg <kbd id="nsaKey">Ctrl J</kbd></button>
 <section class="nsa" id="nsa" role="dialog" aria-label="NetSteg assistant" hidden>
   <header><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5M9 11h4M11 9v4"/></svg></span>
-    <div><b>NetSteg Assistant</b><small><i></i>Offline · answers from this session's evidence</small></div><span class="sp"></span>
+    <div><b>NetSteg Assistant</b><small id="nsaMode"><i></i>Offline · answers from this session's evidence</small></div><span class="sp"></span>
+    <label class="aisw" id="nsaAiSw" hidden title=""><input type="checkbox" id="nsaAi"><span class="tg"></span>AI</label>
     <button type="button" id="nsaClear" title="Clear conversation">Clear</button>
     <button type="button" id="nsaClose" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></header>
   <div class="log" id="nsaLog" aria-live="polite"></div>
   <div class="chips" id="nsaChips"></div>
   <form id="nsaForm" autocomplete="off"><input id="nsaIn" maxlength="500" placeholder="Ask about a file, the network, a layer…" aria-label="Question">
     <button type="submit" aria-label="Send"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button></form>
-  <div class="foot">No AI service and no internet: every answer is built from data on this computer.</div>
+  <div class="foot" id="nsaFoot">No AI service and no internet: every answer is built from data on this computer.</div>
 </section>
 <script>
 (function () {
@@ -283,6 +293,25 @@ ASSISTANT_WIDGET = r"""
   if (/Mac|iPhone|iPad/.test(navigator.platform)) document.getElementById('nsaKey').textContent = '⌘J';
   var m = location.pathname.match(/^\/file\/([0-9a-f]{64})/), SHA = m ? m[1] : null, KEY = 'netsteg:assistant';
   var hist = []; try { hist = JSON.parse(sessionStorage.getItem(KEY) || '[]'); } catch (e) {}
+  var AI = null, aiOn = false, sw = document.getElementById('nsaAi');
+  try { aiOn = localStorage.getItem('netsteg:ai') !== 'off'; } catch (e) { aiOn = true; }
+  function mode() {
+    var on = AI && aiOn, m = document.getElementById('nsaMode'), f = document.getElementById('nsaFoot');
+    m.innerHTML = on ? '<i></i>AI · ' + esc(AI.model) + (AI.local ? ' on this computer' : ' via ' + esc(AI.host)) : "<i></i>Offline · answers from this session's evidence";
+    f.textContent = on ? (AI.local ? 'The model runs on this computer. Answers are written from the evidence NetSteg finds.'
+        : 'AI mode sends your question and a text summary of the findings to ' + AI.host + (AI.redact ? ' (IPs and file names masked)' : '') + '. Images, payloads and accounts never leave.')
+      : 'No AI service and no internet: every answer is built from data on this computer.';
+  }
+  fetch('/api/assistant').then(function (r) { return r.ok ? r.json() : null; }).then(function (d) {
+    if (!d || !d.ai) return;
+    AI = d.ai; sw.checked = aiOn; var l = document.getElementById('nsaAiSw'); l.hidden = false;
+    l.title = 'Use ' + AI.model + (AI.local ? ' (on this computer)' : ' at ' + AI.host) + ' to write answers'; mode();
+  }).catch(function () {});
+  sw.addEventListener('change', function () {
+    aiOn = sw.checked; try { localStorage.setItem('netsteg:ai', aiOn ? 'on' : 'off'); } catch (e) {} mode();
+    if (aiOn && AI && !AI.local) add('notice', 'AI mode is on. Your questions and a text summary of the findings (file names, scores, addresses' +
+      (AI.redact ? ', masked' : '') + ') are sent to ' + AI.host + '. Images, payload bytes, hashes and account data are never sent. Switch off for fully offline answers.');
+  });
   function save() { try { sessionStorage.setItem(KEY, JSON.stringify(hist.slice(-40))); } catch (e) {} }
   function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function md(t) {
@@ -296,7 +325,7 @@ ASSISTANT_WIDGET = r"""
   }
   function add(role, text, links) {
     var d = document.createElement('div'); d.className = 'msg ' + role;
-    d.innerHTML = role === 'me' ? esc(text) : md(text);
+    d.innerHTML = role === 'me' || role === 'notice' ? esc(text) : md(text);
     if (links && links.length) {
       var l = document.createElement('div'); l.className = 'links';
       links.forEach(function (k) { if (!/^\/(?!\/)/.test(k.href)) return; var a = document.createElement('a'); a.href = k.href; a.textContent = k.label; l.appendChild(a); });
@@ -309,13 +338,22 @@ ASSISTANT_WIDGET = r"""
     (list || []).slice(0, 4).forEach(function (s) { var b = document.createElement('button'); b.type = 'button'; b.textContent = s;
       b.addEventListener('click', function () { ask(s); }); chips.appendChild(b); });
   }
+  function tag(d, r) {
+    var t = document.createElement('span'); t.className = 'tag' + (r.mode === 'ai' ? ' ai' : '');
+    t.textContent = r.mode === 'ai' ? 'AI · ' + r.model + ' · from NetSteg evidence' : (r.note ? r.note : 'Offline · from NetSteg evidence');
+    d.appendChild(t);
+  }
   function ask(q) {
     q = (q || '').trim(); if (!q) return;
     add('me', q); hist.push({ r: 'me', t: q }); save(); inp.value = ''; setChips([]);
     var t = document.createElement('div'); t.className = 'msg bot typing'; t.innerHTML = '<span></span><span></span><span></span>'; log.appendChild(t); log.scrollTop = log.scrollHeight;
-    fetch('/api/assistant', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ q: q, sha: SHA }) })
+    var past = hist.slice(-7, -1).filter(function (h) { return h.r === 'me' || h.r === 'bot'; })
+      .map(function (h) { return { role: h.r === 'me' ? 'user' : 'assistant', content: h.t }; });
+    fetch('/api/assistant', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ q: q, sha: SHA, ai: !!(AI && aiOn), history: past }) })
       .then(function (r) { if (r.status === 401) throw new Error('auth'); return r.json(); })
-      .then(function (d) { t.remove(); add('bot', d.answer, d.links); hist.push({ r: 'bot', t: d.answer, l: d.links }); save(); setChips(d.suggest); })
+      .then(function (d) { t.remove(); var m = add('bot', d.answer, d.links); if (AI) tag(m, d);
+        hist.push({ r: 'bot', t: d.answer, l: d.links }); save(); setChips(d.suggest); })
       .catch(function (e) { t.remove(); add('bot', e.message === 'auth' ? 'Your session has ended. Sign in again to use the assistant.' : 'Something went wrong. Try again.'); });
   }
   function greet() {
@@ -325,8 +363,13 @@ ASSISTANT_WIDGET = r"""
     setChips(SHA ? ['Why was this flagged?', 'What is hidden in it?', 'What should I look at first?', 'What is rule 2b?']
                  : ['What did you find?', 'What should I look at first?', 'Did anything leave the network?', 'How accurate is this?']);
   }
+  var noticed = false;
   function open() { box.hidden = false; fab.hidden = true;
+    if (AI && aiOn && !AI.local && !noticed) { try { noticed = sessionStorage.getItem('netsteg:ai-notice') === '1'; } catch (e) {} }
     if (!log.childElementCount) { if (hist.length) { hist.forEach(function (h) { add(h.r, h.t, h.l); }); log.scrollTop = log.scrollHeight; setChips(SHA ? ['Why was this flagged?', 'What is hidden in it?'] : ['What did you find?', 'What should I look at first?']); } else greet(); }
+    if (AI && aiOn && !AI.local && !noticed) { noticed = true; try { sessionStorage.setItem('netsteg:ai-notice', '1'); } catch (e) {}
+      add('notice', 'AI mode is on: your questions and a text summary of the findings are sent to ' + AI.host + (AI.redact ? ' (IPs and file names masked)' : '') +
+        '. Images, payload bytes, hashes and account data are never sent. Use the AI switch above for fully offline answers.'); }
     setTimeout(function () { inp.focus(); }, 30); }
   function close() { box.hidden = true; fab.hidden = false; fab.focus(); }
   fab.addEventListener('click', open);

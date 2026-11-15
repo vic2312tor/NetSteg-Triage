@@ -158,8 +158,10 @@ def _demo(args) -> int:
 
 def _scan(args) -> int:
     from netsteg.scan_server import serve
+    from netsteg.ai import AIClient
+    ai = AIClient.from_settings(args.ai, args.ai_url, args.ai_model, redact=args.ai_redact)
     serve(args.work, model=args.model, thresholds=args.thresholds, port=args.port,
-          open_browser=not args.no_browser, allow_signup=not args.no_signup)
+          open_browser=not args.no_browser, allow_signup=not args.no_signup, ai=ai)
     return 0
 
 
@@ -322,6 +324,12 @@ def main(argv=None) -> int:
     sc.add_argument("--no-browser", action="store_true", help="do not open the browser automatically")
     sc.add_argument("--no-signup", action="store_true",
                     help="hide 'Create an account' on the sign-in page; only `netsteg users add` creates accounts")
+    sc.add_argument("--ai", metavar="PROVIDER", choices=("groq", "openrouter", "huggingface", "ollama"),
+                    help="let the assistant use an open-weight AI model: groq, openrouter, huggingface (online, key from "
+                         "GROQ_API_KEY / OPENROUTER_API_KEY / HF_TOKEN) or ollama (on this computer). Off by default")
+    sc.add_argument("--ai-model", help="model name for --ai (default: openai/gpt-oss-120b online, llama3.1 for ollama)")
+    sc.add_argument("--ai-url", help="any OpenAI-compatible base URL instead of a preset (key from NETSTEG_AI_KEY)")
+    sc.add_argument("--ai-redact", action="store_true", help="mask IP addresses and file names before anything is sent to the AI")
     sc.set_defaults(func=_scan)
 
     us = sub.add_parser("users", help="manage analyst accounts for `netsteg scan` (sign-in is required once one exists)")
