@@ -1,66 +1,60 @@
 # Demo run-of-show (Wed 18 Nov 2026)
 
-About 9 minutes, presented by Victor alone. One laptop; no network needed (AI mode optional).
+About 10 minutes, presented by Victor. One laptop. No network needed (AI mode optional).
+The demo is the final product: everything below happens in one scan portal, started by one command.
 
-## Before the session (the night before)
+## The night before
 
 ```bash
 git pull && pip install -e ".[demo]"
-netsteg demo --fresh          # ~45 s: trains, fits thresholds, builds the capture
+netsteg demo --fresh --portal        # ~45 s to build, then the portal opens at http://127.0.0.1:8765
 ```
 
-Check the last lines read `recovered 16/16`, `8/9 flagged` and `clean images flagged: 0/7`. Open
-`demo_run/triage/report.html` in a browser tab and leave it open. Optionally open
-`demo_run/capture/demo_traffic.pcap` in Wireshark in a second window.
+Check the terminal says `recovered 16/16`, `8/9 flagged` and `clean images flagged: 0/7`, and the
+portal says `17 files loaded`. Sign in (your account is copied from `scan_session`; if the page shows
+**Set up sign-in**, create your account there). Leave it running, or stop with Ctrl+C and on the day run:
 
-## Live
+```bash
+netsteg demo --portal                # reuses everything, opens in ~3 s
+```
 
-| Time | Who | What to show | What to say |
-|---|---|---|---|
-| 0:00 | Victor | Wireshark on `demo_traffic.pcap` | "An office network: web downloads and an upload, mail with attachments, FTP, a Windows file share. 16 images, 9 of them hide data. Which ones?" |
-| 1:00 | Victor | `netsteg demo` (cached, ~3 s) | "One command carves every image out of the traffic, runs three layers of detection and ranks them." |
-| 2:00 | Victor | The scorecard in the terminal | Walk the table top to bottom: the truth column is ground truth the tool never saw. |
-| 3:30 | Victor | `report.html`: click **High Suspicion**, then row #1; press ↓ to step through, **E** to escalate | The analyst view: click any image to see it, every layer's score against where it fires, source → destination and the SHA-256 for chain of custody. Escalate or dismiss, then **Export decisions (CSV)**. |
-| 5:00 | Victor | Rows 3–5 (structural) | "Data after the image end, a private chunk, a big text chunk: decisive on their own, caught every time, including inside an HTTP upload." |
-| 6:00 | Victor | **Show answer key**, click `badge_template.png` (clean), then row #9 | Chi-square fired on this clean image, but it is **Held**: chi-square and the ML model only count when RS or SPA agree. That one rule cut clean images flagged High from 10% to under 1% on our held-out benchmark. Row #9: two-bit LSB at 0.2 bpp is missed; LSB matching at 0.1 bpp is only Medium. "We measured this on 1,320 held-out images; it's in docs/accuracy.md." |
-| 6:45 | Victor | `netsteg scan` in a second terminal; drop a stego PNG with **Quick** (LOW, pixels not tested), then again with **Deep** (HIGH) | "Quick checks the file structure in milliseconds; Deep runs every layer. Same file, different depth." |
-| 7:00 | Victor | Same file: **Visual** tab (bit 0 is pure noise, bit 7 is the picture), **Payload** tab on an image with a ZIP after IEND (`secret_plan.txt` listed, hex view, download), then **Case report** → Print | "Detection says *something* is hidden; these views show *where* and *what*, map it to MITRE ATT&CK, and hand the case file to whoever acts on it." |
-| 7:30 | Victor | **Network** (exfil flows dashed red, click the FTP flow) → on a clean image, **Limits** → *Run the test* → **Evaluation** | "Where it went, how little we can catch, and how we know: LSB matching is our honest blind spot, and the audit log is hash-chained so the record itself is evidence." |
-| 8:15 | Victor | **Ask NetSteg** (⌘J): *Did anything leave the network?*, then *What is hidden in quarterly_chart?* | "An assistant that never leaves the machine: every answer comes from the evidence, with links to it." |
-| 8:45 | Victor | Close | Results on BOSSbase/RAISE come in the report; what's next. |
+Also prepare:
 
-## What the numbers mean (say it if asked)
+* `~/Desktop/demo-sweep`: about 20 of your own screenshots plus `zip_after_iend.png`.
+* `demo_run/capture/demo_traffic.pcap` open in Wireshark (optional, for the opening).
+* Your phone's authenticator app, if two-factor sign-in is on.
 
-* **Thresholds** are set so each layer fires on about 1% of clean images, fitted on
-  photos different from the ones in the capture. On new photos the real rate drifts
-  (research question 4); rule 2b keeps that drift from becoming false alarms.
-* **Accuracy** (docs/accuracy.md): on 1,320 held-out images, clean images flagged High
-  fell from 10% to 0.8%, and detection at a 1% false-alarm rate rose from 31% to 54%.
-* **Layer 3 (ML)** scores ~0.89 ROC-AUC on its own training photos but rarely fires
-  on unseen photos. That is the cover-source mismatch the project studies, not a bug.
-* **This is a demonstration**, on scikit-image sample photos. The measured results
-  are from the evaluation on BOSSbase/RAISE.
+## Live (one path through the product)
+
+| Time | Show | Say |
+|---|---|---|
+| 0:00 | Wireshark on `demo_traffic.pcap` (or skip) | "After an incident you have a capture like this: web, mail, FTP, a Windows file share. 16 images. 9 hide data. Which ones?" |
+| 0:45 | **Sign in** (password, then the 6-digit code from your phone) | "Every action is recorded under my name: chain of custody starts at sign-in." |
+| 1:15 | **Scan page** → recent scans; then **Results** (logo menu → All results) | "One command carved every image out of the traffic and ranked them. 17 files: the 16 from the capture plus one I'll come back to." |
+| 2:00 | Click **#1 scan_0007.png** → **Verdict** tab | Read the headline. "RS and SPA both estimate about 40% of the lowest bits replaced, about 9.5 KB. It left the network over FTP, so ATT&CK T1048.003, exfiltration." |
+| 3:00 | **Visual** tab: bit 0, then bit 7 | "Bit 0 of a normal photo still shows the picture. Here it is pure noise. That is the hidden data, visible." |
+| 3:30 | Back to Results → **quarterly_chart.png** → **Payload** tab | "No pixel tricks here: a ZIP glued after the end of the image. The tool opens it: `secret_plan.txt`. Downloads are logged." |
+| 4:15 | **Network** (logo menu) | "Who sent what to whom. Red dashes are flagged images leaving our network: two of them." Click the FTP flow. |
+| 5:00 | Back to Results: **thumb_1187.png** (Medium), **floorplan_b2.png** (Low, missed) | "Honest limits: ±1 embedding at 0.1 bpp is only Medium, two-bit at 0.2 bpp is missed. That matches what we measured." |
+| 5:30 | On a clean file → **Limits** tab → **Run the test** | "How little can it catch in *this* image? LSB replacement from about 0.2 bpp; LSB matching never. Measured live on the evidence itself." |
+| 6:15 | **Evaluation** (logo menu) | "Measured on 1,000 BOSSbase images: 1% false alarms, structural hiding 100%, LSB replacement 99% from 0.2 bpp. On new cameras (RAISE) ranking holds but false alarms rise to 4%; recalibrating is a trade-off. Carving: 100% of 320 images byte-exact, 90% with 0.1% packet loss." |
+| 7:15 | **Ask NetSteg** (⌘J): *Did anything leave the network?*, then *How accurate is this?* | "An assistant that answers from the evidence on this machine, with links. Nothing leaves the laptop unless I switch AI mode on." |
+| 8:00 | Escalate scan_0007 (press **E**, add a note) → **Case report** (logo menu) → **Print or save as PDF** | "The decision goes into a hash-chained audit log; the case report verifies the chain and is ready for the file." |
+| 8:45 | **Scan** → FOLDER tab → `~/Desktop/demo-sweep`, Deep, Start | "Point it at a folder, or a whole computer. NetSteg skips its own test data." |
+| 9:30 | Close | "Leads, not verdicts: the tool decides where an investigator spends time first, and says how far to trust each lead." |
 
 ## If something goes wrong
 
-* `netsteg: command not found`: `python -m netsteg.cli demo`.
-* Missing scikit-image: `pip install scikit-image`, or `netsteg demo --covers <folder of photos>`.
-* Anything else: the folder from the night before already holds the report; open it.
+* `netsteg: command not found`: `python -m netsteg.cli demo --portal`.
+* Port busy: an old server is running. Ctrl+C it, or add `--port 8766`.
+* The portal shows everything as High: it was started without the model. Use `netsteg demo --portal`, not plain `netsteg scan`.
+* Anything else: `demo_run/triage/report.html` is a self-contained report of the same capture; open it.
 
-## Solo presenting tips
+## Likely questions (one-line answers)
 
-* Keep two windows: the terminal (left) and the browser on `netsteg scan` (right). Pre-open
-  `report.html`, the Evaluation page and one file's Verdict tab in browser tabs.
-* Say the headline numbers once, early: **1% false alarms on BOSSbase, structural hiding 100%,
-  LSB replacement 99% from 0.2 bpp, LSB matching is the blind spot.**
-* If something fails live, switch to the pre-opened tab and keep talking; never debug on stage.
-* Likely questions and the one-line answers:
-  - *How accurate is it?* 1.0% of clean BOSSbase images flagged (0.3% High); 33% of pixel stego
-    caught at 1% false alarms, 99–100% for LSB replacement at 0.2 bpp or more.
-  - *What can it not detect?* LSB matching (±1): 1–6%. It leaves no pairs fingerprint.
-  - *Does it work on other cameras?* Ranking holds (AUC 0.82 on RAISE), false alarms rise from
-    1% to 4%; refitting thresholds fixes that but costs detection at 0.2 bpp. Measured, not assumed.
-  - *Why combine layers if SPA alone is better?* Coverage (structural hiding is invisible to pixel
-    tests) and false-alarm control (rule 2b: 3.7% → 1.0%). Better weighting is future work.
-  - *Is the evidence trustworthy?* Captures are hashed at intake, every artifact carries its
-    SHA-256, and the audit log is hash-chained and verified in the case report.
+* *How accurate is it?* 1.0% of clean BOSSbase images flagged (0.3% High); 99–100% of LSB replacement at 0.2 bpp or more; structural hiding 100%.
+* *What can it not detect?* LSB matching (±1): 1–6%. It leaves no pairs fingerprint.
+* *Does it work on other cameras?* Ranking holds (AUC 0.82 on RAISE); false alarms rise from 1% to 4%. Refitting thresholds fixes that but costs detection at 0.2 bpp.
+* *Why combine layers if SPA alone is better?* Coverage (structural hiding is invisible to pixel tests) and false-alarm control (rule 2b: 3.7% → 1.0%).
+* *Can you trust the evidence?* Captures are hashed at intake, every artifact carries its SHA-256, and the audit log is hash-chained and verified in the case report.
+* *What about lost packets?* 100% byte-exact on clean traffic, 90% at 0.1% loss; one missing packet breaks a whole file, so recovery falls fast after that.

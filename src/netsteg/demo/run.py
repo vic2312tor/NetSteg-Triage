@@ -259,3 +259,49 @@ def run_demo(work: str | Path = "demo_run", covers_dir=None, fresh: bool = False
                 "thresholds": str(thresholds), "run_dir": str(run_dir), "summary": summary})
     (work / "demo_result.json").write_text(json.dumps({**out, "rows": sc["rows"]}, indent=2, default=str) + "\n")
     return out
+
+
+# ----------------------------------------------------------------------------- portal
+def hidden_zip_sample(seed: int = 7) -> bytes:
+    """A real photo crop with a ZIP (secret_plan.txt) appended after IEND: the Payload tab's showcase."""
+    import io
+    import zipfile
+
+    rng = np.random.default_rng(seed)
+    name, im = ph.photos("demo", None)[0]
+    png = ph.png_bytes(ph.crops(im, 1, rng)[0])
+    z = io.BytesIO()
+    with zipfile.ZipFile(z, "w", zipfile.ZIP_DEFLATED) as f:
+        f.writestr("secret_plan.txt", "Q4 acquisition target list. Move files to the drop server Friday 02:00.\n" * 20)
+        f.writestr("contacts.csv", "name,role\nA. Doe,finance\nB. Roe,legal\n")
+    return png + z.getvalue()
+
+
+def prepare_portal(work: str | Path = "demo_run", log=_log) -> Path:
+    """Load the demo capture and a hidden-ZIP sample into a scan session under ``work/portal``.
+
+    Reuses an analyst account from ./scan_session if the portal has none, so the same
+    sign-in (and two-factor setup) works in the demo.
+    """
+    import shutil
+
+    from netsteg.scan_server import ScanSession
+
+    work = Path(work)
+    portal = work / "portal"
+    model, thr = work / "model" / "layer3.joblib", work / "model" / "thresholds.json"
+    pcap = work / "capture" / "demo_traffic.pcap"
+    if not pcap.exists():
+        raise FileNotFoundError(f"{pcap} is missing: run `netsteg demo` first")
+    users = Path("scan_session") / "users.json"
+    if users.exists() and not (portal / "users.json").exists():
+        portal.mkdir(parents=True, exist_ok=True)
+        shutil.copy(users, portal / "users.json")
+    s = ScanSession(portal, model=str(model) if model.exists() else None, thresholds=str(thr) if thr.exists() else None)
+    if not s.artifacts:
+        log("Loading the demo into the scan portal…")
+        depth = "deep" if s.ml is not None else "standard"       # deep needs the trained model
+        s.scan("demo_traffic.pcap", pcap.read_bytes(), scan_type=depth)
+        s.scan("quarterly_chart.png", hidden_zip_sample(), scan_type=depth)
+        log(f"  {len(s.artifacts)} files loaded: the 16 images carved from the capture + quarterly_chart.png (ZIP after IEND)")
+    return portal

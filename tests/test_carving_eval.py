@@ -24,3 +24,17 @@ def test_impair_drops_only_data_segments(tmp_path):
     pcap, _ = demo.build_capture(tmp_path, seed=1, log=lambda m: None)
     st = impair(pcap, tmp_path / "x.pcap", loss=1.0)
     assert st["dropped"] > 0 and st["kept"] == st["frames"] - st["dropped"] and st["kept"] > 0   # handshakes stay
+
+
+def test_demo_portal_loads_capture_and_hidden_zip(tmp_path):
+    from netsteg.demo import run as demo
+    from netsteg.demo.run import hidden_zip_sample, prepare_portal
+    from netsteg.scan_server import ScanSession
+    work = tmp_path / "demo_run"
+    demo.build_capture(work, seed=3, log=lambda m: None)
+    assert b"secret_plan.txt" in hidden_zip_sample()
+    portal = prepare_portal(work, log=lambda m: None)
+    s = ScanSession(portal)
+    names = [a["filename"] for a in s.artifacts]
+    assert len(names) == 17 and "quarterly_chart.png" in names
+    assert prepare_portal(work, log=lambda m: None) == portal and len(ScanSession(portal).artifacts) == 17   # reused
