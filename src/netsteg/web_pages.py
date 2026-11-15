@@ -13,7 +13,7 @@ from pathlib import Path
 
 from jinja2 import ChainableUndefined, Environment
 
-from netsteg.theme import THEME_CSS, THEME_HEAD, THEME_SWITCH, logo
+from netsteg.theme import APP_MENU, ASSISTANT_WIDGET, MENU_CSS, MENU_JS, THEME_CSS, THEME_HEAD, THEME_SWITCH, USER_MENU, icon, logo
 
 LAYER_INFO = {
     "structural": ("Structural", "Layer 1", "PNG structure: data after IEND, private or oversized chunks, CRC errors"),
@@ -27,7 +27,7 @@ LAYER_ORDER = ["structural", "chi_square", "rs", "spa", "ml"]
 # Artifacts differ by source (upload, capture, disk), so a missing field renders empty.
 _ENV = Environment(autoescape=True, undefined=ChainableUndefined)
 
-_BASE_CSS = THEME_CSS + r"""
+_BASE_CSS = THEME_CSS + MENU_CSS + r"""
 
 * { box-sizing:border-box; }
 html { font-size:clamp(15px, calc(8px + .5vw), 18px); }
@@ -79,22 +79,17 @@ _LOGO = logo(28)
 
 _TOPBAR = """
 <div class="topbar">
-  <a class="logo" href="/">{{ logo|safe }}<span>NetSteg</span></a>
+  """ + APP_MENU + """
   <form class="topsearch" action="/search" method="get" role="search">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
     <input name="q" value="{{ q }}" placeholder="SHA-256, SHA-1, MD5, artifact ID or file name" aria-label="Search" autocomplete="off" spellcheck="false">
   </form>
   <nav class="nav">
-    <a href="/" class="{{ 'on' if active == 'home' else '' }}">Scan</a>
-    <a href="/dashboard" class="{{ 'on' if active == 'dash' else '' }}">All results</a>
-    <a href="/case" class="{{ 'on' if active == 'case' else '' }}">Case report</a>
     {{ theme_switch|safe }}
-    <a href="/support" class="{{ 'on' if active == 'support' else '' }}">Support</a>
-    {% if user %}<span class="who"><span class="avatar">{{ user[0] }}</span>{{ user }}</span>
-    <form method="post" action="/logout" style="margin:0"><button class="btn" type="submit">Sign out</button></form>
-    {% elif can_setup %}<a class="btn outline" href="/setup">Set up sign-in</a>{% endif %}
+    """ + USER_MENU + """
   </nav>
 </div>
+""" + MENU_JS + """
 """
 
 _FOOTER = """
@@ -102,13 +97,14 @@ _FOOTER = """
   <div class="fwrap">
     <div class="fbrand">{{ logo|safe }}<b>NETSTEG</b>
       <p>Find the hidden payload before it finds you. Layered steganalysis of images and network captures, run entirely on this computer.</p></div>
-    <div class="fcol"><h4>Product</h4><a href="/">Scan a file</a><a href="/?tab=search">Search by hash</a><a href="/?tab=folder">Sweep a folder</a><a href="/dashboard">All results</a><a href="/case">Case report</a></div>
+    <div class="fcol"><h4>Product</h4><a href="/">Scan a file</a><a href="/?tab=search">Search by hash</a><a href="/?tab=folder">Sweep a folder</a><a href="/dashboard">All results</a><a href="/network">Network view</a><a href="/case">Case report</a><a href="/evaluation">Evaluation</a><a href="/downloads">Download and versions</a></div>
     <div class="fcol"><h4>Help</h4><a href="/support">Support</a><a href="/support#start">Getting started</a><a href="/support#faq">FAQ</a><a href="{{ repo }}/issues/new" target="_blank" rel="noopener">Report a problem</a></div>
     <div class="fcol"><h4>Project</h4><a href="{{ repo }}" target="_blank" rel="noopener">Source on GitHub</a><span>M.S. Cybersecurity Capstone</span><span>Group 6 · Fall 2026</span></div>
   </div>
   <div class="fbottom"><div><span>© 2026 NetSteg-Triage · v{{ version }}</span>
     <span><span class="dot"></span>Running locally{% if describe %} · {{ describe }}{% endif %}</span></div></div>
 </footer>
+""" + ASSISTANT_WIDGET + """
 """
 
 HOME = """<!DOCTYPE html>
@@ -485,6 +481,17 @@ pre.hex .o { color:var(--muted); } pre.hex .a { color:var(--accent); }
 .ttp .why { font-size:.8rem; color:var(--text-2); }
 @media (max-width:980px) { .planes { grid-template-columns:1fr 1fr; } .plane-ctl { grid-column:1/-1; } .pl-body { grid-template-columns:1fr; } }
 .tabbar .count.hot { background:rgb(var(--high-rgb) / .16); color:var(--high-text); }
+.lim { padding:1rem; } .lim .lead { margin:0 0 1rem; color:var(--text-2); font-size:.9rem; line-height:1.55; max-width:860px; }
+.limchart { width:100%; max-width:860px; display:block; margin:1rem 0 .4rem; }
+.limchart .ax { stroke:var(--border-2); } .limchart .gl { stroke:var(--border); stroke-dasharray:3 4; }
+.limchart text { font-size:11px; fill:var(--muted); font-family:Inter,sans-serif; }
+.limchart .th-h { stroke:var(--high); stroke-dasharray:6 4; } .limchart .th-m { stroke:var(--med); stroke-dasharray:6 4; }
+.limchart .s0 { stroke:var(--accent); } .limchart .s1 { stroke:var(--text-2); }
+.limchart .pt0 { fill:var(--accent); } .limchart .pt1 { fill:var(--text-2); }
+.limchart .ln { fill:none; stroke-width:2.5; }
+.limsum { display:grid; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); gap:.75rem; max-width:860px; }
+.limsum div { border:1px solid var(--border-2); border-radius:10px; padding:.75rem .9rem; font-size:.86rem; color:var(--text-2); }
+.limsum b { display:block; color:var(--text); margin-bottom:.15rem; } .limsum i.sw { display:inline-block; width:18px; height:3px; vertical-align:middle; margin-right:.4rem; border-radius:2px; }
 .verdict-card { border-radius:12px; padding:1.3rem 1.4rem; margin-bottom:1rem; border:1px solid var(--border); background:var(--surface); }
 .verdict-card.high { border-color:rgb(var(--high-rgb) / .5); background:linear-gradient(135deg, rgb(var(--high-rgb) / .10), var(--surface) 60%); }
 .verdict-card.medium { border-color:rgb(var(--med-rgb) / .5); background:linear-gradient(135deg, rgb(var(--med-rgb) / .10), var(--surface) 60%); }
@@ -577,6 +584,7 @@ textarea { width:100%; min-height:64px; background:var(--surface-2); color:var(-
     <button data-tab="detection">DETECTION</button>
     <button data-tab="visual">VISUAL</button>
     <button data-tab="payload">PAYLOAD{% if n_flagged_payloads %}<span class="count hot">{{ n_flagged_payloads }}</span>{% endif %}</button>
+    <button data-tab="limits">LIMITS</button>
     <button data-tab="details">DETAILS</button>
     <button data-tab="relations">RELATIONS<span class="count">{{ related|length }}</span></button>
     <button data-tab="history">HISTORY<span class="count">{{ history|length }}</span></button>
@@ -727,6 +735,24 @@ textarea { width:100%; min-height:64px; background:var(--surface-2); color:var(-
     <p class="hint">Downloads are recorded in the audit log. Open carved files in an isolated environment: they may be malicious.</p>
   </section>
 
+  <section class="pane" data-pane="limits" hidden>
+    <div class="box"><h3><span>Detection limits for this image</span><span>how little hidden data would be caught here?</span></h3>
+      <div class="lim">
+        <p class="lead">Benchmarks give averages. This test uses <b>this file</b> as the cover: it hides random data at rising rates with two common
+          techniques, runs every pixel layer on each copy and plots the fused suspicion. The point where a line crosses <b>Medium</b> is the smallest
+          payload the tool would flag in an image like this one. Run it on an image you believe is clean; one that already hides data starts high.</p>
+        <button class="btn" id="limRun" type="button">Run the test (a few seconds)</button>
+        <div id="limOut" hidden>
+          <svg id="limChart" viewBox="0 0 760 300" class="limchart" role="img" aria-label="Suspicion against embedding rate"></svg>
+          <div class="limsum" id="limSum"></div>
+          <p class="hint">Rate is bits hidden per colour value. 0.1 means one value in ten carries a bit. Bytes assume this image's size.
+            LSB matching changes values by ±1 instead of overwriting the bit, which removes the pairs fingerprint that chi-square, RS and SPA rely on:
+            it is the known blind spot of classical steganalysis (docs/accuracy.md), and why Layer 3 exists.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
   <section class="pane" data-pane="details" hidden>
     <div class="box"><h3><span>Basic properties</span></h3><table class="kv">
       <tr><th>MD5</th><td class="mono">{{ hashes.md5 }}</td></tr>
@@ -785,6 +811,34 @@ textarea { width:100%; min-height:64px; background:var(--surface-2); color:var(-
   tabs.forEach(function (t) { t.addEventListener('click', function () { show(t.dataset.tab); history.replaceState(null, '', '#' + t.dataset.tab); }); });
   if (location.hash && document.querySelector('[data-pane="' + location.hash.slice(1) + '"]')) show(location.hash.slice(1));
 
+// ---- Limits tab: embed at rising rates into this image and plot suspicion
+  var lr = document.getElementById('limRun');
+  if (lr) lr.addEventListener('click', function () {
+    lr.disabled = true; lr.textContent = 'Running…';
+    fetch('/file/' + SHA + '/limits').then(function (r) { return r.json(); }).then(function (d) {
+      var svg = document.getElementById('limChart'), L = 56, R = 740, T = 16, B = 260, n = d.rates.length;
+      function X(i) { return L + i * (R - L) / (n - 1); } function Y(v) { return B - v * (B - T); }
+      var h = '';
+      [0, 0.25, 0.5, 0.75, 1].forEach(function (v) { h += '<line class="gl" x1="' + L + '" x2="' + R + '" y1="' + Y(v) + '" y2="' + Y(v) + '"/><text x="' + (L - 8) + '" y="' + (Y(v) + 4) + '" text-anchor="end">' + v.toFixed(2) + '</text>'; });
+      h += '<line class="th-h" x1="' + L + '" x2="' + R + '" y1="' + Y(d.tiers.high) + '" y2="' + Y(d.tiers.high) + '"/><text x="' + R + '" y="' + (Y(d.tiers.high) - 6) + '" text-anchor="end">High 0.70</text>';
+      h += '<line class="th-m" x1="' + L + '" x2="' + R + '" y1="' + Y(d.tiers.medium) + '" y2="' + Y(d.tiers.medium) + '"/><text x="' + R + '" y="' + (Y(d.tiers.medium) - 6) + '" text-anchor="end">Medium 0.40</text>';
+      d.rates.forEach(function (r, i) { h += '<text x="' + X(i) + '" y="' + (B + 20) + '" text-anchor="middle">' + r + '</text>'; });
+      h += '<text x="' + ((L + R) / 2) + '" y="' + (B + 38) + '" text-anchor="middle">hidden bits per colour value</text>';
+      h += '<line class="ax" x1="' + L + '" x2="' + R + '" y1="' + B + '" y2="' + B + '"/>';
+      var sum = '';
+      d.series.forEach(function (s, k) {
+        var pts = s.points.map(function (p, i) { return X(i) + ',' + Y(p.suspicion); }).join(' ');
+        h += '<polyline class="ln s' + k + '" points="' + pts + '"/>';
+        s.points.forEach(function (p, i) { h += '<circle class="pt' + k + '" cx="' + X(i) + '" cy="' + Y(p.suspicion) + '" r="4"><title>' + s.label + ' at ' + p.rate + ': ' + p.suspicion.toFixed(2) + ' ' + p.tier.toUpperCase() + ' (' + p.bytes.toLocaleString() + ' bytes; fired: ' + (p.fired.join(', ') || 'none') + ')</title></circle>'; });
+        sum += '<div><b><i class="sw" style="background:var(' + (k ? '--text-2' : '--accent') + ')"></i>' + s.label + '</b>' +
+          (s.floor === null ? 'Not flagged even at ' + d.rates[n - 1] + ' bits per value (' + s.points[n - 1].bytes.toLocaleString() + ' bytes). A blind spot for this image.'
+            : 'Flagged from <b style="display:inline">' + s.floor + '</b> bits per value, about ' + s.floor_bytes.toLocaleString() + ' bytes hidden in this image.') + '</div>';
+      });
+      sum += '<div><b>This image as it is</b>Suspicion ' + d.base.suspicion.toFixed(2) + ' (' + d.base.tier + '). Room for up to ' + d.capacity_bytes.toLocaleString() + ' bytes at 1 bit per value.' + (d.ml ? '' : ' The ML layer was not loaded.') + '</div>';
+      svg.innerHTML = h; document.getElementById('limSum').innerHTML = sum;
+      document.getElementById('limOut').hidden = false; lr.textContent = 'Run again'; lr.disabled = false;
+    }).catch(function () { lr.textContent = 'Test failed: try again'; lr.disabled = false; });
+  });
   // ---- Visual tab: bit planes and histogram
   var cSel = 0, bSel = 0, chNames = {{ planes|map(attribute='channel')|list|tojson }};
   var pimg = document.getElementById('planeImg');
@@ -901,6 +955,10 @@ h2 { font-size:.78rem; letter-spacing:.1em; text-transform:uppercase; color:var(
 table.trail { width:100%; border-collapse:collapse; font-size:.78rem; }
 table.trail th, table.trail td { text-align:left; padding:.4rem .6rem; border-bottom:1px solid var(--border); vertical-align:top; }
 table.trail th { color:var(--muted); font-size:.68rem; letter-spacing:.07em; text-transform:uppercase; }
+.chain { display:flex; gap:.8rem; align-items:flex-start; border:1px solid var(--border); border-radius:10px; padding:.8rem 1rem; margin-bottom:.9rem; font-size:.85rem; line-height:1.5; }
+.chain svg { width:26px; height:26px; flex:none; } .chain.ok { border-color:rgb(var(--low-rgb) / .5); } .chain.ok svg { color:var(--low); }
+.chain.bad { border-color:var(--high); background:rgb(var(--high-rgb) / .06); } .chain.bad svg { color:var(--high); }
+.chain .head { font-size:.72rem; color:var(--muted); margin-top:.25rem; word-break:break-all; }
 .sign { display:grid; grid-template-columns:1fr 1fr; gap:2.5rem; margin-top:2.4rem; }
 .sign div { border-top:1px solid var(--text); padding-top:.4rem; font-size:.78rem; color:var(--muted); }
 .toolbar { display:flex; justify-content:space-between; align-items:center; gap:1rem; margin-bottom:1rem; flex-wrap:wrap; }
@@ -978,15 +1036,581 @@ table.trail th { color:var(--muted); font-size:.68rem; letter-spacing:.07em; tex
       Images carved from network traffic keep their source, destination and protocol for chain of custody.</p>
 
     <h2>4 · Audit trail{% if trail_total > trail|length %} (last {{ trail|length }} of {{ trail_total }}){% endif %}</h2>
+    <div class="chain {{ 'ok' if chain.ok else 'bad' }}">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">{% if chain.ok %}<path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/>{% else %}<path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z"/><path d="M12 8v5M12 16.5v.01"/>{% endif %}</svg>
+      <div>{% if chain.ok %}<b>Audit chain intact.</b> {{ chain.chained }} entr{{ 'y' if chain.chained == 1 else 'ies' }} verified: each one carries the SHA-256 of the one before, so editing, deleting or reordering any entry would break the chain.{% if chain.legacy %} {{ chain.legacy }} older entr{{ 'y' if chain.legacy == 1 else 'ies' }} predate chaining.{% endif %}
+        <div class="mono head">Chain head {{ chain.head }}</div>
+        {% else %}<b>Audit chain broken at line {{ chain.broken_at }}:</b> {{ chain.reason }}. Entries from that line on cannot be trusted; preserve audit.jsonl as found and report it.{% endif %}</div>
+    </div>
     {% if trail %}<table class="trail"><thead><tr><th>Time (UTC)</th><th>Analyst</th><th>Action</th><th>Detail</th></tr></thead><tbody>
       {% for r in trail %}<tr><td class="mono">{{ (r.time or '').replace('T', ' ')[:19] }}</td><td>{{ r.user or '—' }}</td><td>{{ r.action|replace('_', ' ') }}</td>
-        <td>{% for k, v in r.items() if k not in ('time', 'user', 'action') %}{{ k }}: {{ v }}{% if not loop.last %} · {% endif %}{% endfor %}</td></tr>{% endfor %}
+        <td>{% for k, v in r.items() if k not in ('time', 'user', 'action', 'prev', 'hash') %}{{ k }}: {{ v }}{% if not loop.last %} · {% endif %}{% endfor %}</td></tr>{% endfor %}
     </tbody></table>{% else %}<div class="none">No audit entries yet (sign-in is off, or nothing has been done).</div>{% endif %}
 
     <div class="sign"><div>Analyst signature and date</div><div>Reviewer signature and date</div></div>
   </article>
 </main>
 """ + _FOOTER + """
+</body></html>"""
+
+NETWORK = """<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NetSteg · Network</title>
+""" + THEME_HEAD + """
+<style>""" + _BASE_CSS + r"""
+.wrap { max-width:1180px; margin:0 auto; padding:2rem 1.25rem 0; }
+.ph h1 { margin:0 0 .3rem; font-size:1.5rem; } .ph p { margin:0 0 1.3rem; color:var(--muted); max-width:760px; line-height:1.5; }
+.stats { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:.8rem; margin-bottom:1rem; }
+.st { background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:.9rem 1rem; }
+.st b { font-size:1.6rem; display:block; line-height:1.1; } .st span { font-size:.78rem; color:var(--muted); }
+.st.hot { border-color:rgb(var(--high-rgb) / .5); } .st.hot b { color:var(--high-text); }
+.box { background:var(--surface); border:1px solid var(--border); border-radius:12px; overflow:hidden; margin-bottom:1rem; }
+.box h3 { margin:0; padding:.75rem 1rem; font-size:.75rem; letter-spacing:.08em; text-transform:uppercase; color:var(--muted);
+          background:var(--surface-2); border-bottom:1px solid var(--border); display:flex; justify-content:space-between; gap:1rem; }
+svg.map { width:100%; height:auto; display:block; }
+.zone { fill:rgb(var(--accent-rgb) / .05); stroke:var(--border-2); stroke-dasharray:4 4; }
+.zone.out { fill:rgb(var(--shadow-rgb) / .03); }
+.zl { font-size:11px; letter-spacing:.12em; fill:var(--muted); font-weight:700; }
+.perim { stroke:var(--border-3); stroke-width:2; stroke-dasharray:2 6; }
+.edge { fill:none; stroke-linecap:round; cursor:pointer; opacity:.85; transition:opacity .15s; }
+.edge.low { stroke:var(--border-3); } .edge.medium { stroke:var(--med); } .edge.high { stroke:var(--high); }
+.edge.flow { stroke-dasharray:10 8; animation:flow 1.1s linear infinite; }
+@keyframes flow { to { stroke-dashoffset:-18; } }
+@media (prefers-reduced-motion: reduce) { .edge.flow { animation:none; } }
+svg.map.focus .edge:not(.on) { opacity:.12; } svg.map.focus .elabel:not(.on) { opacity:.15; }
+.elabel rect { fill:var(--surface); stroke:var(--border-2); } .elabel text { font-size:11px; fill:var(--text-2); font-weight:600; }
+.elabel.high rect { stroke:var(--high); } .elabel.high text { fill:var(--high-text); }
+.elabel { cursor:pointer; }
+.node circle { fill:var(--surface); stroke:var(--border-3); stroke-width:2; }
+.node.flag circle { stroke:var(--high); stroke-width:3; }
+.node text { font-size:12px; fill:var(--text); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; }
+.node .sub { font-size:10.5px; fill:var(--muted); font-family:Inter,sans-serif; }
+.node text { paint-order:stroke; stroke:var(--surface); stroke-width:5px; stroke-linejoin:round; }
+.node path { stroke:var(--text-2); fill:none; stroke-width:1.6; }
+.legend { display:flex; gap:1.2rem; flex-wrap:wrap; padding:.7rem 1rem; border-top:1px solid var(--border); font-size:.78rem; color:var(--muted); }
+.legend i { display:inline-block; width:22px; height:4px; border-radius:2px; vertical-align:middle; margin-right:.4rem; }
+table.list { width:100%; border-collapse:collapse; font-size:.86rem; }
+table.list th, table.list td { text-align:left; padding:.55rem 1rem; border-bottom:1px solid var(--border); vertical-align:middle; }
+table.list th { font-size:.7rem; letter-spacing:.07em; text-transform:uppercase; color:var(--muted); }
+table.list tr.hide { display:none; } table.list img { width:34px; height:34px; object-fit:cover; border-radius:6px; border:1px solid var(--border); vertical-align:middle; }
+.dir { font-size:.7rem; font-weight:700; letter-spacing:.06em; text-transform:uppercase; padding:.12rem .45rem; border-radius:999px; background:var(--chip); color:var(--text-2); }
+.dir.out { background:rgb(var(--high-rgb) / .12); color:var(--high-text); }
+.tier { font-size:.7rem; font-weight:800; letter-spacing:.06em; text-transform:uppercase; } .tier.high { color:var(--high-text); } .tier.medium { color:var(--med); } .tier.low { color:var(--low); }
+.empty { padding:2.2rem 1rem; text-align:center; color:var(--muted); }
+.mono { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:.82rem; }
+#clear { font:inherit; font-size:.72rem; letter-spacing:.06em; text-transform:uppercase; border:0; background:none; color:var(--accent); cursor:pointer; padding:0; }
+@media (max-width:760px) { .stats { grid-template-columns:1fr 1fr; } }
+</style></head><body>
+""" + _TOPBAR + """
+<main class="wrap">
+  <div class="ph"><h1>Network view</h1>
+    <p>Every image carved from captured traffic, drawn as a flow between hosts. Your network (RFC 1918 addresses) is on the left, the outside world on the right.
+      A flagged image crossing the perimeter <b>outwards</b> is the classic exfiltration pattern; inwards, it can carry commands or tools.</p></div>
+  {% if edges %}
+  <div class="stats">
+    <div class="st"><b>{{ n_images }}</b><span>images in {{ edges|length }} flows</span></div>
+    <div class="st"><b>{{ n_inside }} · {{ n_outside }}</b><span>hosts inside · outside</span></div>
+    <div class="st {{ 'hot' if exfil else '' }}"><b>{{ exfil }}</b><span>flagged images leaving the network</span></div>
+    <div class="st"><b>{{ infil }}{% if lateral %} · {{ lateral }}{% endif %}</b><span>flagged coming in{% if lateral %} · moving internally{% endif %}</span></div>
+  </div>
+  <div class="box"><h3><span>Flow map</span><span>click a flow to filter the list</span></h3>
+    <svg class="map" id="map" viewBox="0 0 {{ W }} {{ H }}" role="img" aria-label="Hosts and image flows">
+      <rect class="zone" x="20" y="18" width="{{ W / 2 - 40 }}" height="{{ H - 36 }}" rx="14"/>
+      <rect class="zone out" x="{{ W / 2 + 20 }}" y="18" width="{{ W / 2 - 40 }}" height="{{ H - 36 }}" rx="14"/>
+      <line class="perim" x1="{{ W / 2 }}" y1="10" x2="{{ W / 2 }}" y2="{{ H - 10 }}"/>
+      <text class="zl" x="40" y="42">INSIDE · YOUR NETWORK</text>
+      <text class="zl" x="{{ W - 40 }}" y="42" text-anchor="end">OUTSIDE · INTERNET</text>
+      {% for e in edges %}<path class="edge {{ e.tier }} {{ 'flow' if e.n_flagged else '' }}" data-e="{{ e.id }}" d="{{ e.path }}" stroke-width="{{ e.width }}"><title>{{ e.proto }} {{ e.src }} → {{ e.dst }}: {{ e.images|length }} image(s), {{ e.n_flagged }} flagged</title></path>{% endfor %}
+      {% for e in edges %}<g class="elabel {{ e.tier }}" data-e="{{ e.id }}" transform="translate({{ e.lx }},{{ e.ly }})">
+        <rect x="-44" y="-11" width="88" height="22" rx="11"/><text text-anchor="middle" y="4">{{ e.proto }} · {{ e.images|length }}{% if e.n_flagged %} · {{ e.n_flagged }}⚑{% endif %}</text></g>{% endfor %}
+      {% for h in hosts %}<g class="node {{ 'flag' if h.flagged else '' }}" transform="translate({{ h.x }},{{ h.y }})">
+        <circle r="20"/>{% if h.internal %}<path d="M-8,5 h16 M-7,5 v-9 h14 v9 M-3,9 h6"/>{% else %}<path d="M-9,0 a9,9 0 1,0 18,0 a9,9 0 1,0 -18,0 M-9,0 h18 M0,-9 c5,5 5,13 0,18 c-5,-5 -5,-13 0,-18"/>{% endif %}
+        <text x="{{ -30 if h.internal else 30 }}" y="-2" text-anchor="{{ 'end' if h.internal else 'start' }}">{{ h.ip }}</text>
+        <text class="sub" x="{{ -30 if h.internal else 30 }}" y="14" text-anchor="{{ 'end' if h.internal else 'start' }}">sent {{ h.sent }} · received {{ h.received }}{% if h.flagged %} · {{ h.flagged }} flagged{% endif %}</text></g>{% endfor %}
+    </svg>
+    <div class="legend"><span><i style="background:var(--high)"></i>High</span><span><i style="background:var(--med)"></i>Medium</span>
+      <span><i style="background:var(--border-3)"></i>Clean</span><span>Moving dashes: flagged images on that flow · thicker: more images</span></div>
+  </div>
+  <div class="box"><h3><span id="lt">All carved images</span><button id="clear" type="button" hidden>Show all</button></h3>
+    <table class="list"><thead><tr><th></th><th>File</th><th>Flow</th><th>Direction</th><th>Suspicion</th></tr></thead><tbody>
+    {% for e in edges|reverse %}{% for i in e.images %}<tr data-e="{{ e.id }}">
+      <td><img src="/{{ i.image }}" alt=""></td><td><a href="/file/{{ i.sha256 }}">{{ i.filename }}</a><div class="mono" style="color:var(--muted)">{{ i.artifact_id }}</div></td>
+      <td class="mono">{{ e.proto }} {{ e.src }} → {{ e.dst }}</td>
+      <td><span class="dir {{ 'out' if e.outbound else '' }}">{{ 'outbound' if e.outbound else 'inbound' if e.inbound else 'internal' if hosts|selectattr('ip', 'equalto', e.src)|map(attribute='internal')|first else 'external' }}</span></td>
+      <td><span class="tier {{ i.tier }}">{{ i.tier }}</span> {{ '%.2f'|format(i.suspicion) }}</td></tr>{% endfor %}{% endfor %}
+    </tbody></table>
+  </div>
+  {% else %}<div class="box"><div class="empty">No network flows yet. Scan a <b>.pcap</b> or <b>.pcapng</b> capture on the <a href="/">Scan</a> page and the hosts and image flows appear here.</div></div>{% endif %}
+</main>
+""" + _FOOTER + """
+<script>
+(function () {
+  var map = document.getElementById('map'); if (!map) return;
+  var rows = document.querySelectorAll('tbody tr[data-e]'), lt = document.getElementById('lt'), clr = document.getElementById('clear'), cur = null;
+  function pick(id, label) {
+    cur = (cur === id) ? null : id;
+    map.classList.toggle('focus', cur !== null);
+    map.querySelectorAll('[data-e]').forEach(function (el) { el.classList.toggle('on', el.getAttribute('data-e') === cur); });
+    rows.forEach(function (r) { r.classList.toggle('hide', cur !== null && r.getAttribute('data-e') !== cur); });
+    lt.textContent = cur === null ? 'All carved images' : label; clr.hidden = cur === null;
+  }
+  map.querySelectorAll('.edge, .elabel').forEach(function (el) {
+    el.addEventListener('click', function () {
+      var p = map.querySelector('.edge[data-e="' + el.getAttribute('data-e') + '"] title');
+      pick(el.getAttribute('data-e'), p ? p.textContent : '');
+    });
+  });
+  clr.addEventListener('click', function () { pick(cur, ''); });
+})();
+</script>
+</body></html>"""
+
+EVALUATION = """<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NetSteg · Evaluation</title>
+""" + THEME_HEAD + """
+<style>""" + _BASE_CSS + r"""
+.wrap { max-width:1120px; margin:0 auto; padding:2rem 1.25rem 0; }
+.ph h1 { margin:0 0 .3rem; font-size:1.5rem; } .ph p { margin:0 0 1.4rem; color:var(--muted); max-width:780px; line-height:1.55; }
+h2 { font-size:.78rem; letter-spacing:.1em; text-transform:uppercase; color:var(--muted); margin:2rem 0 .8rem; }
+.rqs { display:grid; grid-template-columns:repeat(auto-fill,minmax(330px,1fr)); gap:.9rem; }
+.rq { background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:1rem 1.1rem; display:flex; flex-direction:column; gap:.45rem; }
+.rq .top { display:flex; justify-content:space-between; align-items:center; }
+.rq .id { font-weight:800; color:var(--accent); letter-spacing:.04em; }
+.badge { font-size:.66rem; font-weight:800; letter-spacing:.08em; text-transform:uppercase; padding:.18rem .55rem; border-radius:999px; }
+.badge.on-track { background:rgb(var(--low-rgb) / .15); color:var(--low); } .badge.partial { background:rgb(var(--accent-rgb) / .14); color:var(--accent); }
+.badge.observed { background:rgb(var(--med-rgb, 217 119 6) / .15); color:var(--med); } .badge.pending { background:var(--chip); color:var(--muted); }
+.rq .q { font-weight:700; line-height:1.35; } .rq .t { font-size:.78rem; color:var(--muted); }
+.rq .f { font-size:.86rem; color:var(--text-2); line-height:1.5; } .rq .n { font-size:.8rem; color:var(--muted); border-top:1px dashed var(--border-2); padding-top:.45rem; margin-top:auto; }
+.box { background:var(--surface); border:1px solid var(--border); border-radius:12px; overflow:hidden; }
+.grid2 { display:grid; grid-template-columns:minmax(0,1.15fr) minmax(0,1fr); gap:1rem; align-items:start; }
+table.t { width:100%; border-collapse:collapse; font-size:.86rem; }
+table.t th, table.t td { padding:.6rem .9rem; border-bottom:1px solid var(--border); text-align:left; }
+table.t th { font-size:.7rem; letter-spacing:.07em; text-transform:uppercase; color:var(--muted); background:var(--surface-2); }
+table.t tr:last-child td { border-bottom:0; }
+.heat { text-align:center !important; font-weight:700; font-variant-numeric:tabular-nums; }
+.bars { padding:1rem 1.1rem; display:flex; flex-direction:column; gap:1rem; }
+.bar .lbl { display:flex; justify-content:space-between; font-size:.84rem; margin-bottom:.35rem; } .bar .lbl b { font-variant-numeric:tabular-nums; }
+.track { position:relative; height:10px; background:var(--border); border-radius:5px; }
+.track i { position:absolute; left:0; top:0; bottom:0; border-radius:5px; }
+.track i.before { background:var(--border-3); } .track i.after { background:var(--accent); height:4px; top:3px; }
+.better { font-size:.7rem; color:var(--low); font-weight:700; }
+.key { font-size:.76rem; color:var(--muted); padding:0 1.1rem 1rem; } .key i { display:inline-block; width:16px; height:6px; border-radius:3px; margin:0 .3rem 0 .8rem; vertical-align:middle; }
+.live { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:.8rem; }
+.kp { background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:.9rem 1rem; }
+.kp b { font-size:1.5rem; display:block; } .kp span { font-size:.78rem; color:var(--muted); }
+.mono { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:.82rem; }
+.note { font-size:.82rem; color:var(--muted); line-height:1.55; margin:.7rem 0 0; }
+.mhead { display:flex; justify-content:space-between; gap:1rem; align-items:center; padding:.9rem 1rem; font-size:.84rem; color:var(--text-2); }
+@media (max-width:860px) { .grid2 { grid-template-columns:1fr; } .live { grid-template-columns:1fr 1fr; } }
+</style></head><body>
+""" + _TOPBAR + """
+<main class="wrap">
+  <div class="ph"><h1>Evaluation</h1>
+    <p>What the project set out to answer, what has been measured so far and what is still to come. Benchmark figures are from
+      {{ '{:,}'.format(bench.images) }} held-out images ({{ bench.clean }} clean crops plus hidden-data versions; thresholds fitted on different photos), reproducible with
+      <span class="mono">{{ bench.script }}</span>. Final results on BOSSbase and RAISE replace them in the report.</p></div>
+
+
+  {% for m in measured %}{% set f = m.fusion.after %}{% set b = m.fusion.before %}
+  <h2>Measured: {{ m.name }}{% if m.mismatch %} (cover-source mismatch{{ ', recalibrated' if m.recalibrated else '' }}){% endif %}</h2>
+  <div class="box"><div class="mhead">
+      <div><b>{{ m.n.images|int }} test images</b> from {{ m.split.test }} {{ 'unseen-source' if m.mismatch else 'held-out' }} covers · {{ m.split.train }} train · {{ m.split.calib }} calibration ·
+        {{ m.size or 'original' }} px {{ 'grayscale' if m.grayscale else 'colour' }} · Layer 3 {{ 'on' if m.ml else 'off' }}{% if m.recalibrated %} · <b>thresholds refit on {{ m.split.calib }} clean covers from the new source</b>{% endif %} · NetSteg {{ m.version }} · {{ m.date }}</div>
+      <span class="badge on-track">measured</span></div>
+    <div class="grid2" style="padding:0 1rem 1rem">
+      <table class="t"><thead><tr><th>Metric</th><th class="heat">No rule 2b</th><th class="heat">Rule 2b</th><th class="heat">95% CI</th></tr></thead><tbody>
+        {% for key, label in [('clean_high','Clean flagged High'), ('clean_flagged','Clean flagged at all'), ('dr_at_fpr','Detected at 1% false alarms'), ('auc_pixel','AUC, pixel hiding')] %}
+        {% set ci = f.ci[key] %}<tr><td>{{ label }}</td>
+          {% if key == 'auc_pixel' %}<td class="heat">{{ '%.3f'|format(b[key] or 0) }}</td><td class="heat"><b>{{ '%.3f'|format(f[key] or 0) }}</b></td><td class="heat">{{ '%.3f'|format(ci[0]) }}–{{ '%.3f'|format(ci[1]) }}</td>
+          {% else %}<td class="heat">{{ '%.1f'|format(b[key] * 100) }}%</td><td class="heat"><b>{{ '%.1f'|format(f[key] * 100) }}%</b></td><td class="heat">{{ '%.1f'|format(ci[0] * 100) }}–{{ '%.1f'|format(ci[1] * 100) }}%</td>{% endif %}</tr>{% endfor %}
+      </tbody></table>
+      <img src="/results/{{ m._path.split('/')[-1] }}/roc.png" alt="ROC curves for the fused score and each layer" style="width:100%;max-width:440px;justify-self:center;border-radius:8px;background:#fff">
+    </div>
+    <div class="grid2" style="padding:0 1rem 1rem">
+      <table class="t"><thead><tr><th>Layer alone (RQ3)</th><th class="heat">AUC</th><th class="heat">At 1% FA</th></tr></thead><tbody>
+        {% for k, v in m.layers.items() %}<tr><td>{{ k }}</td><td class="heat">{{ '%.3f'|format(v.auc) if v.auc is not none else '—' }}</td><td class="heat">{{ '%.1f'|format(v.dr_at_fpr * 100) }}%</td></tr>{% endfor %}
+        <tr><td><b>Fused, rule 2b</b></td><td class="heat"><b>{{ '%.3f'|format(f.auc_pixel or 0) }}</b></td><td class="heat"><b>{{ '%.1f'|format(f.dr_at_fpr * 100) }}%</b></td></tr></tbody></table>
+      <table class="t"><thead><tr><th>Technique (RQ2)</th><th class="heat">Rate</th><th class="heat">Flagged</th><th class="heat">AUC</th></tr></thead><tbody>
+        {% for t in m.by_technique %}<tr><td>{{ t.label }}</td><td class="heat">{{ '—' if t.method in ('post_iend','private_chunk','large_text_chunk') else t.bpp ~ ' bpp' }}</td>
+          <td class="heat" style="background:rgb(var(--accent-rgb) / {{ '%.2f'|format(t.flagged * 0.42) }})">{{ '%.0f'|format(t.flagged * 100) }}%</td><td class="heat">{{ '%.3f'|format(t.auc) if t.auc is not none else '—' }}</td></tr>{% endfor %}</tbody></table>
+    </div>
+    <p class="note" style="padding:0 1rem 1rem">Review effort (RQ5): {% for p in m.prevalence %}at {{ p.prevalence }}, the top 10% of the ranked list holds <b>{{ '%.0f'|format(p.found_in_top_10pct * 100) }}%</b> of hidden images (95% CI {{ '%.0f'|format(p.ci[0] * 100) }}–{{ '%.0f'|format(p.ci[1] * 100) }}%){{ '; ' if not loop.last else '.' }}{% endfor %}
+      Reproduce: <span class="mono">netsteg experiment --covers &lt;folder&gt; --name {{ m.name }}{% if m.mismatch %} --test-covers &lt;folder&gt;{% endif %} --count {{ m.split.train + m.split.calib + m.split.test }} --seed {{ m.seed }}</span></p>
+  </div>{% endfor %}
+  <h2>Research questions</h2>
+  <div class="rqs">{% for r in questions %}
+    <article class="rq"><div class="top"><span class="id">{{ r.id }}</span><span class="badge {{ r.status }}">{{ {'on-track':'on track','partial':'partly answered','observed':'effect observed','pending':'to measure'}[r.status] }}</span></div>
+      <div class="q">{{ r.q }}</div><div class="t">Target: {{ r.target }}</div><div class="f">{{ r.finding }}</div><div class="n">Next: {{ r.next }}</div></article>{% endfor %}
+  </div>
+
+  <h2>Detection by technique and payload (RQ2)</h2>
+  <div class="grid2">
+    <div class="box"><table class="t"><thead><tr><th>Technique</th>{% for r in detection[0].rates %}<th class="heat">{{ r }} bpp</th>{% endfor %}</tr></thead><tbody>
+      {% for d in detection %}<tr><td>{{ d.method }}</td>{% for r, v in d.rates.items() %}<td class="heat" style="background:rgb(var(--accent-rgb) / {{ '%.2f'|format(v / 100 * 0.42) }})">{{ v }}%</td>{% endfor %}</tr>{% endfor %}
+    </tbody></table>
+      <p class="note" style="padding:0 1rem 1rem">Share of hidden-data images flagged Medium or High. The LSB matching row is the honest weak spot: it changes values by ±1, which leaves no pairs fingerprint. Each file's <b>Limits</b> tab measures the same thing on that image.</p></div>
+    <div class="box"><div class="bars">{% for m in rule2b %}{% set mx = 1 if m.unit == '' else 100 %}
+      <div class="bar"><div class="lbl"><span>{{ m.metric }}</span><b>{{ m.before }}{{ m.unit }} → {{ m.after }}{{ m.unit }} <span class="better">{{ m.better }} is better</span></b></div>
+        <div class="track"><i class="before" style="width:{{ m.before / mx * 100 }}%"></i><i class="after" style="width:{{ m.after / mx * 100 }}%"></i></div></div>{% endfor %}
+      </div><div class="key">Rule 2b (RQ3/RQ4):<i style="background:var(--border-3)"></i>plain noisy-OR<i style="background:var(--accent)"></i>chi-square and ML count only when RS or SPA agree</div></div>
+  </div>
+
+  <h2>Operating points in use</h2>
+  <div class="box">{% if op_layers %}<table class="t"><thead><tr><th>Layer</th><th>Fires above</th><th>Clean median</th><th>Fitted on</th><th>Target false-alarm rate</th></tr></thead><tbody>
+    {% for l in op_layers %}<tr><td>{{ l.title }}</td><td class="mono">{{ '%.4f'|format(l.threshold) }}</td><td class="mono">{{ '%.4f'|format(l.clean_median or 0) }}</td>
+      <td>{{ l.n_clean }} clean images</td><td>{{ '%.0f'|format((op.target_fpr or 0.01) * 100) }}%</td></tr>{% endfor %}
+  </tbody></table>
+  <p class="note" style="padding:0 1rem 1rem">The ML layer's clean median sits close to its threshold, which is the cover-source mismatch of RQ4 in one number: on photos unlike its training set it already scores clean images high.{% if op.fitted_on %} Fitted {{ op.fitted_on.date }} on {{ op.fitted_on.images }}.{% endif %}</p>
+  {% else %}<p class="note" style="padding:1rem">No operating-points file loaded: layers use the default fire point of 0.5. Run <span class="mono">netsteg demo</span> or start with <span class="mono">--thresholds</span>.</p>{% endif %}</div>
+
+  <h2>This session, live</h2>
+  <div class="live">
+    <div class="kp"><b>{{ live.files }}</b><span>files scanned</span></div>
+    <div class="kp"><b>{{ live.complete }}/{{ live.carved }}</b><span>carved from captures, structurally complete (RQ1)</span></div>
+    <div class="kp"><b>{{ live.flagged }}</b><span>flagged Medium or High</span></div>
+    <div class="kp"><b>{{ live.review_pct }}%</b><span>of files an analyst must open (RQ5 review load)</span></div>
+  </div>
+
+  <h2>Tried and not adopted</h2>
+  <div class="box"><table class="t"><thead><tr><th>Idea</th><th>Why not</th></tr></thead><tbody>
+    {% for a, b in tried %}<tr><td>{{ a }}</td><td>{{ b }}</td></tr>{% endfor %}</tbody></table></div>
+  <p class="note">Full method and numbers: <span class="mono">docs/accuracy.md</span>. Negative results are kept on purpose: they show where the limits are and why the design is what it is.</p>
+</main>
+""" + _FOOTER + """
+</body></html>"""
+
+ACCOUNT = """<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NetSteg · Account</title>
+""" + THEME_HEAD + """
+<style>""" + _BASE_CSS + r"""
+.wrap { max-width:1040px; margin:0 auto; padding:2rem 1.25rem 0; }
+.acc { display:grid; grid-template-columns:230px minmax(0,1fr); gap:1.6rem; align-items:start; }
+.side { position:sticky; top:72px; display:flex; flex-direction:column; gap:.15rem; }
+.side a { display:flex; gap:.6rem; align-items:center; padding:.5rem .7rem; border-radius:8px; color:var(--text-2); font-size:.88rem; }
+.side a svg { width:17px; height:17px; color:var(--muted); } .side a:hover { background:var(--surface-2); text-decoration:none; }
+.prof { display:flex; gap:1rem; align-items:center; margin-bottom:1.4rem; }
+.prof .avatar { width:58px; height:58px; font-size:1.5rem; }
+.prof h1 { margin:0; font-size:1.45rem; } .prof p { margin:.15rem 0 0; color:var(--muted); font-size:.86rem; }
+.role { font-size:.66rem; font-weight:800; letter-spacing:.08em; text-transform:uppercase; padding:.15rem .5rem; border-radius:999px;
+        background:rgb(var(--accent-rgb) / .14); color:var(--accent); margin-left:.4rem; vertical-align:3px; }
+.card { background:var(--surface); border:1px solid var(--border); border-radius:12px; margin-bottom:1.1rem; scroll-margin-top:72px; }
+.card > header { padding:1rem 1.2rem .9rem; border-bottom:1px solid var(--border); display:flex; justify-content:space-between; align-items:center; gap:1rem; }
+.card > header h2 { margin:0; font-size:1rem; } .card > header p { margin:.2rem 0 0; color:var(--muted); font-size:.84rem; }
+.card .body { padding:1.1rem 1.2rem; }
+dl.facts { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:.8rem 1.2rem; margin:0; }
+dl.facts dt { font-size:.7rem; letter-spacing:.07em; text-transform:uppercase; color:var(--muted); } dl.facts dd { margin:.15rem 0 0; font-size:.9rem; }
+form.f { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.8rem 1rem; max-width:620px; }
+form.f .full { grid-column:1/-1; }
+label { display:block; font-size:.72rem; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); margin-bottom:.3rem; }
+input.in { width:100%; padding:.6rem .75rem; border-radius:8px; border:1px solid var(--border-2); background:var(--input); color:var(--text); font:inherit; }
+input.in:focus { outline:none; border-color:var(--accent); box-shadow:0 0 0 3px rgb(var(--accent-rgb) / .15); }
+input.code { font-size:1.25rem; letter-spacing:.3em; text-align:center; font-family:ui-monospace,SFMono-Regular,Menlo,monospace; max-width:220px; }
+.status { display:inline-flex; align-items:center; gap:.4rem; font-size:.72rem; font-weight:800; letter-spacing:.07em; text-transform:uppercase;
+          padding:.25rem .65rem; border-radius:999px; background:var(--chip); color:var(--muted); white-space:nowrap; }
+.status.on { background:rgb(var(--low-rgb) / .15); color:var(--low); } .status .d { width:7px; height:7px; border-radius:50%; background:currentColor; }
+.flash { border-radius:10px; padding:.75rem 1rem; margin-bottom:1rem; font-size:.9rem; border:1px solid; }
+.flash.ok { border-color:rgb(var(--low-rgb) / .45); background:rgb(var(--low-rgb) / .08); }
+.flash.err { border-color:rgb(var(--high-rgb) / .45); background:rgb(var(--high-rgb) / .07); color:var(--high-text); }
+.steps { display:grid; grid-template-columns:auto minmax(0,1fr); gap:1.4rem; align-items:start; }
+.qr { background:#fff; border-radius:12px; padding:.6rem; border:1px solid var(--border); line-height:0; }
+.qr svg { width:200px; height:200px; }
+.step { display:flex; gap:.7rem; margin-bottom:1rem; } .step .n { width:24px; height:24px; border-radius:50%; flex:none; display:grid; place-items:center;
+  background:rgb(var(--accent-rgb) / .15); color:var(--accent); font-weight:800; font-size:.8rem; }
+.step p { margin:.1rem 0 0; color:var(--text-2); font-size:.88rem; line-height:1.5; }
+.secret { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:.92rem; background:var(--surface-2); border:1px dashed var(--border-3);
+          border-radius:8px; padding:.45rem .7rem; display:inline-block; margin-top:.35rem; letter-spacing:.06em; user-select:all; }
+.codes { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:.5rem; margin:.8rem 0; }
+.codes code { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; background:var(--surface-2); border:1px solid var(--border); border-radius:6px;
+              padding:.45rem; text-align:center; font-size:.9rem; }
+.row { display:flex; gap:.6rem; flex-wrap:wrap; align-items:center; }
+.apps { font-size:.8rem; color:var(--muted); }
+.split { display:grid; grid-template-columns:1fr 1fr; gap:1.2rem; }
+.split > div { border:1px solid var(--border); border-radius:10px; padding:1rem; }
+.split h3 { margin:0 0 .3rem; font-size:.92rem; } .split p { margin:0 0 .8rem; color:var(--muted); font-size:.84rem; }
+.btn.danger { border-color:rgb(var(--high-rgb) / .5); color:var(--high-text); }
+table.act { width:100%; border-collapse:collapse; font-size:.84rem; }
+table.act td { padding:.55rem 1.2rem; border-bottom:1px solid var(--border); } table.act tr:last-child td { border-bottom:0; }
+table.act td:first-child { color:var(--muted); white-space:nowrap; width:1%; }
+.empty { padding:1.2rem; color:var(--muted); font-size:.88rem; }
+@media (max-width:860px) { .acc { grid-template-columns:1fr; } .side { position:static; flex-direction:row; flex-wrap:wrap; }
+  dl.facts, .split, form.f { grid-template-columns:1fr; } .steps { grid-template-columns:1fr; } .codes { grid-template-columns:1fr 1fr; } }
+@media print { .topbar, .site-footer, .side, form { display:none !important; } }
+</style></head><body>
+""" + _TOPBAR + """
+<main class="wrap">
+  {% if msg %}<div class="flash ok" role="status">{{ msg }}</div>{% endif %}
+  {% if err %}<div class="flash err" role="alert">{{ err }}</div>{% endif %}
+  <div class="prof"><span class="avatar">{{ user[0] }}</span><div><h1>{{ user }}<span class="role">{{ me.role or 'analyst' }}</span></h1>
+    <p>Local account on this computer · {% if me.mfa %}protected by password and two-factor sign-in{% else %}protected by password only{% endif %}</p></div></div>
+  <div class="acc">
+    <nav class="side" aria-label="Account sections">
+      <a href="#profile">""" + icon("user") + """Profile</a>
+      <a href="#security">""" + icon("key") + """Password</a>
+      <a href="#mfa">""" + icon("shield") + """Two-factor (MFA)</a>
+      <a href="#activity">""" + icon("clock") + """My activity</a>
+    </nav>
+    <div>
+      <section class="card" id="profile"><header><div><h2>Profile</h2><p>Your name is recorded against every scan, decision and download.</p></div></header>
+        <div class="body"><dl class="facts">
+          <div><dt>User name</dt><dd class="mono">{{ user }}</dd></div>
+          <div><dt>Role</dt><dd>{{ (me.role or 'analyst')|capitalize }}</dd></div>
+          <div><dt>Created</dt><dd>{{ (me.created or '—').replace('T', ' ')[:16] }}</dd></div>
+          <div><dt>Last sign-in</dt><dd>{{ (me.last_login or '—').replace('T', ' ')[:16] }}</dd></div>
+          <div><dt>Password changed</dt><dd>{{ (me.password_changed or 'never').replace('T', ' ')[:16] }}</dd></div>
+          <div><dt>Accounts on this computer</dt><dd>{{ n_users }}</dd></div>
+        </dl></div></section>
+
+      <section class="card" id="security"><header><div><h2>Change password</h2><p>At least 8 characters. Other open sessions for this account are signed out.</p></div></header>
+        <div class="body"><form class="f" method="post" action="/account/password" autocomplete="on">
+          <input type="text" name="user" value="{{ user }}" autocomplete="username" hidden>
+          <div class="full"><label for="cur">Current password</label><input class="in" id="cur" name="current" type="password" autocomplete="current-password" required></div>
+          <div><label for="n1">New password</label><input class="in" id="n1" name="new" type="password" autocomplete="new-password" minlength="8" required></div>
+          <div><label for="n2">Confirm new password</label><input class="in" id="n2" name="new2" type="password" autocomplete="new-password" minlength="8" required></div>
+          {% if me.mfa %}<div class="full"><label for="pc">Authentication code</label><input class="in code" id="pc" name="code" inputmode="numeric" autocomplete="one-time-code" required placeholder="123456"></div>{% endif %}
+          <div class="full"><button class="btn primary" type="submit">Update password</button></div>
+        </form></div></section>
+
+      <section class="card" id="mfa"><header><div><h2>Two-factor authentication (MFA)</h2>
+          <p>After your password, NetSteg asks for a 6-digit code from an authenticator app on your phone. A stolen password alone is then not enough.</p></div>
+          <span class="status {{ 'on' if me.mfa else '' }}"><span class="d"></span>{{ 'On' if me.mfa else 'Off' }}</span></header>
+        <div class="body">
+        {% if codes %}
+          <h3 style="margin:0 0 .2rem;font-size:.95rem">Your recovery codes</h3>
+          <p class="apps">Each code works once, if you lose your phone. Store them somewhere safe (a password manager, or printed). They will not be shown again.</p>
+          <div class="codes" id="codes">{% for c in codes %}<code>{{ c }}</code>{% endfor %}</div>
+          <div class="row"><button class="btn" type="button" id="copyCodes">Copy codes</button><button class="btn" type="button" onclick="window.print()">Print</button>
+            <a class="btn" download="netsteg-recovery-codes.txt" id="dlCodes" href="#">Download .txt</a></div>
+        {% elif setup %}
+          <div class="steps">
+            <div class="qr" aria-label="QR code for your authenticator app">{% if setup.qr %}{{ setup.qr|safe }}{% else %}<div style="width:200px;height:200px;display:grid;place-items:center;color:#334;font-size:.8rem;line-height:1.4;text-align:center;padding:1rem">Install <code>segno</code> to show a QR code. Use the key instead.</div>{% endif %}</div>
+            <div>
+              <div class="step"><span class="n">1</span><div><b>Scan the QR code</b><p>Use Google Authenticator, Microsoft Authenticator, Authy, 1Password or any TOTP app.
+                Can't scan? Choose "enter a setup key" and type:</p><span class="secret">{{ setup.grouped }}</span></div></div>
+              <div class="step"><span class="n">2</span><div><b>Enter the 6-digit code it shows</b><p>This proves your app is set up before MFA is switched on.</p>
+                <form method="post" action="/account/mfa/enable" class="row" style="margin-top:.6rem">
+                  <input class="in code" name="code" inputmode="numeric" autocomplete="one-time-code" required placeholder="123456" autofocus aria-label="6-digit code">
+                  <button class="btn primary" type="submit">Verify and turn on</button></form></div></div>
+              <a href="/account#mfa" class="apps">Cancel</a>
+            </div>
+          </div>
+        {% elif me.mfa %}
+          <dl class="facts" style="margin-bottom:1.1rem">
+            <div><dt>Turned on</dt><dd>{{ (me.mfa_since or '—').replace('T', ' ')[:16] }}</dd></div>
+            <div><dt>Method</dt><dd>Authenticator app (TOTP)</dd></div>
+            <div><dt>Recovery codes left</dt><dd>{{ me.recovery_left }} of 8{% if me.recovery_left < 3 %} · <b style="color:var(--high-text)">make new ones</b>{% endif %}</dd></div>
+          </dl>
+          <div class="split">
+            <div><h3>New recovery codes</h3><p>Replaces all unused codes. Enter a current code from your app.</p>
+              <form method="post" action="/account/mfa/recovery" class="row"><input class="in code" name="code" inputmode="numeric" autocomplete="one-time-code" required placeholder="123456" aria-label="Code">
+                <button class="btn" type="submit">Generate</button></form></div>
+            <div><h3>Turn off two-factor sign-in</h3><p>Needs your password and a current code.</p>
+              <form method="post" action="/account/mfa/disable" style="display:grid;gap:.5rem">
+                <input class="in" name="password" type="password" autocomplete="current-password" required placeholder="Password" aria-label="Password">
+                <div class="row"><input class="in code" name="code" inputmode="numeric" autocomplete="one-time-code" required placeholder="123456" aria-label="Code">
+                <button class="btn danger" type="submit">Turn off</button></div></form></div>
+          </div>
+        {% else %}
+          <div class="row" style="justify-content:space-between">
+            <p style="margin:0;color:var(--text-2);font-size:.9rem;max-width:520px">You handle evidence: protect this account with a second factor. It takes about a minute and works offline: codes are made on your phone, nothing is sent anywhere.</p>
+            <form method="post" action="/account/mfa/start"><button class="btn primary" type="submit">""" + icon("shield") + """ Add MFA</button></form>
+          </div>
+        {% endif %}
+        </div></section>
+
+      <section class="card" id="activity"><header><div><h2>My activity</h2><p>Your latest entries in the tamper-evident audit log.</p></div><a class="btn" href="/case">Case report</a></header>
+        {% if activity %}<table class="act">{% for r in activity %}<tr><td class="mono">{{ (r.time or '').replace('T', ' ')[:16] }}</td>
+          <td>{{ r.action|replace('_', ' ')|capitalize }}{% for k, v in r.items() if k not in ('time', 'user', 'action', 'prev', 'hash') %} · {{ k|replace('_', ' ') }}: {{ v }}{% endfor %}</td></tr>{% endfor %}</table>
+        {% else %}<div class="empty">Nothing yet.</div>{% endif %}
+      </section>
+    </div>
+  </div>
+</main>
+""" + _FOOTER + """
+{% if codes or setup %}<script>document.getElementById('mfa').scrollIntoView({ block: 'start' });</script>
+{% elif err and ('password' in err|lower or 'match' in err|lower) %}<script>document.getElementById('security').scrollIntoView({ block: 'start' });</script>{% endif %}
+<script>
+(function () {
+  var c = document.getElementById('codes'); if (!c) return;
+  var txt = 'NetSteg recovery codes for {{ user }} (each works once)\\n\\n' + Array.prototype.map.call(c.querySelectorAll('code'), function (x) { return x.textContent; }).join('\\n') + '\\n';
+  document.getElementById('dlCodes').href = 'data:text/plain;charset=utf-8,' + encodeURIComponent(txt);
+  document.getElementById('copyCodes').addEventListener('click', function (e) {
+    navigator.clipboard.writeText(txt).then(function () { e.target.textContent = 'Copied'; });
+  });
+})();
+</script>
+</body></html>"""
+
+DOWNLOADS = """<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NetSteg · Download</title>
+""" + THEME_HEAD + """
+<style>""" + _BASE_CSS + r"""
+.wrap { max-width:1080px; margin:0 auto; padding:2rem 1.25rem 0; }
+.dhero { display:flex; justify-content:space-between; gap:1.5rem; align-items:flex-end; flex-wrap:wrap; margin-bottom:1.4rem; }
+.dhero h1 { margin:0 0 .35rem; font-size:1.6rem; } .dhero p { margin:0; color:var(--muted); max-width:620px; line-height:1.55; }
+.chips { display:flex; gap:.5rem; flex-wrap:wrap; }
+.vchip { display:inline-flex; align-items:center; gap:.4rem; font-size:.78rem; font-weight:700; padding:.3rem .7rem; border-radius:999px; border:1px solid var(--border-2); background:var(--surface); }
+.vchip i { width:7px; height:7px; border-radius:50%; background:var(--low); } .vchip.acc i { background:var(--accent); }
+h2 { font-size:.78rem; letter-spacing:.1em; text-transform:uppercase; color:var(--muted); margin:2rem 0 .8rem; }
+.get { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:1rem; }
+.gcard { background:var(--surface); border:1px solid var(--border); border-radius:14px; padding:1.1rem 1.15rem; display:flex; flex-direction:column; gap:.55rem; }
+.gcard.main { border-color:rgb(var(--accent-rgb) / .55); box-shadow:0 10px 30px rgb(var(--accent-rgb) / .08); }
+.gcard .ic { width:38px; height:38px; border-radius:10px; display:grid; place-items:center; background:rgb(var(--accent-rgb) / .12); color:var(--accent); }
+.gcard .ic svg { width:20px; height:20px; } .gcard h3 { margin:0; font-size:1rem; } .gcard p { margin:0; color:var(--text-2); font-size:.86rem; line-height:1.5; }
+.gcard .meta { font-size:.74rem; color:var(--muted); line-height:1.5; word-break:break-all; } .gcard .acts { margin-top:auto; display:flex; gap:.5rem; flex-wrap:wrap; }
+.cmd { position:relative; font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:.78rem; background:var(--surface-2); border:1px solid var(--border);
+  border-radius:8px; padding:.55rem 2.6rem .55rem .7rem; white-space:pre-wrap; word-break:break-all; color:var(--text); margin:0; }
+.cmd button { position:absolute; top:.35rem; right:.35rem; font:inherit; font-size:.68rem; border:1px solid var(--border-2); background:var(--surface); color:var(--muted);
+  border-radius:6px; padding:.15rem .4rem; cursor:pointer; } .cmd button:hover { color:var(--accent); border-color:var(--accent); }
+.note { font-size:.8rem; color:var(--muted); line-height:1.5; }
+.os { background:var(--surface); border:1px solid var(--border); border-radius:14px; overflow:hidden; }
+.os .tabs { display:flex; border-bottom:1px solid var(--border); background:var(--surface-2); }
+.os .tabs button { font:inherit; font-size:.86rem; font-weight:600; background:none; border:0; border-bottom:2px solid transparent; color:var(--muted); padding:.75rem 1.1rem; cursor:pointer; }
+.os .tabs button.on { color:var(--accent); border-bottom-color:var(--accent); background:var(--surface); }
+.os .pane { padding:1.1rem 1.2rem; } .steps { counter-reset:s; display:flex; flex-direction:column; gap:1rem; margin:0; padding:0; list-style:none; }
+.steps li { display:grid; grid-template-columns:28px minmax(0,1fr); gap:.8rem; } .steps li::before { counter-increment:s; content:counter(s); width:26px; height:26px; border-radius:50%;
+  display:grid; place-items:center; font-size:.78rem; font-weight:800; background:rgb(var(--accent-rgb) / .14); color:var(--accent); }
+.steps b { display:block; margin-bottom:.3rem; font-size:.92rem; } .steps p { margin:0 0 .45rem; color:var(--text-2); font-size:.85rem; }
+.tl { position:relative; display:flex; flex-direction:column; gap:1rem; padding-left:1.4rem; }
+.tl::before { content:""; position:absolute; left:6px; top:8px; bottom:8px; width:2px; background:var(--border); }
+.rel { position:relative; background:var(--surface); border:1px solid var(--border); border-radius:14px; padding:1rem 1.15rem; }
+.rel::before { content:""; position:absolute; left:-1.4rem; top:1.15rem; width:14px; height:14px; border-radius:50%; background:var(--surface); border:3px solid var(--border-3); }
+.rel.released::before { border-color:var(--low); } .rel.unreleased::before { border-color:var(--accent); } .rel.planned::before { border-style:dashed; }
+.rel.running { border-color:rgb(var(--accent-rgb) / .55); }
+.rh { display:flex; justify-content:space-between; gap:1rem; flex-wrap:wrap; align-items:baseline; }
+.rh h3 { margin:0; font-size:1.05rem; } .rh h3 span { color:var(--muted); font-weight:500; margin-left:.4rem; font-size:.9rem; }
+.badges { display:flex; gap:.35rem; flex-wrap:wrap; }
+.bdg { font-size:.64rem; font-weight:800; letter-spacing:.07em; text-transform:uppercase; padding:.18rem .55rem; border-radius:999px; background:var(--chip); color:var(--muted); }
+.bdg.released { background:rgb(var(--low-rgb) / .15); color:var(--low); } .bdg.unreleased, .bdg.run { background:rgb(var(--accent-rgb) / .14); color:var(--accent); }
+.bdg.planned { background:rgb(var(--med-rgb) / .14); color:var(--med-text); }
+.rel ul { margin:.6rem 0 .7rem; padding-left:1.1rem; color:var(--text-2); font-size:.86rem; line-height:1.55; }
+.rel .acts { display:flex; gap:.5rem; flex-wrap:wrap; align-items:center; }
+table.req { width:100%; border-collapse:collapse; font-size:.86rem; background:var(--surface); border:1px solid var(--border); border-radius:12px; overflow:hidden; }
+table.req th, table.req td { text-align:left; padding:.6rem .9rem; border-bottom:1px solid var(--border); } table.req th { width:28%; color:var(--muted); font-weight:600; }
+table.req tr:last-child th, table.req tr:last-child td { border-bottom:0; }
+.upd { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:1rem; }
+.upd > div { background:var(--surface); border:1px solid var(--border); border-radius:14px; padding:1rem 1.1rem; }
+.upd h3 { margin:0 0 .4rem; font-size:.95rem; } #chk { margin-top:.6rem; font-size:.85rem; }
+@media (max-width:860px) { .get, .upd { grid-template-columns:1fr; } }
+</style></head><body>
+""" + _TOPBAR + """
+<main class="wrap">
+  <div class="dhero"><div><h1>Download and versions</h1>
+    <p>Install NetSteg-Triage on another computer, pick a specific version for your evaluation, or check what changed. Everything below works without sending anything from this computer, except the optional update check.</p></div>
+    <div class="chips"><span class="vchip acc"><i></i>Running v{{ version }}</span>{% if latest %}<span class="vchip"><i></i>Latest release {{ latest.tag }}</span>{% endif %}</div></div>
+
+  <h2>Get it</h2>
+  <div class="get">
+    <div class="gcard main"><span class="ic">""" + icon("case") + """</span><h3>This exact copy</h3>
+      <p>A .zip of the source this server is running (v{{ version }}), built on this computer. Works offline and without GitHub access.</p>
+      {% if src %}<div class="meta">{{ src.files }} files · {{ src.size }}<br>SHA-256 <span class="mono">{{ src.sha256 }}</span></div>
+      <div class="acts"><a class="btn primary" href="/downloads/source.zip">Download .zip</a></div>
+      <div class="note">Only files tracked by git: never datasets, captures, trained models or accounts.</div>
+      {% else %}<div class="note">Not available: this copy was installed as a package, not from a project folder. Use GitHub or pip.</div>{% endif %}</div>
+    <div class="gcard"><span class="ic">""" + icon("code") + """</span><h3>From GitHub</h3>
+      <p>Latest tagged release{% if latest %} <b>{{ latest.tag }}</b> ({{ latest.date }}){% endif %} as an archive, or clone the repository.</p>
+      {% if latest %}<div class="acts"><a class="btn" href="{{ latest.urls.zip }}" target="_blank" rel="noopener">.zip</a><a class="btn" href="{{ latest.urls.tar }}" target="_blank" rel="noopener">.tar.gz</a>
+        <a class="btn" href="{{ repo }}/tags" target="_blank" rel="noopener">All tags</a></div>{% endif %}
+      <pre class="cmd">git clone {{ repo }}.git<button type="button">Copy</button></pre>
+      <div class="note">The repository is private: sign in to GitHub with an account that has access (Group 6 and reviewers).</div></div>
+    <div class="gcard"><span class="ic">""" + icon("scan") + """</span><h3>With pip</h3>
+      <p>Install straight into a Python environment, pinned to a version.</p>
+      {% if latest %}<pre class="cmd">{{ latest.urls.pip }}<button type="button">Copy</button></pre>{% endif %}
+      <pre class="cmd">pip install "git+{{ repo }}.git@main"<button type="button">Copy</button></pre>
+      <div class="note">Needs GitHub access (private repository). Add <span class="mono">[demo]</span> for the sample photos used by <span class="mono">netsteg demo</span>.</div></div>
+  </div>
+
+  <h2>Install on another computer</h2>
+  <div class="os">
+    <div class="tabs" role="tablist">{% for k, label in [('mac','macOS'), ('win','Windows'), ('linux','Linux')] %}<button type="button" role="tab" data-os="{{ k }}" class="{{ 'on' if loop.first else '' }}">{{ label }}</button>{% endfor %}</div>
+    {% for k in ['mac', 'win', 'linux'] %}<div class="pane" data-ospane="{{ k }}" {{ '' if loop.first else 'hidden' }}><ol class="steps">
+      <li><div><b>Install Python 3.11 or newer</b>
+        <p>{% if k == 'mac' %}From python.org, or with Homebrew:{% elif k == 'win' %}From python.org (tick "Add python.exe to PATH"), or:{% else %}Most distributions have it; otherwise:{% endif %}</p>
+        <pre class="cmd">{% if k == 'mac' %}brew install python@3.12{% elif k == 'win' %}winget install Python.Python.3.12{% else %}sudo apt install python3 python3-venv python3-pip{% endif %}<button type="button">Copy</button></pre></div></li>
+      <li><div><b>Unzip and open a terminal in the folder</b><p>Use the .zip from "This exact copy" or GitHub, or clone the repository.</p>
+        <pre class="cmd">cd NetSteg-Triage-{{ version }}<button type="button">Copy</button></pre></div></li>
+      <li><div><b>Create an environment and install</b>
+        <pre class="cmd">{% if k == 'win' %}py -3.12 -m venv .venv
+.venv\\Scripts\\activate{% else %}python3 -m venv .venv
+source .venv/bin/activate{% endif %}
+pip install -e ".[demo]"<button type="button">Copy</button></pre></div></li>
+      <li><div><b>Check it works</b><pre class="cmd">netsteg --version<button type="button">Copy</button></pre><p>It should print <span class="mono">netsteg {{ version }}</span>.</p></div></li>
+      <li><div><b>Run it</b><p>Build the demo once (about a minute), then open the scan portal in your browser.</p>
+        <pre class="cmd">netsteg demo --fresh
+netsteg scan<button type="button">Copy</button></pre></div></li>
+    </ol></div>{% endfor %}
+  </div>
+
+  <h2>Versions</h2>
+  <div class="tl">{% for r in releases %}
+    <article class="rel {{ r.status }} {{ 'running' if r.version == version else '' }}">
+      <div class="rh"><h3>v{{ r.version }}<span>{{ r.name }}</span></h3>
+        <div class="badges">{% if r.version == version %}<span class="bdg run">Running here</span>{% endif %}
+          {% if latest and r.tag == latest.tag %}<span class="bdg released">Latest release</span>{% endif %}
+          <span class="bdg {{ r.status }}">{{ {'released':'Released','unreleased':'Not tagged yet','planned':'Planned','milestone':'Milestone'}[r.status] }}</span>
+          <span class="bdg">{{ 'due ' if r.status == 'planned' else '' }}{{ r.date }}</span></div></div>
+      <ul>{% for h in r.highlights %}<li>{{ h }}</li>{% endfor %}</ul>
+      <div class="acts">{% if r.urls %}<a class="btn" href="{{ r.urls.zip }}" target="_blank" rel="noopener">Download .zip</a><a class="btn" href="{{ r.urls.page }}" target="_blank" rel="noopener">Browse on GitHub</a>
+        <pre class="cmd" style="flex:1;min-width:260px">{{ r.urls.pip }}<button type="button">Copy</button></pre>
+        {% elif r.version == version and src %}<a class="btn" href="/downloads/source.zip">Download this copy</a><span class="note">Tag it from a terminal with git tag to publish it.</span>
+        {% elif r.status == 'planned' %}<span class="note">Will be tagged at submission.</span>{% else %}<span class="note">Part of the history on main; no separate download.</span>{% endif %}</div>
+    </article>{% endfor %}
+  </div>
+
+  <h2>Update and check</h2>
+  <div class="upd">
+    <div><h3>Update an installed copy</h3><pre class="cmd">git pull
+pip install -e ".[demo]"<button type="button">Copy</button></pre><p class="note">Or switch to a specific version: <span class="mono">git checkout v0.9-demo</span>. Restart <span class="mono">netsteg scan</span> afterwards.</p></div>
+    <div><h3>Is there a newer version?</h3><p class="note">Asks GitHub for the list of tags. This is the only button on this page that contacts the internet (api.github.com).</p>
+      <button class="btn" id="chkBtn" type="button">Check GitHub now</button><div id="chk" class="note"></div></div>
+  </div>
+
+  <h2>Requirements</h2>
+  <table class="req">
+    <tr><th>Python</th><td>3.11 or newer</td></tr>
+    <tr><th>Systems</th><td>macOS 12+, Windows 10/11, Linux. Tested on macOS (Apple silicon) and Ubuntu in CI.</td></tr>
+    <tr><th>Memory and disk</th><td>4 GB RAM; about 1 GB for the environment and demo files</td></tr>
+    <tr><th>Installed with it</th><td>numpy, pillow, pandas, scikit-learn, matplotlib, jinja2, dpkt, segno (QR codes for MFA)</td></tr>
+    <tr><th>Optional</th><td><span class="mono">[demo]</span> scikit-image sample photos · Wireshark to view captures · an AI provider key or Ollama for the assistant's AI mode</td></tr>
+    <tr><th>Network</th><td>None needed to scan. Sign-in, scans and reports stay on the computer.</td></tr>
+  </table>
+</main>
+""" + _FOOTER + """
+<script>
+(function () {
+  document.querySelectorAll('.cmd button').forEach(function (b) {
+    b.addEventListener('click', function () {
+      var t = b.parentNode.firstChild.textContent.replace(/\\s+$/, '');
+      navigator.clipboard.writeText(t).then(function () { b.textContent = 'Copied'; setTimeout(function () { b.textContent = 'Copy'; }, 1400); });
+    });
+  });
+  document.querySelectorAll('.os .tabs button').forEach(function (b) {
+    b.addEventListener('click', function () {
+      document.querySelectorAll('.os .tabs button').forEach(function (x) { x.classList.toggle('on', x === b); });
+      document.querySelectorAll('[data-ospane]').forEach(function (p) { p.hidden = p.dataset.ospane !== b.dataset.os; });
+    });
+  });
+  var guess = /Win/.test(navigator.platform) ? 'win' : /Linux/.test(navigator.platform) ? 'linux' : 'mac';
+  var gb = document.querySelector('.os .tabs [data-os="' + guess + '"]'); if (gb) gb.click();
+  var have = {{ known_tags|tojson }}, cur = {{ version|tojson }};
+  document.getElementById('chkBtn').addEventListener('click', function () {
+    var out = document.getElementById('chk'); out.textContent = 'Checking…';
+    fetch('https://api.github.com/repos/{{ repo_slug }}/tags', { headers: { Accept: 'application/vnd.github+json' } })
+      .then(function (r) { if (r.status === 404) throw new Error('private'); if (!r.ok) throw new Error('http ' + r.status); return r.json(); })
+      .then(function (tags) {
+        var names = tags.map(function (t) { return t.name; }), fresh = names.filter(function (n) { return have.indexOf(n) < 0; });
+        out.innerHTML = fresh.length ? '<b>New on GitHub:</b> ' + fresh.map(function (n) { return n.replace(/[<>&]/g, ''); }).join(', ') + '. Run git pull to update.'
+          : 'You are up to date: no tags newer than the ones listed here (' + names.join(', ') + ').';
+      })
+      .catch(function (e) {
+        out.innerHTML = e.message === 'private' ? 'GitHub did not answer because the repository is private. <a href="{{ repo }}/tags" target="_blank" rel="noopener">Open the tags page</a> while signed in.'
+          : 'Could not reach GitHub (' + e.message + '). You may be offline.';
+      });
+  });
+})();
+</script>
 </body></html>"""
 
 REPO_URL = "https://github.com/vic2312tor/NetSteg-Triage"
@@ -1133,4 +1757,6 @@ def render(template: str, **ctx) -> str:
     ctx.setdefault("version", __version__)
     ctx.setdefault("user", None)
     ctx.setdefault("can_setup", False)
+    ctx.setdefault("user_mfa", False)
+    ctx.setdefault("active", "")
     return _ENV.from_string(template).render(**ctx)

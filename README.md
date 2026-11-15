@@ -277,3 +277,74 @@ Each file page in `netsteg scan` has, besides the Verdict and Detection tabs:
 case file: counts, every Medium/High or reviewed file with hashes, flow, technique, ATT&CK
 and the analyst's decision, the method, the audit trail and signature lines.
 
+## Investigation features
+
+* **Network view** (`/network`): hosts from carved traffic, your network (RFC 1918) on the left
+  and the internet on the right. Image flows are coloured by suspicion; flagged images leaving
+  the network (possible exfiltration) and coming in are counted separately. Click a flow to
+  list its images.
+* **Limits tab** on each file: hides random data in *that* image at rates from 0.02 to 0.8
+  bits per value with LSB replacement and LSB matching, re-runs the pixel layers and plots
+  the suspicion. It shows the smallest payload the tool would flag in an image like this one.
+* **Evaluation page** (`/evaluation`): the five research questions with what has been measured,
+  the detection heatmap, the effect of rule 2b, the operating points in use, live session figures
+  and the ideas tried and dropped. Figures come from `src/netsteg/findings.py`; keep it in step
+  with `docs/accuracy.md`.
+* **Tamper-evident audit log**: every `audit.jsonl` entry stores the SHA-256 of the entry before
+  it. `/api/audit/verify` and the case report recompute the chain, and name the first line that
+  was edited, deleted or reordered.
+
+## Menus and accounts
+
+* **App menu**: click the NetSteg logo (top left) for Scan, All results, Network view, Case report,
+  Evaluation, Support and the source code.
+* **Account menu**: click your name (top right) for Manage account, Change password, Add MFA,
+  My activity and Sign out.
+* **Manage account** (`/account`): profile, password change (signs out your other sessions), your
+  latest audit entries, and **two-factor sign-in (MFA)**:
+  1. *Add MFA* shows a QR code and a setup key for any authenticator app (TOTP, RFC 6238).
+  2. Enter the 6-digit code to switch it on; you get 8 single-use recovery codes (stored only as hashes).
+  3. From then on, sign-in asks for a code after the password. Used codes cannot be replayed.
+* Lost phone and recovery codes: an administrator runs `netsteg users reset-mfa <name>`.
+
+## NetSteg Assistant
+
+A chat helper on every page (**Ask NetSteg**, bottom right, or Ctrl/⌘ + J). It is **offline**:
+no AI service and no internet. Questions are matched to intents and every answer is built from
+this session's evidence (triage, verdicts, carved payloads, network flows, audit chain) or from
+the measured results in `src/netsteg/findings.py`, so each answer can be traced to data.
+
+Try: *What did you find?* · *What should I look at first?* · *Did anything leave the network?* ·
+*Why is scan_0007 flagged?* · *What is hidden in #3?* · *What is rule 2b?* · *How accurate is this?* ·
+*How do I add MFA?* On a file page, *this* means that file. Questions are logged to the audit
+trail by intent only, not by text.
+
+### AI mode (optional, open-weight models)
+
+For fuller, conversational answers the assistant can use an open-weight model through any
+OpenAI-compatible API. It stays **off** unless you start the server with `--ai`:
+
+```bash
+export GROQ_API_KEY=gsk_...                 # free key from console.groq.com (never commit it)
+netsteg scan --ai groq                       # openai/gpt-oss-120b on Groq
+netsteg scan --ai groq --ai-redact           # mask IP addresses and file names before sending
+netsteg scan --ai ollama                     # fully private: a model on this Mac (ollama pull llama3.1)
+netsteg scan --ai openrouter --ai-model <model>    # or huggingface, or --ai-url for any compatible service
+```
+
+How it stays trustworthy:
+
+* The offline engine still finds the evidence; the model only gets that text and is told to answer
+  from it alone. Evidence links come from NetSteg, never from the model.
+* Only text leaves the computer (question, file names, scores, findings, flow addresses). Never
+  images, payload bytes, the audit log or account data. `--ai-redact` masks names and addresses too.
+* The assistant shows which model answered and where it runs; an **AI** switch in its header turns
+  it off per browser. Any error or timeout falls back to the offline answer.
+* Each question is audited with its mode (and the AI host), not its text.
+
+## Evaluate on BOSSbase
+
+Download BOSSbase 1.01 from the Binghamton DDE lab (dde.binghamton.edu → Downloads), unzip it,
+then run `netsteg experiment --covers <unzipped folder> --name bossbase`. See
+`docs/dataset_acquisition.md` for the full runbook and the RAISE (RQ4) variant.
+

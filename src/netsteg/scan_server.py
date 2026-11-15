@@ -42,6 +42,18 @@ SCAN_LABELS = {"quick": "Quick", "standard": "Standard", "deep": "Deep"}
 SKIP_DIRS = {"Library", "System", "Applications", "Program Files", "Program Files (x86)", "Windows", "AppData",
              "node_modules", "site-packages", "dist-packages", "__pycache__", "venv", ".venv", "Caches", "proc", "sys",
              "dev", "usr", "bin", "sbin", "opt", "snap"}
+# Folders NetSteg writes itself (demo builds, experiment work, generated datasets). They hold deliberately
+# made stego images, so a sweep of a home folder would otherwise "find" hundreds of them.
+GENERATED_DIRS = {"demo_run", "scan_session"}
+GENERATED_MARKER = ".netsteg-generated"
+
+
+def is_generated(folder: Path) -> bool:
+    return (folder.name in GENERATED_DIRS or (folder / GENERATED_MARKER).exists()
+            or (folder / "dataset_summary.json").exists()
+            or (folder.name == "work" and folder.parent.parent.name == "results"))
+
+
 SKIP_SUFFIXES = (".app", ".framework", ".bundle", ".photoslibrary", ".xcassets", ".appex", ".plugin")
 PCAP_MAGIC = (b"\xd4\xc3\xb2\xa1", b"\xa1\xb2\xc3\xd4", b"\x4d\x3c\xb2\xa1", b"\xa1\xb2\x3c\x4d", b"\x0a\x0d\x0d\x0a")
 
@@ -71,6 +83,7 @@ class ScanSession:
         self.sweep_state: dict = {"running": False}
         self._sweep_cancel = threading.Event()
         self.counts = {"high": 0, "medium": 0, "low": 0}
+        self._limits: dict = {}
         self.triage: list = []
         self.artifacts = self._read("artifacts.jsonl")
         self.detections = self._read("detections.jsonl")
@@ -227,7 +240,7 @@ class ScanSession:
     def by_sha(self, sha: str) -> dict | None:
         return next((a for a in self.artifacts if a["sha256"] == sha.lower()), None)
 
-    def file_context(self, a: dict) -> dict:
+    def file_context(self, a: dict, forensics: bool = True) -> dict:
         from netsteg.web_pages import LAYER_INFO, LAYER_ORDER, file_hashes, pretty_flag
 
         aid = a["artifact_id"]
@@ -271,7 +284,7 @@ class ScanSession:
                     continue
                 h = json.loads(line)
                 if h.get("sha256") == a["sha256"] or h.get("artifact_id") == aid:
-                    extra = {k: v for k, v in h.items() if k not in ("time", "user", "action", "sha256", "artifact_id")}
+                    extra = {k: v for k, v in h.items() if k not in ("time", "user", "action", "sha256", "artifact_id", "prev", "hash")}
                     h["summary"] = " · ".join(f"{k}: {v}" for k, v in extra.items())
                     hist.append(h)
         dec = self.decisions().get(aid, {})
@@ -293,7 +306,125 @@ class ScanSession:
                 "hashes": file_hashes(a["path"]), "v": a.get("validation") or {}, "image": self._image(a),
                 "total": len(self.artifacts), "related": related, "relation_title": title, "history": hist,
                 "decision": dec, "upgrades": upgrades, "scanned_at": (a.get("rescanned") or [{}])[-1].get("at") or a.get("first_seen"),
-                **self.forensic_context(a)}
+                **(self.forensic_context(a) if forensics else {})}
+
+    LIMIT_RATES = (0.02, 0.05, 0.1, 0.2, 0.4, 0.8)
+    LIMIT_METHODS = (("lsb_replacement", "LSB replacement"), ("lsb_matching", "LSB matching (±1)"))
+
+    def limits(self, a: dict) -> dict:
+        """Hide random data in this image at rising rates and record where the tool starts to see it.
+
+        Uses this file as the cover, so the answer is specific to its size, texture and
+        colour, unlike a benchmark average. Cached per file; takes a few seconds.
+        """
+        import tempfile
+
+        from netsteg.dataset.embed import embed, stable_seed
+        from netsteg.pipeline import detect_one
+        from netsteg.scoring.fusion import fuse
+
+        if a["sha256"] in self._limits:
+            return self._limits[a["sha256"]]
+        cover = Path(a["path"]).read_bytes()
+        groups = ("classical", "ml") if self.ml is not None else ("classical",)
+        w, h = a.get("width") or 0, a.get("height") or 0
+        try:
+            from PIL import Image
+            with Image.open(a["path"]) as im:
+                ch = 1 if im.mode in ("L", "LA", "1", "I", "I;16") else 3
+        except OSError:
+            ch = 3
+        series = []
+        with tempfile.TemporaryDirectory() as tmp:
+            dets, _ = detect_one(a["path"], "base", self.ml, groups)
+            base = fuse(dets, operating_points=self.op_model)[0]
+            for method, label in self.LIMIT_METHODS:
+                pts = []
+                for r in self.LIMIT_RATES:
+                    p = Path(tmp) / f"{method}_{r}.png"
+                    p.write_bytes(embed(cover, method, r, stable_seed(7, a["sha256"], method, r)))
+                    d, _ = detect_one(p, "x", self.ml, groups)
+                    t = fuse(d, operating_points=self.op_model)[0]
+                    pts.append({"rate": r, "suspicion": round(t["suspicion"], 4), "tier": t["tier"],
+                                "fired": t.get("fired_layers", []), "bytes": int(w * h * ch * r / 8)})
+                first = next((x for x in pts if x["tier"] != "low"), None)
+                series.append({"method": method, "label": label, "points": pts,
+                               "floor": first["rate"] if first else None, "floor_bytes": first["bytes"] if first else None})
+        out = {"base": {"suspicion": round(base["suspicion"], 4), "tier": base["tier"]}, "series": series,
+               "rates": list(self.LIMIT_RATES), "tiers": {"high": 0.70, "medium": 0.40}, "ml": self.ml is not None,
+               "capacity_bytes": int(w * h * ch / 8)}
+        self._limits[a["sha256"]] = out
+        return out
+
+    def evaluation_context(self) -> dict:
+        """Research questions with measured results, plus what this session shows live."""
+        from netsteg import findings as ev
+        from netsteg.web_pages import LAYER_INFO
+        op = self.op_model or {}
+        layers = [{"key": k, "title": LAYER_INFO.get(k, (k,))[0], **v} for k, v in (op.get("layers") or {}).items()]
+        carved = [a for a in self.artifacts if a.get("pcap_sha256")]
+        n = len(self.artifacts)
+        flagged = sum(1 for t in self.triage if t["tier"] != "low")
+        from netsteg.experiment import find_results
+        from netsteg.releases import source_root
+        measured = find_results(source_root(), Path.cwd(), self.root.parent)
+        return {"measured": measured, "questions": ev.QUESTIONS, "detection": ev.DETECTION, "rule2b": ev.RULE_2B, "tried": ev.TRIED,
+                "bench": ev.BENCHMARK, "op_layers": layers, "op": op,
+                "live": {"files": n, "carved": len(carved), "complete": sum(1 for a in carved if a.get("status") == "complete"),
+                         "flagged": flagged, "review_pct": round(100 * flagged / n, 1) if n else 0},
+                "describe": self.describe()}
+
+    def network_context(self) -> dict:
+        """Hosts and image flows from carved traffic, laid out inside (left) vs outside (right)."""
+        from netsteg.verdict import host_of, is_internal
+        rank = {"high": 3, "medium": 2, "low": 1}
+        edges: dict = {}
+        for a in self.artifacts:
+            if is_internal(a.get("src")) is None or is_internal(a.get("dst")) is None:
+                continue                          # uploads and disk files have no network flow
+            s, d = host_of(a["src"]), host_of(a["dst"])
+            key = (s, d, (a.get("protocol") or "?").upper())
+            e = edges.setdefault(key, {"src": s, "dst": d, "proto": key[2], "images": [], "tier": "low"})
+            sm = self.summary(a)
+            e["images"].append(sm)
+            if rank[sm["tier"]] > rank[e["tier"]]:
+                e["tier"] = sm["tier"]
+        hosts: dict = {}
+        for e in edges.values():
+            for h, role in ((e["src"], "out"), (e["dst"], "in")):
+                H = hosts.setdefault(h, {"ip": h, "internal": is_internal(h) is not False, "sent": 0, "received": 0, "flagged": 0})
+                H["sent" if role == "out" else "received"] += len(e["images"])
+                H["flagged"] += sum(1 for i in e["images"] if i["tier"] != "low")
+        inside = sorted((h for h in hosts.values() if h["internal"]), key=lambda h: h["ip"])
+        outside = sorted((h for h in hosts.values() if not h["internal"]), key=lambda h: h["ip"])
+        W, row = 1000, 92
+        H = max(len(inside), len(outside), 1) * row + 70
+        for col, x in ((inside, 420), (outside, W - 190)):
+            top = (H - len(col) * row) / 2 + row / 2
+            for i, h in enumerate(col):
+                h["x"], h["y"] = x, top + i * row
+        out = []
+        for n, e in enumerate(sorted(edges.values(), key=lambda e: rank[e["tier"]])):
+            a, b = hosts[e["src"]], hosts[e["dst"]]
+            e["id"] = n
+            e["outbound"] = a["internal"] and not b["internal"]
+            e["inbound"] = b["internal"] and not a["internal"]
+            e["n_flagged"] = sum(1 for i in e["images"] if i["tier"] != "low")
+            e["width"] = min(2 + len(e["images"]) * 1.4, 9)
+            if a is b:
+                e["path"] = f"M{a['x']},{a['y'] - 20} c60,-60 60,60 0,40"
+            else:
+                mx = (a["x"] + b["x"]) / 2
+                bend = 0 if a["x"] != b["x"] else (-300 if a["x"] < W / 2 else 300)
+                e["path"] = f"M{a['x']},{a['y']} C{mx + bend},{a['y']} {mx + bend},{b['y']} {b['x']},{b['y']}"
+            e["lx"], e["ly"] = (a["x"] + b["x"]) / 2 + (0 if a["x"] != b["x"] else (-262 if a["x"] < W / 2 else 262)), (a["y"] + b["y"]) / 2
+            out.append(e)
+        flagged = [e for e in out if e["n_flagged"]]
+        return {"hosts": inside + outside, "edges": out, "W": W, "H": H, "n_inside": len(inside), "n_outside": len(outside),
+                "exfil": sum(e["n_flagged"] for e in flagged if e["outbound"]),
+                "infil": sum(e["n_flagged"] for e in flagged if e["inbound"]),
+                "lateral": sum(e["n_flagged"] for e in flagged if not e["outbound"] and not e["inbound"]),
+                "n_images": sum(len(e["images"]) for e in out), "describe": self.describe()}
 
     def case_context(self) -> dict:
         """Everything the printable case report needs: counts, flagged or reviewed files, audit trail."""
@@ -314,12 +445,13 @@ class ScanSession:
         trail = [json.loads(x) for x in p.read_text(encoding="utf-8").splitlines() if x.strip()] if p.exists() else []
         sources = sorted({a.get("capture") or a.get("src") or a.get("protocol") or "upload" for a in self.artifacts})
         analysts = sorted({r.get("user") for r in trail if r.get("user")})
+        from netsteg.auth import verify_audit
         return {"files": files, "trail": trail[-300:], "trail_total": len(trail), "sources": sources, "analysts": analysts,
                 "counts": {"total": len(self.artifacts), "high": self.counts.get("high", 0),
                            "medium": self.counts.get("medium", 0), "low": self.counts.get("low", 0),
                            "escalated": sum(1 for d in decs.values() if d.get("decision") == "escalated"),
                            "dismissed": sum(1 for d in decs.values() if d.get("decision") == "dismissed")},
-                "describe": self.describe()}
+                "describe": self.describe(), "chain": verify_audit(self.root)}
 
     def forensic_context(self, a: dict) -> dict:
         """Anatomy map, bit-plane noise and carved payloads for the Visual and Payload tabs."""
@@ -405,6 +537,9 @@ class ScanSession:
                     continue                                   # never sweep our own evidence copies
                 if not include_system and (d.startswith(".") or d in SKIP_DIRS or d.endswith(SKIP_SUFFIXES)):
                     continue
+                if not include_system and is_generated(full):
+                    self.sweep_state["skipped_generated"] = self.sweep_state.get("skipped_generated", 0) + 1
+                    continue                                   # NetSteg's own demo/experiment images
                 if os.path.islink(full):
                     continue
                 keep.append(d)
@@ -494,7 +629,7 @@ class ScanSession:
         return out
 
 
-def make_handler(session: ScanSession, users=None, sessions=None, allow_signup: bool = True):
+def make_handler(session: ScanSession, users=None, sessions=None, allow_signup: bool = True, ai=None):
     """Request handler. With ``users`` (a non-empty UserStore) every page and API
     call needs a signed-in analyst; without it the page is open on this machine."""
     from netsteg import auth
@@ -529,10 +664,92 @@ def make_handler(session: ScanSession, users=None, sessions=None, allow_signup: 
         def _redirect(self, where, headers=None):
             self._send(303, b"", "text/plain", {"Location": where, **(headers or {})})
 
-        def _token(self):
+        def _cookie(self, name):
             from http.cookies import SimpleCookie
-            c = SimpleCookie(self.headers.get("Cookie") or "")
-            return c["netsteg_session"].value if "netsteg_session" in c else None
+            try:
+                c = SimpleCookie(self.headers.get("Cookie") or "")
+            except Exception:
+                return None
+            return c[name].value if name in c else None
+
+        def _token(self):
+            return self._cookie("netsteg_session")
+
+        def _account(self, user, msg="", err="", codes=None, enrol=None, status=200):
+            from netsteg import __version__
+            from netsteg import web_pages as wp
+            p = session.root / "audit.jsonl"
+            mine = []
+            if p.exists():
+                for line in reversed(p.read_text(encoding="utf-8").splitlines()):
+                    try:
+                        r = json.loads(line)
+                    except json.JSONDecodeError:
+                        continue
+                    if r.get("user") == user:
+                        mine.append(r)
+                        if len(mine) == 12:
+                            break
+            setup = None
+            if enrol:
+                setup = {"secret": enrol, "uri": auth.otpauth_uri(enrol, user), "qr": auth.qr_svg(auth.otpauth_uri(enrol, user)),
+                         "grouped": " ".join(enrol[i:i + 4] for i in range(0, len(enrol), 4))}
+            body = wp.render(wp.ACCOUNT, active="account", user=user, can_setup=False, me=users.get(user), user_mfa=users.has_mfa(user),
+                             msg=msg, err=err, codes=codes, setup=setup, activity=mine, version=__version__,
+                             describe=session.describe(), n_users=len(users.users))
+            return self._send(status, body.encode(), "text/html; charset=utf-8")
+
+        def _account_post(self, path, n):
+            from urllib.parse import parse_qs
+            ok, user = self._user()
+            if not ok:
+                return self._redirect("/login")
+            form = {k: v[0] for k, v in parse_qs(self.rfile.read(min(n, 4096)).decode("utf-8", "replace")).items()}
+            addr = self.client_address[0]
+            if path == "/account/password":
+                time.sleep(sessions.failure_delay(addr))
+                if form.get("new") != form.get("new2"):
+                    return self._account(user, err="The two new passwords do not match.", status=400)
+                if users.has_mfa(user) and users.mfa_check(user, form.get("code", "")) is None:
+                    sessions.failed(addr)
+                    return self._account(user, err="Enter a valid authentication code to change your password.", status=400)
+                try:
+                    users.set_password(user, form.get("current", ""), form.get("new", ""))
+                except ValueError as exc:
+                    sessions.failed(addr)
+                    return self._account(user, err=str(exc).capitalize() + ".", status=400)
+                ended = sessions.end_user(user, keep=self._token())
+                auth.audit(session.root, user, "password_changed", other_sessions_ended=ended)
+                return self._account(user, msg="Password changed." + (f" Signed out {ended} other session(s)." if ended else ""))
+            if path == "/account/mfa/start":
+                if users.has_mfa(user):
+                    return self._redirect("/account#mfa")
+                return self._account(user, enrol=users.mfa_begin(user))
+            if path == "/account/mfa/enable":
+                codes = users.mfa_enable(user, form.get("code", ""))
+                if codes is None:
+                    sessions.failed(addr)
+                    pend = users.mfa_pending(user)
+                    return self._account(user, err="That code did not match. Make sure you scanned the code below and enter the newest 6 digits.",
+                                         enrol=pend, status=400)
+                auth.audit(session.root, user, "mfa_enabled")
+                return self._account(user, msg="Two-factor sign-in is on. Save your recovery codes now: they are shown only once.", codes=codes)
+            if path == "/account/mfa/recovery":
+                codes = users.mfa_regenerate(user, form.get("code", ""))
+                if codes is None:
+                    sessions.failed(addr)
+                    return self._account(user, err="That code is not valid.", status=400)
+                auth.audit(session.root, user, "mfa_recovery_regenerated")
+                return self._account(user, msg="New recovery codes made. The old ones no longer work.", codes=codes)
+            if path == "/account/mfa/disable":
+                time.sleep(sessions.failure_delay(addr))
+                if not users.check(user, form.get("password", "")) or users.mfa_check(user, form.get("code", "")) is None:
+                    sessions.failed(addr)
+                    return self._account(user, err="To turn off two-factor sign-in, enter your password and a valid code.", status=400)
+                users.mfa_disable(user)
+                auth.audit(session.root, user, "mfa_disabled")
+                return self._account(user, msg="Two-factor sign-in is off. Your account is protected by your password only.")
+            return self._json(404, {"error": "not found"})
 
         def _user(self):
             """(allowed, user). Open mode: allowed with no user."""
@@ -552,9 +769,10 @@ def make_handler(session: ScanSession, users=None, sessions=None, allow_signup: 
             body = (page or default).replace("__ERROR__", html.escape(error)).encode()
             self._send(200 if not error else 401, body, "text/html; charset=utf-8")
 
-        def _start_session(self, name, action):
+        def _start_session(self, name, action, **fields):
             token = sessions.create(name)
-            auth.audit(session.root, name, action)
+            users.touch(name)
+            auth.audit(session.root, name, action, **fields)
             return self._redirect("/", {"Set-Cookie": f"netsteg_session={token}; HttpOnly; "
                                                       f"SameSite=Strict; Path=/; Max-Age={auth.SESSION_HOURS * 3600}"})
 
@@ -567,6 +785,10 @@ def make_handler(session: ScanSession, users=None, sessions=None, allow_signup: 
                 if users is None or login_required():
                     return self._redirect("/")
                 return self._login_page(page=auth.SETUP_PAGE)
+            if path == "/login/mfa":
+                if not login_required() or sessions.pending_user(self._cookie("netsteg_mfa")) is None:
+                    return self._redirect("/login")
+                return self._login_page(page=auth.MFA_PAGE)
             if path == "/signup":
                 if users is None or not allow_signup:
                     return self._redirect("/login")
@@ -587,21 +809,30 @@ def make_handler(session: ScanSession, users=None, sessions=None, allow_signup: 
                                   f"Files scanned: {len(session.artifacts)}", f"Sign-in: {'on' if login_required() else 'off'}"
                                   + (", sign-up allowed" if login_required() and allow_signup else "")])
                 return self._send(200, wp.render(wp.SUPPORT, active="support", user=user if ok else None,
+                                                 user_mfa=bool(ok and user and users is not None and users.has_mfa(user)),
                                                  can_setup=users is not None and not login_required(),
                                                  repo=wp.REPO_URL, sysinfo=info, version=__version__,
                                                  work=str(session.root)).encode(), "text/html; charset=utf-8")
             ok, user = self._user()
             if not ok:
                 return self._json(401, {"error": "sign in first"}) if path.startswith("/api/") else self._redirect("/login")
+            if path == "/account":
+                if not login_required() or not user:
+                    return self._redirect("/setup" if users is not None else "/")
+                return self._account(user)
+            if path == "/api/assistant":
+                return self._json(200, {"ai": ai.info() if ai is not None else None})
             if path == "/api/state":
                 return self._json(200, {"user": user, "login": login_required(), "can_setup": users is not None,
+                                        "mfa": bool(users is not None and user and users.has_mfa(user)),
                                         "scan_types": session.available_types(),
                                         "home": str(Path.home()), "sweep": session.sweep_state,
                                         "decisions": session.decisions()})
             if path == "/api/sweep":
                 return self._json(200, {**session.sweep_state, "counts": session.counts})
             from netsteg import web_pages as wp
-            page_ctx = {"user": user, "can_setup": users is not None and not login_required()}
+            page_ctx = {"user": user, "can_setup": users is not None and not login_required(),
+                        "user_mfa": bool(users is not None and user and users.has_mfa(user))}
             html_type = "text/html; charset=utf-8"
             if path in ("/", "/index.html"):
                 return self._send(200, wp.render(wp.HOME, active="home", home=str(Path.home()),
@@ -632,6 +863,8 @@ def make_handler(session: ScanSession, users=None, sessions=None, allow_signup: 
                         if not (0 <= c <= 2 and 0 <= b <= 7):
                             return self._json(400, {"error": "channel 0-2, bit 0-7"})
                         return self._send(200, fx.bit_plane_png(a["path"], c, b), "image/png")
+                    if parts[3] == "limits":
+                        return self._json(200, session.limits(a))
                     if parts[3] == "histogram":
                         return self._json(200, fx.pair_histogram(a["path"], int((q.get("c") or ["0"])[0])))
                     if parts[3] == "payload" and len(parts) == 5:
@@ -656,12 +889,49 @@ def make_handler(session: ScanSession, users=None, sessions=None, allow_signup: 
                                             "hashes": ctx["hashes"], "layers": ctx["layers"],
                                             "decision": ctx["decision"], "history": ctx["history"]})
                 return self._send(200, wp.render(wp.FILE, active="", **session.file_context(a), **page_ctx).encode(), html_type)
+            if path == "/downloads":
+                from netsteg import releases as rel
+                root = rel.source_root()
+                src = None
+                if root is not None:
+                    data, digest, nfiles = rel.build_source_zip(root)
+                    src = {"sha256": digest, "files": nfiles, "size": f"{len(data) / 2**20:.1f} MB" if len(data) > 2**20 else f"{len(data) // 1024} KB"}
+                rows = [{**r, "urls": rel.archive_urls(r["tag"]) if r["tag"] else None} for r in rel.RELEASES]
+                latest = next(({**r, "urls": rel.archive_urls(r["tag"])} for r in rel.RELEASES if r["status"] == "released"), None)
+                return self._send(200, wp.render(wp.DOWNLOADS, active="downloads", releases=rows, latest=latest, src=src,
+                                                 known_tags=[r["tag"] for r in rel.RELEASES if r["tag"]], repo_slug=rel.REPO,
+                                                 **page_ctx).encode(), html_type)
+            if path == "/downloads/source.zip":
+                from netsteg import __version__
+                from netsteg import releases as rel
+                root = rel.source_root()
+                if root is None:
+                    return self._json(404, {"error": "this copy was installed as a package; download it from GitHub"})
+                data, digest, nfiles = rel.build_source_zip(root)
+                auth.audit(session.root, user, "source_download", version=__version__, sha256=digest, files=nfiles)
+                return self._send(200, data, "application/zip",
+                                  {"Content-Disposition": f'attachment; filename="NetSteg-Triage-{__version__}.zip"'})
+            if path == "/evaluation":
+                return self._send(200, wp.render(wp.EVALUATION, active="eval", **session.evaluation_context(), **page_ctx).encode(), html_type)
+            if path.startswith("/results/") and path.endswith("/roc.png"):
+                from netsteg.experiment import find_results
+                from netsteg.releases import source_root
+                name = path.split("/")[2]
+                hit = next((r for r in find_results(source_root(), Path.cwd(), session.root.parent) if Path(r["_path"]).name == name), None)
+                png = Path(hit["_path"]) / "roc.png" if hit else None
+                if png is None or not png.exists():
+                    return self._json(404, {"error": "not found"})
+                return self._send(200, png.read_bytes(), "image/png")
+            if path == "/network":
+                return self._send(200, wp.render(wp.NETWORK, active="net", **session.network_context(), **page_ctx).encode(), html_type)
             if path == "/case":
                 from netsteg import __version__
                 auth.audit(session.root, user, "case_report")
                 return self._send(200, wp.render(wp.CASE, active="case", version=__version__, prepared_by=user,
                                                  generated=auth.now_iso(), repo=wp.REPO_URL,
                                                  **session.case_context(), **page_ctx).encode(), html_type)
+            if path == "/api/audit/verify":
+                return self._json(200, auth.verify_audit(session.root))
             if path == "/api/audit":
                 p = session.root / "audit.jsonl"
                 rows = [json.loads(x) for x in p.read_text(encoding="utf-8").splitlines() if x.strip()] if p.exists() else []
@@ -722,10 +992,35 @@ def make_handler(session: ScanSession, users=None, sessions=None, allow_signup: 
                 addr = self.client_address[0]
                 time.sleep(sessions.failure_delay(addr))
                 if users.check(name, pw):
+                    if users.has_mfa(name):
+                        tok = sessions.create_pending(name)
+                        auth.audit(session.root, name, "sign_in_password_ok", mfa="required")
+                        return self._redirect("/login/mfa", {"Set-Cookie": f"netsteg_mfa={tok}; HttpOnly; SameSite=Strict; Path=/; Max-Age=300"})
                     return self._start_session(name, "sign_in")
                 sessions.failed(addr)
                 auth.audit(session.root, None, "sign_in_failed", attempted_user=name[:64])
                 return self._login_page("Wrong user name or password.")
+            if path == "/login/mfa" and login_required():
+                from urllib.parse import parse_qs
+                form = parse_qs(self.rfile.read(min(n, 4096)).decode("utf-8", "replace"))
+                addr = self.client_address[0]
+                time.sleep(sessions.failure_delay(addr))
+                tok = self._cookie("netsteg_mfa")
+                name = sessions.pending_user(tok)
+                if name is None:
+                    return self._login_page("That sign-in took too long. Enter your password again.")
+                how = users.mfa_check(name, (form.get("code") or [""])[0])
+                if how is None:
+                    sessions.failed(addr)
+                    auth.audit(session.root, name, "mfa_failed")
+                    return self._login_page("That code is not valid. Check the time on your phone and try the newest code.", auth.MFA_PAGE)
+                sessions.pending_user(tok, consume=True)
+                if how == "recovery":
+                    left = users.get(name)["recovery_left"]
+                    return self._start_session(name, "sign_in", mfa="recovery_code", recovery_left=left)
+                return self._start_session(name, "sign_in", mfa="totp")
+            if path.startswith("/account/") and login_required():
+                return self._account_post(path, n)
             if path == "/logout":
                 _, user = self._user()
                 sessions.end(self._token())
@@ -737,6 +1032,20 @@ def make_handler(session: ScanSession, users=None, sessions=None, allow_signup: 
             ok, user = self._user()
             if not ok:
                 return self._json(401, {"error": "sign in first"})
+            if path == "/api/assistant":
+                from netsteg.assistant import Assistant
+                try:
+                    body = json.loads(self.rfile.read(min(n, 8192)) or b"{}")
+                except json.JSONDecodeError:
+                    return self._json(400, {"error": "bad request"})
+                sha = str(body.get("sha") or "")[:64] or None
+                use_ai = ai is not None and bool(body.get("ai"))
+                hist = body.get("history") if isinstance(body.get("history"), list) else None
+                r = Assistant(session).ask(str(body.get("q") or ""), sha, ai=ai if use_ai else None, history=hist,
+                                           lock=session.lock)
+                auth.audit(session.root, user, "assistant_query", intent=r["intent"], mode=r["mode"],
+                           **({"ai_host": ai.host} if use_ai else {}))
+                return self._json(200, r)
             if path == "/api/reset":
                 if session.sweep_state.get("running"):
                     return self._json(409, {"error": "stop the sweep first"})
@@ -805,14 +1114,14 @@ def default_model_files(work_dirs=("demo_run",)) -> tuple[str | None, str | None
 
 
 def serve(work="scan_session", model=None, thresholds=None, port=8765, open_browser=True,
-          allow_signup: bool = True) -> None:
+          allow_signup: bool = True, ai=None) -> None:
     from netsteg.auth import UserStore
 
     if model is None and thresholds is None:
         model, thresholds = default_model_files()
     session = ScanSession(work, model=model, thresholds=thresholds)
     users = UserStore(Path(work) / "users.json")
-    httpd = ThreadingHTTPServer(("127.0.0.1", port), make_handler(session, users, allow_signup=allow_signup))
+    httpd = ThreadingHTTPServer(("127.0.0.1", port), make_handler(session, users, allow_signup=allow_signup, ai=ai))
     url = f"http://127.0.0.1:{httpd.server_address[1]}/"
     print(f"NetSteg scan page: {url}")
     print(f"  {session.describe()}")
@@ -822,6 +1131,10 @@ def serve(work="scan_session", model=None, thresholds=None, port=8765, open_brow
     else:
         print("  Sign-in is not set up yet: click \"Set up sign-in\" on the page "
               f"(or run: netsteg users add <name> --work {work})")
+    if ai is not None:
+        where = "on this computer" if ai.local else f"online at {ai.host}"
+        print(f"  Assistant AI mode available: {ai.model} {where}"
+              + (" (IPs and file names masked)" if ai.redact else "") + ". Analysts switch it on in the assistant.")
     if session.ml_note:
         print(f"  {session.ml_note}  (run `netsteg demo` once to train a model)")
     if not session.op_model:

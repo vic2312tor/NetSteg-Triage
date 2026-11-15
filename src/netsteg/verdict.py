@@ -21,21 +21,31 @@ LAYER_NAMES = {"structural": "Structural check", "chi_square": "Chi-square test"
 _CHUNK_RE = re.compile(r"chunk '(\w{4})' (?:\((\d+) bytes\)|is (\d+) bytes)")
 
 
+import ipaddress
+
+_INTERNAL = [ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7")]
+
+
+def host_of(endpoint: str | None) -> str:
+    """'10.0.0.5:80' -> '10.0.0.5'; '[fe80::1]:80' -> 'fe80::1'."""
+    e = (endpoint or "").strip()
+    if e.startswith("["):
+        return e[1:e.find("]")]
+    return e.rsplit(":", 1)[0] if e.count(":") == 1 else e
+
+
+def is_internal(host: str | None) -> bool | None:
+    """RFC 1918 / ULA only: documentation ranges count as outside. None if not an address."""
+    try:
+        ip = ipaddress.ip_address(host_of(host))
+    except ValueError:
+        return None
+    return any(ip.version == n.version and ip in n for n in _INTERNAL)
+
+
 def _leaves_network(src: str | None, dst: str | None) -> bool:
-    """True when the bytes flowed from a private (internal) address to a public one."""
-    import ipaddress
-
-    def ip(x):
-        try:
-            return ipaddress.ip_address((x or "").rsplit(":", 1)[0].strip("[]"))
-        except ValueError:
-            return None
-    internal = [ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7")]
-
-    def inside(x):          # RFC 1918 only: documentation ranges count as "outside" here
-        return any(x.version == n.version and x in n for n in internal)
-    s, d = ip(src), ip(dst)
-    return bool(s and d and inside(s) and not inside(d))
+    """True when the bytes flowed from an internal address to an external one."""
+    return is_internal(src) is True and is_internal(dst) is False
 
 
 def attack(a: dict, tier: str, structural: bool, pixel: bool) -> list[dict]:

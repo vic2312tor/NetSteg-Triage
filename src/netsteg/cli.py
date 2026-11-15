@@ -15,7 +15,7 @@ Usage:
     netsteg thresholds reports/calib_run --manifest data/stego/manifest.csv --out models/thresholds.json
     netsteg demo [--work demo_run] [--covers DIR] [--fresh]   (end-to-end demo, no download)
     netsteg scan [--model M --thresholds T] [--port 8765]     (drop in your own PNGs/captures)
-    netsteg users add|remove|list [name]                      (accounts for netsteg scan)
+    netsteg users add|remove|list|reset-mfa [name]            (accounts for netsteg scan)
 """
 import argparse
 import json
@@ -158,8 +158,20 @@ def _demo(args) -> int:
 
 def _scan(args) -> int:
     from netsteg.scan_server import serve
+    from netsteg.ai import AIClient
+    ai = AIClient.from_settings(args.ai, args.ai_url, args.ai_model, redact=args.ai_redact)
     serve(args.work, model=args.model, thresholds=args.thresholds, port=args.port,
-          open_browser=not args.no_browser, allow_signup=not args.no_signup)
+          open_browser=not args.no_browser, allow_signup=not args.no_signup, ai=ai)
+    return 0
+
+
+def _experiment(args) -> int:
+    from netsteg.experiment import run_experiment
+    count, size = (200, 256) if args.quick else (args.count, args.size or None)
+    run_experiment(args.covers, args.out or f"results/{args.name}", name=args.name, test_covers=args.test_covers,
+                   calib_covers=args.calib_covers,
+                   count=count, size=size, grayscale=not args.colour, workers=args.workers, use_ml=not args.no_ml,
+                   seed=args.seed, n_boot=200 if args.quick else 500)
     return 0
 
 
@@ -172,10 +184,15 @@ def _users(args) -> int:
         if not store.users:
             print("No accounts: `netsteg scan` is open on this computer.")
         for name, u in sorted(store.users.items()):
-            print(f"  {name:20s} {u.get('role', 'analyst'):10s} created {u.get('created', '?')}")
+            print(f"  {name:20s} {u.get('role', 'analyst'):10s} MFA {'on ' if u.get('mfa_secret') else 'off'}  created {u.get('created', '?')}")
         return 0
     if not args.name:
         raise ValueError("give a user name, e.g. netsteg users add victor")
+    if args.action == "reset-mfa":
+        ok = store.mfa_disable(args.name)
+        print(f"Two-factor sign-in turned off for {args.name}; they can add it again under Manage account."
+              if ok else f"{args.name} has no two-factor sign-in (or no account).")
+        return 0
     if args.action == "remove":
         print(f"Removed {args.name}." if store.remove(args.name) else f"No account named {args.name}.")
         return 0
@@ -309,6 +326,22 @@ def main(argv=None) -> int:
     dm.add_argument("--fresh", action="store_true", help="rebuild everything instead of reusing the cached model")
     dm.set_defaults(func=_demo)
 
+    ex = sub.add_parser("experiment", help="evaluate on a real cover database such as BOSSbase 1.01 (RQ2, RQ3, RQ5; RQ4 with --test-covers)")
+    ex.add_argument("--covers", required=True, help="folder of cover images (.pgm, .png, .tif, .jpg), e.g. the unzipped BOSSbase_1.01")
+    ex.add_argument("--test-covers", help="test on covers from a different source (cover-source mismatch, RQ4), e.g. RAISE")
+    ex.add_argument("--calib-covers", help="fit the thresholds on clean covers from this folder instead (recalibration for a new source); "
+                                           "if it is the same folder as --test-covers, its covers are split half for calibration, half for test")
+    ex.add_argument("--name", default="bossbase", help="experiment name; results go to results/<name>/")
+    ex.add_argument("--out", help="output folder (default results/<name>)")
+    ex.add_argument("--count", type=int, default=1000, help="covers to use, split 50%% train / 20%% calibration / 30%% test (default 1000)")
+    ex.add_argument("--size", type=int, default=512, help="centre-crop size in pixels (default 512, BOSSbase's native size; 0 keeps originals)")
+    ex.add_argument("--colour", action="store_true", help="keep colour (default grayscale, as BOSSbase)")
+    ex.add_argument("--no-ml", action="store_true", help="skip Layer 3 (faster)")
+    ex.add_argument("--workers", type=int, help="parallel processes (default: CPU cores - 1)")
+    ex.add_argument("--quick", action="store_true", help="a 10-minute check: 200 covers at 256 px")
+    ex.add_argument("--seed", type=int, default=2026)
+    ex.set_defaults(func=_experiment)
+
     sc = sub.add_parser("scan", help="open a local page to drop in your own PNGs or captures and scan them")
     sc.add_argument("--work", default="scan_session", help="where scanned files are kept (default scan_session)")
     sc.add_argument("--model", help="Layer 3 model (default: demo_run/model/layer3.joblib if present)")
@@ -317,10 +350,17 @@ def main(argv=None) -> int:
     sc.add_argument("--no-browser", action="store_true", help="do not open the browser automatically")
     sc.add_argument("--no-signup", action="store_true",
                     help="hide 'Create an account' on the sign-in page; only `netsteg users add` creates accounts")
+    sc.add_argument("--ai", metavar="PROVIDER", choices=("groq", "openrouter", "huggingface", "ollama"),
+                    help="let the assistant use an open-weight AI model: groq, openrouter, huggingface (online, key from "
+                         "GROQ_API_KEY / OPENROUTER_API_KEY / HF_TOKEN) or ollama (on this computer). Off by default")
+    sc.add_argument("--ai-model", help="model name for --ai (default: openai/gpt-oss-120b online, llama3.1 for ollama)")
+    sc.add_argument("--ai-url", help="any OpenAI-compatible base URL instead of a preset (key from NETSTEG_AI_KEY)")
+    sc.add_argument("--ai-redact", action="store_true", help="mask IP addresses and file names before anything is sent to the AI")
     sc.set_defaults(func=_scan)
 
     us = sub.add_parser("users", help="manage analyst accounts for `netsteg scan` (sign-in is required once one exists)")
-    us.add_argument("action", choices=("add", "remove", "list"))
+    us.add_argument("action", choices=("add", "remove", "list", "reset-mfa"),
+                    help="reset-mfa: turn off two-factor sign-in for someone who lost their phone and recovery codes")
     us.add_argument("name", nargs="?")
     us.add_argument("--work", default="scan_session", help="scan folder holding users.json (default scan_session)")
     us.add_argument("--role", default="analyst")
