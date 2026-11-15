@@ -87,6 +87,7 @@ _TOPBAR = """
   <nav class="nav">
     <a href="/" class="{{ 'on' if active == 'home' else '' }}">Scan</a>
     <a href="/dashboard" class="{{ 'on' if active == 'dash' else '' }}">All results</a>
+    <a href="/case" class="{{ 'on' if active == 'case' else '' }}">Case report</a>
     {{ theme_switch|safe }}
     <a href="/support" class="{{ 'on' if active == 'support' else '' }}">Support</a>
     {% if user %}<span class="who"><span class="avatar">{{ user[0] }}</span>{{ user }}</span>
@@ -101,7 +102,7 @@ _FOOTER = """
   <div class="fwrap">
     <div class="fbrand">{{ logo|safe }}<b>NETSTEG</b>
       <p>Find the hidden payload before it finds you. Layered steganalysis of images and network captures, run entirely on this computer.</p></div>
-    <div class="fcol"><h4>Product</h4><a href="/">Scan a file</a><a href="/?tab=search">Search by hash</a><a href="/?tab=folder">Sweep a folder</a><a href="/dashboard">All results</a></div>
+    <div class="fcol"><h4>Product</h4><a href="/">Scan a file</a><a href="/?tab=search">Search by hash</a><a href="/?tab=folder">Sweep a folder</a><a href="/dashboard">All results</a><a href="/case">Case report</a></div>
     <div class="fcol"><h4>Help</h4><a href="/support">Support</a><a href="/support#start">Getting started</a><a href="/support#faq">FAQ</a><a href="{{ repo }}/issues/new" target="_blank" rel="noopener">Report a problem</a></div>
     <div class="fcol"><h4>Project</h4><a href="{{ repo }}" target="_blank" rel="noopener">Source on GitHub</a><span>M.S. Cybersecurity Capstone</span><span>Group 6 · Fall 2026</span></div>
   </div>
@@ -436,6 +437,54 @@ table.list td { padding:.55rem 1rem; border-bottom:1px solid var(--border); }
 .pill.high { background:rgb(var(--high-rgb) / .14); color:var(--high-text); } .pill.medium { background:rgb(var(--med-rgb) / .14); color:var(--med-text); }
 .pill.low { background:rgb(var(--low-rgb) / .12); color:var(--low-text); }
 .empty { padding:1.2rem 1rem; color:var(--muted); font-size:.85rem; }
+.anat-wrap { padding:1rem; }
+.anat-bar { display:flex; height:44px; border-radius:8px; overflow:hidden; border:1px solid var(--border-2); background:var(--surface-2); }
+.seg { display:flex; align-items:center; justify-content:center; min-width:3px; border-right:1px solid var(--surface); font-size:.68rem; font-weight:700; letter-spacing:.04em; overflow:hidden; }
+.seg i { font-style:normal; white-space:nowrap; }
+.seg.sig { background:var(--border-3); }
+.seg.critical { background:rgb(var(--accent-rgb) / .55); color:var(--on-accent); }
+.seg.standard { background:var(--border-2); color:var(--text-2); }
+.seg.vendor { background:rgb(var(--low-rgb) / .45); }
+.seg.suspicious, .seg.broken { background:var(--high); color:#fff; }
+.seg.trailing { background:repeating-linear-gradient(45deg, var(--high) 0 6px, rgb(var(--high-rgb) / .6) 6px 12px); color:#fff; }
+.legend { display:flex; flex-wrap:wrap; gap:1rem; margin:.7rem 0 .9rem; font-size:.78rem; color:var(--muted); }
+.legend .k { display:inline-block; width:12px; height:12px; border-radius:3px; vertical-align:-2px; margin-right:.35rem; }
+.k.critical { background:rgb(var(--accent-rgb) / .55); } .k.standard { background:var(--border-2); } .k.vendor { background:rgb(var(--low-rgb) / .45); }
+.k.suspicious { background:var(--high); } .k.trailing { background:repeating-linear-gradient(45deg, var(--high) 0 3px, rgb(var(--high-rgb) / .6) 3px 6px); }
+table.list tr.warn td { color:var(--high-text); }
+.planes { display:grid; grid-template-columns:1fr 1fr 300px; gap:1rem; padding:1rem; align-items:start; }
+.planes figure { margin:0; } .planes img { width:100%; border-radius:8px; border:1px solid var(--border); image-rendering:pixelated;
+  background:repeating-conic-gradient(var(--check-1) 0% 25%, var(--check-2) 0% 50%) 50%/14px 14px; display:block; }
+.planes figcaption { font-size:.78rem; color:var(--muted); margin-top:.35rem; text-align:center; }
+.ctl-label { font-size:.7rem; letter-spacing:.07em; text-transform:uppercase; color:var(--muted); margin:.2rem 0 .4rem; }
+.seg-btns { display:flex; flex-wrap:wrap; border:1px solid var(--border-2); border-radius:8px; overflow:hidden; margin-bottom:.8rem; width:fit-content; }
+.seg-btns button { background:var(--surface-2); border:0; border-right:1px solid var(--border-2); color:var(--text-2); font:inherit; font-size:.8rem; padding:.35rem .65rem; cursor:pointer; }
+.seg-btns button:last-child { border-right:0; } .seg-btns button.on { background:rgb(var(--accent-rgb) / .15); color:var(--accent); font-weight:700; }
+.noise { display:grid; grid-template-columns:48px 1fr 46px; gap:.5rem; align-items:center; font-size:.78rem; margin-bottom:.35rem; }
+.nbar { position:relative; height:8px; border-radius:4px; background:var(--border); }
+.nbar i { position:absolute; left:0; top:0; bottom:0; border-radius:4px; background:var(--accent); }
+.nbar b { position:absolute; right:0; top:-3px; bottom:-3px; width:2px; background:var(--text); }
+.hint { font-size:.78rem; color:var(--muted); line-height:1.5; margin:.6rem 0 0; }
+.hist { padding:1rem; } .hist canvas { width:100%; display:block; }
+.payload.flagged { border-color:rgb(var(--high-rgb) / .5); }
+.pf { font-style:normal; font-size:.65rem; padding:.1rem .45rem; border-radius:999px; background:rgb(var(--high-rgb) / .14); color:var(--high-text); margin-left:.4rem; }
+.pl-body { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.1fr); gap:1rem; padding:1rem; }
+.pl-type { font-weight:700; font-size:1.02rem; } .pl-id p { margin:.3rem 0 .6rem; color:var(--text-2); font-size:.88rem; }
+.ent { display:grid; grid-template-columns:auto 1fr auto; gap:.6rem; align-items:center; font-size:.78rem; color:var(--muted); margin:.4rem 0 .8rem; }
+.ebar { height:8px; border-radius:4px; background:var(--border); overflow:hidden; } .ebar i { display:block; height:100%; background:linear-gradient(90deg, var(--low), var(--med), var(--high)); }
+.files { margin:.2rem 0 .8rem; padding-left:1.1rem; font-size:.82rem; }
+pre.txt, pre.hex { margin:0; background:var(--surface-2); border:1px solid var(--border); border-radius:6px; padding:.6rem .75rem; font-size:.75rem;
+  overflow:auto; max-height:260px; white-space:pre; color:var(--text-2); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; }
+pre.txt { white-space:pre-wrap; margin-bottom:.8rem; }
+pre.hex .o { color:var(--muted); } pre.hex .a { color:var(--accent); }
+.hexd summary { cursor:pointer; font-size:.8rem; color:var(--muted); margin-bottom:.4rem; }
+.attack { display:grid; grid-template-columns:repeat(auto-fill, minmax(260px, 1fr)); gap:.75rem; padding:1rem; }
+.ttp { display:flex; flex-direction:column; gap:.2rem; border:1px solid var(--border-2); border-radius:10px; padding:.75rem .85rem; color:var(--text); background:var(--surface-2); }
+.ttp:hover { border-color:var(--accent); text-decoration:none; }
+.ttp .tid { font-weight:700; color:var(--accent); } .ttp .tac { font-size:.68rem; letter-spacing:.07em; text-transform:uppercase; color:var(--muted); }
+.ttp .why { font-size:.8rem; color:var(--text-2); }
+@media (max-width:980px) { .planes { grid-template-columns:1fr 1fr; } .plane-ctl { grid-column:1/-1; } .pl-body { grid-template-columns:1fr; } }
+.tabbar .count.hot { background:rgb(var(--high-rgb) / .16); color:var(--high-text); }
 .verdict-card { border-radius:12px; padding:1.3rem 1.4rem; margin-bottom:1rem; border:1px solid var(--border); background:var(--surface); }
 .verdict-card.high { border-color:rgb(var(--high-rgb) / .5); background:linear-gradient(135deg, rgb(var(--high-rgb) / .10), var(--surface) 60%); }
 .verdict-card.medium { border-color:rgb(var(--med-rgb) / .5); background:linear-gradient(135deg, rgb(var(--med-rgb) / .10), var(--surface) 60%); }
@@ -526,6 +575,8 @@ textarea { width:100%; min-height:64px; background:var(--surface-2); color:var(-
   <div class="tabbar" role="tablist">
     <button class="on" data-tab="verdict">VERDICT</button>
     <button data-tab="detection">DETECTION</button>
+    <button data-tab="visual">VISUAL</button>
+    <button data-tab="payload">PAYLOAD{% if n_flagged_payloads %}<span class="count hot">{{ n_flagged_payloads }}</span>{% endif %}</button>
     <button data-tab="details">DETAILS</button>
     <button data-tab="relations">RELATIONS<span class="count">{{ related|length }}</span></button>
     <button data-tab="history">HISTORY<span class="count">{{ history|length }}</span></button>
@@ -550,6 +601,10 @@ textarea { width:100%; min-height:64px; background:var(--surface-2); color:var(-
         <div><span>Hidden data, estimated</span><b>{{ V.estimated_hidden or '—' }}</b></div>
       </div>
     </div>
+    {% if V.attack %}<div class="box"><h3><span>MITRE ATT&amp;CK</span><span>techniques this points to</span></h3>
+      <div class="attack">{% for t in V.attack %}<a class="ttp" href="{{ t.url }}" target="_blank" rel="noopener">
+        <span class="tid mono">{{ t.id }}</span><span class="tac">{{ t.tactic }}</span><b>{{ t.name }}</b><span class="why">{{ t.why }}</span></a>{% endfor %}</div>
+    </div>{% endif %}
 
     <div class="box"><h3><span>Why: the evidence, strongest first</span></h3>
       <ol class="reasons">
@@ -606,6 +661,70 @@ textarea { width:100%; min-height:64px; background:var(--surface-2); color:var(-
     </div>
     <div class="box"><h3><span>Analyst notes</span><span>{% if decision.by %}last by {{ decision.by }} · {{ (decision.at or '')[:16].replace('T',' ') }} UTC{% endif %}</span></h3>
       <div style="padding:.2rem 1rem 1rem"><textarea id="note" placeholder="Notes are saved with your name">{{ decision.note or '' }}</textarea></div></div>
+  </section>
+
+  <section class="pane" data-pane="visual" hidden>
+    <div class="box"><h3><span>File anatomy</span><span>{{ '{:,}'.format(anatomy.size) }} bytes{% if anatomy.trailing %} · {{ '{:,}'.format(anatomy.trailing) }} after IEND{% endif %}</span></h3>
+      <div class="anat-wrap">
+        <div class="anat-bar" role="img" aria-label="Chunks of the PNG file in order, sized by bytes">
+          <span class="seg sig" style="width:1%" title="PNG signature (8 bytes)"></span>
+          {% for c in anatomy.chunks %}<span class="seg {{ c.kind }}" style="width:{{ '%.2f'|format(c.share) }}%" title="{{ c.type }}{% if c.count %} ×{{ c.count }}{% endif %} · {{ '{:,}'.format(c.length) }} bytes · {{ c.note }}"><i>{{ c.type if c.share > 4 else '' }}</i></span>{% endfor %}
+          {% if anatomy.trailing %}<span class="seg trailing" style="width:{{ '%.2f'|format(anatomy.trailing_share) }}%" title="{{ '{:,}'.format(anatomy.trailing) }} bytes after IEND"><i>{{ 'hidden' if anatomy.trailing_share > 6 else '' }}</i></span>{% endif %}
+        </div>
+        <div class="legend"><span><b class="k critical"></b>Image data</span><span><b class="k standard"></b>Standard metadata</span>
+          <span><b class="k vendor"></b>Known vendor chunk</span><span><b class="k suspicious"></b>Suspicious chunk</span><span><b class="k trailing"></b>After IEND</span></div>
+        <div class="tablewrap"><table class="list"><thead><tr><th>Chunk</th><th>Offset</th><th>Size</th><th>What it is</th></tr></thead><tbody>
+          {% for c in anatomy.chunks %}<tr class="{{ 'warn' if c.kind == 'suspicious' else '' }}"><td class="mono">{{ c.type }}{% if c.count %} ×{{ c.count }}{% endif %}</td><td class="mono">{{ c.offset }}</td>
+            <td class="mono">{{ '{:,}'.format(c.length) }}</td><td>{{ c.note }}</td></tr>{% endfor %}
+          {% if anatomy.trailing %}<tr class="warn"><td class="mono">(after IEND)</td><td class="mono">{{ anatomy.trailing_offset }}</td><td class="mono">{{ '{:,}'.format(anatomy.trailing) }}</td><td>Bytes no viewer shows: see the Payload tab</td></tr>{% endif %}
+        </tbody></table></div>
+      </div>
+    </div>
+
+    <div class="box"><h3><span>Bit-plane viewer</span><span>bit 0 = least significant</span></h3>
+      <div class="planes">
+        <figure><img src="/{{ image }}" alt="Original image"><figcaption>Original</figcaption></figure>
+        <figure><img id="planeImg" src="/file/{{ a.sha256 }}/plane?c=0&amp;b=0" alt="Selected bit plane"><figcaption id="planeCap">{{ planes[0].channel if planes else '' }} · bit 0</figcaption></figure>
+        <div class="plane-ctl">
+          <div class="ctl-label">Channel</div>
+          <div class="seg-btns" id="chBtns">{% for p in planes %}<button type="button" data-c="{{ p.index }}" class="{{ 'on' if loop.first else '' }}">{{ p.channel }}</button>{% endfor %}</div>
+          <div class="ctl-label">Bit</div>
+          <div class="seg-btns" id="bitBtns">{% for b in range(8) %}<button type="button" data-b="{{ b }}" class="{{ 'on' if b == 0 else '' }}">{{ b }}</button>{% endfor %}</div>
+          <div class="ctl-label">Lowest-bit noise</div>
+          {% for p in planes %}<div class="noise"><span>{{ p.channel }}</span><div class="nbar"><i style="width:{{ [[(p.neighbour_change - 0.3) / 0.2 * 100, 0]|max, 100]|min }}%"></i><b></b></div><span class="mono">{{ '%.3f'|format(p.neighbour_change) }}</span></div>{% endfor %}
+          <p class="hint">In a natural photo the lowest bit still shows edges and shapes, and neighbouring pixels often agree (below 0.5). Data hidden there turns it into even noise, close to <b>0.500</b> (the end mark). Higher bits should look like the picture.</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="box"><h3><span>Pixel-value pairs</span><span id="histInfo"></span></h3>
+      <div class="hist"><canvas id="hist" height="170"></canvas>
+        <p class="hint">Counts of each value 0–255. Overwriting lowest bits makes each pair (0/1, 2/3, …) even out, the pattern the chi-square test looks for. Pairs are drawn side by side in two shades.</p></div>
+    </div>
+  </section>
+
+  <section class="pane" data-pane="payload" hidden>
+    {% if payloads %}{% for p in payloads %}
+    <div class="box payload {{ 'flagged' if p.flagged else '' }}">
+      <h3><span>{{ p.source }}{% if p.flagged %} <em class="pf">flagged</em>{% endif %}</span><span>{% if p.offset is not none %}offset {{ p.offset }} · {% endif %}{{ '{:,}'.format(p.size) }} bytes</span></h3>
+      <div class="pl-body">
+        <div class="pl-id">
+          <div class="pl-type">{{ p.identity.description }}</div>
+          <p>{{ p.identity.meaning }}</p>
+          {% if p.note %}<p class="hint">{{ p.note }}</p>{% endif %}
+          <div class="ent"><span>Entropy</span><div class="ebar"><i style="width:{{ p.identity.entropy / 8 * 100 }}%;background-size:{{ 800 / [p.identity.entropy, 0.1]|max }}% 100%"></i></div><span class="mono">{{ p.identity.entropy }} / 8 bits per byte</span></div>
+          {% if p.identity.contents %}<div class="ctl-label">Files inside</div><ul class="files">{% for f in p.identity.contents %}<li class="mono">{{ f }}</li>{% endfor %}</ul>{% endif %}
+          {% if p.identity.decoded %}<div class="ctl-label">After base64 decoding</div><p><b>{{ p.identity.decoded.description }}</b>, {{ '{:,}'.format(p.identity.decoded.size) }} bytes, entropy {{ p.identity.decoded.entropy }}. {{ p.identity.decoded.meaning }}</p>{% endif %}
+          {% if p.identity.text and p.identity.type == 'text' %}<div class="ctl-label">Text</div><pre class="txt">{{ p.identity.text }}</pre>{% endif %}
+          <a class="btn" href="/file/{{ a.sha256 }}/payload/{{ p.id }}.bin">Download bytes</a>
+        </div>
+        <details class="hexd" open><summary>Hex view (first {{ [p.size, 256]|min }} bytes)</summary>
+          <pre class="hex">{% for r in p.hex %}<span class="o">{{ r.offset }}</span>  {{ '%-47s'|format(r.hex) }}  <span class="a">{{ r.ascii }}</span>
+{% endfor %}</pre></details>
+      </div>
+    </div>
+    {% endfor %}{% else %}<div class="box"><div class="empty">No payload-carrying regions in this file.</div></div>{% endif %}
+    <p class="hint">Downloads are recorded in the audit log. Open carved files in an isolated environment: they may be malicious.</p>
   </section>
 
   <section class="pane" data-pane="details" hidden>
@@ -665,6 +784,42 @@ textarea { width:100%; min-height:64px; background:var(--surface-2); color:var(-
   }
   tabs.forEach(function (t) { t.addEventListener('click', function () { show(t.dataset.tab); history.replaceState(null, '', '#' + t.dataset.tab); }); });
   if (location.hash && document.querySelector('[data-pane="' + location.hash.slice(1) + '"]')) show(location.hash.slice(1));
+
+  // ---- Visual tab: bit planes and histogram
+  var cSel = 0, bSel = 0, chNames = {{ planes|map(attribute='channel')|list|tojson }};
+  var pimg = document.getElementById('planeImg');
+  function plane() {
+    if (!pimg) return;
+    pimg.src = '/file/' + SHA + '/plane?c=' + cSel + '&b=' + bSel;
+    document.getElementById('planeCap').textContent = (chNames[cSel] || '') + ' · bit ' + bSel + (bSel === 0 ? ' (least significant)' : '');
+  }
+  function pick(groupId, attr, fn) {
+    document.querySelectorAll('#' + groupId + ' button').forEach(function (b) {
+      b.addEventListener('click', function () {
+        document.querySelectorAll('#' + groupId + ' button').forEach(function (x) { x.classList.toggle('on', x === b); });
+        fn(+b.getAttribute(attr)); plane(); if (groupId === 'chBtns') hist();
+      });
+    });
+  }
+  pick('chBtns', 'data-c', function (v) { cSel = v; });
+  pick('bitBtns', 'data-b', function (v) { bSel = v; });
+  var drawn = false;
+  function hist() {
+    var cv = document.getElementById('hist'); if (!cv) return;
+    fetch('/file/' + SHA + '/histogram?c=' + cSel).then(function (r) { return r.json(); }).then(function (h) {
+      var dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = 170;
+      cv.width = W * dpr; cv.height = H * dpr; var g = cv.getContext('2d'); g.scale(dpr, dpr); g.clearRect(0, 0, W, H);
+      var cs = getComputedStyle(document.documentElement), acc = cs.getPropertyValue('--accent').trim(), acc2 = cs.getPropertyValue('--accent-2').trim(),
+          grid = cs.getPropertyValue('--border').trim(), mut = cs.getPropertyValue('--muted').trim();
+      var max = Math.max.apply(null, h.counts) || 1, bw = (W - 30) / 256;
+      g.strokeStyle = grid; g.lineWidth = 1; [0.25, 0.5, 0.75, 1].forEach(function (f) { var y = H - 18 - f * (H - 28); g.beginPath(); g.moveTo(26, y); g.lineTo(W, y); g.stroke(); });
+      h.counts.forEach(function (v, i) { var bh = v / max * (H - 28); g.fillStyle = acc; g.globalAlpha = i % 2 ? 0.45 : 1; g.fillRect(28 + i * bw, H - 18 - bh, Math.max(1, bw - 0.2), bh); }); g.globalAlpha = 1;
+      g.fillStyle = mut; g.font = '11px Inter, sans-serif'; [0, 64, 128, 192, 255].forEach(function (v) { g.textAlign = v === 255 ? 'right' : 'left'; g.fillText(v, v === 255 ? W : 26 + v * bw, H - 4); });
+      document.getElementById('histInfo').textContent = h.channel + ' · pair imbalance ' + h.pair_imbalance.toFixed(3);
+    });
+  }
+  tabs.forEach(function (t) { t.addEventListener('click', function () { if (t.dataset.tab === 'visual' && !drawn) { drawn = true; hist(); } }); });
+  if (location.hash === '#visual') { drawn = true; hist(); }
   var current = {{ decision.decision|default('', true)|tojson }}, note = document.getElementById('note');
   function save(decision, reload) {
     return fetch('/api/decision', { method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -709,6 +864,130 @@ h1 { font-size:1.3rem; margin:0 0 .4rem; } .row { display:grid; grid-template-co
 </main>""" + _FOOTER + r"""</body></html>
 """
 
+
+CASE = """<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NetSteg · Case report</title>
+""" + THEME_HEAD + """
+<style>""" + _BASE_CSS + r"""
+.wrap { max-width:980px; margin:0 auto; padding:2rem 1.25rem 0; }
+.doc { background:var(--surface); border:1px solid var(--border); border-radius:14px; padding:2.2rem 2.4rem; }
+.dochead { display:flex; justify-content:space-between; gap:1.5rem; align-items:flex-start; border-bottom:2px solid var(--text); padding-bottom:1.1rem; margin-bottom:1.4rem; }
+.dochead .t { display:flex; gap:.9rem; align-items:center; }
+.dochead h1 { margin:0; font-size:1.55rem; letter-spacing:.01em; } .dochead .sub { color:var(--muted); font-size:.85rem; margin-top:.2rem; }
+.class { font-size:.68rem; font-weight:800; letter-spacing:.14em; text-transform:uppercase; border:1.5px solid var(--high); color:var(--high-text);
+         padding:.3rem .6rem; border-radius:4px; white-space:nowrap; }
+.meta { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:.6rem 1.2rem; font-size:.84rem; margin-bottom:1.6rem; }
+.meta dt { font-size:.68rem; text-transform:uppercase; letter-spacing:.08em; color:var(--muted); } .meta dd { margin:.1rem 0 0; font-weight:600; word-break:break-word; }
+h2 { font-size:.78rem; letter-spacing:.1em; text-transform:uppercase; color:var(--muted); margin:2rem 0 .8rem; padding-bottom:.4rem; border-bottom:1px solid var(--border); }
+.kpis { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:.6rem; }
+.kpi { border:1px solid var(--border); border-radius:10px; padding:.75rem .8rem; } .kpi b { display:block; font-size:1.5rem; line-height:1.1; }
+.kpi span { font-size:.72rem; color:var(--muted); text-transform:uppercase; letter-spacing:.06em; }
+.kpi.high b { color:var(--high-text); } .kpi.med b { color:var(--med); }
+.exec { font-size:.95rem; line-height:1.6; color:var(--text-2); }
+.finding { display:grid; grid-template-columns:120px minmax(0,1fr); gap:1.2rem; border:1px solid var(--border); border-left:4px solid var(--low);
+           border-radius:10px; padding:1rem 1.1rem; margin-bottom:.9rem; break-inside:avoid; }
+.finding.high { border-left-color:var(--high); } .finding.medium { border-left-color:var(--med); }
+.finding img { width:120px; height:120px; object-fit:cover; border-radius:8px; border:1px solid var(--border); }
+.fh { display:flex; justify-content:space-between; gap:1rem; align-items:baseline; }
+.fh b { font-size:1rem; } .fh .tier { font-size:.7rem; font-weight:800; letter-spacing:.08em; text-transform:uppercase; }
+.tier.high { color:var(--high-text); } .tier.medium { color:var(--med); } .tier.low { color:var(--muted); }
+.finding p { margin:.3rem 0 .5rem; font-size:.88rem; color:var(--text-2); }
+.kv { display:grid; grid-template-columns:110px minmax(0,1fr); gap:.2rem .8rem; font-size:.8rem; }
+.kv dt { color:var(--muted); } .kv dd { margin:0; word-break:break-all; }
+.chips { display:flex; flex-wrap:wrap; gap:.35rem; } .chip2 { font-size:.72rem; border:1px solid var(--border-2); border-radius:999px; padding:.1rem .5rem; }
+.chip2.ttp { border-color:rgb(var(--accent-rgb) / .5); color:var(--accent); font-weight:600; }
+.dec { font-weight:700; } .dec.escalated { color:var(--high-text); } .dec.dismissed { color:var(--low); }
+table.trail { width:100%; border-collapse:collapse; font-size:.78rem; }
+table.trail th, table.trail td { text-align:left; padding:.4rem .6rem; border-bottom:1px solid var(--border); vertical-align:top; }
+table.trail th { color:var(--muted); font-size:.68rem; letter-spacing:.07em; text-transform:uppercase; }
+.sign { display:grid; grid-template-columns:1fr 1fr; gap:2.5rem; margin-top:2.4rem; }
+.sign div { border-top:1px solid var(--text); padding-top:.4rem; font-size:.78rem; color:var(--muted); }
+.toolbar { display:flex; justify-content:space-between; align-items:center; gap:1rem; margin-bottom:1rem; flex-wrap:wrap; }
+.toolbar p { margin:0; color:var(--muted); font-size:.86rem; }
+.none { color:var(--muted); font-size:.9rem; padding:1rem 0; }
+.mono { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; }
+@media (max-width:760px) { .meta { grid-template-columns:1fr 1fr; } .kpis { grid-template-columns:repeat(3,1fr); } .finding { grid-template-columns:1fr; } .doc { padding:1.3rem; } }
+@media print {
+  :root { color-scheme:light; }
+  .topbar, .site-footer, .toolbar { display:none !important; }
+  body { background:#fff !important; color:#000 !important; }
+  .wrap { max-width:none; padding:0; } .doc { border:0; padding:0; border-radius:0; }
+  a { color:inherit; text-decoration:none; }
+  .finding, .kpi { break-inside:avoid; } h2 { break-after:avoid; }
+  @page { margin:16mm 14mm; }
+}
+</style></head><body>
+""" + _TOPBAR + """
+<main class="wrap">
+  <div class="toolbar"><p>A summary of this session for the case file. It records what was found, what was decided, and by whom.</p>
+    <button class="btn" type="button" onclick="window.print()">Print or save as PDF</button></div>
+  <article class="doc">
+    <header class="dochead">
+      <div class="t">{{ logo|safe }}<div><h1>Steganalysis case report</h1><div class="sub">NetSteg-Triage v{{ version }} · {{ describe }}</div></div></div>
+      <span class="class">Evidence · handle per policy</span>
+    </header>
+    <dl class="meta">
+      <div><dt>Generated</dt><dd>{{ generated.replace('T', ' ')[:16] }} UTC</dd></div>
+      <div><dt>Prepared by</dt><dd>{{ prepared_by or 'not signed in' }}</dd></div>
+      <div><dt>Analysts on record</dt><dd>{{ analysts|join(', ') if analysts else '—' }}</dd></div>
+      <div><dt>Evidence sources</dt><dd>{{ sources|join(', ') if sources else '—' }}</dd></div>
+    </dl>
+
+    <h2>1 · Summary</h2>
+    <div class="kpis">
+      <div class="kpi"><b>{{ counts.total }}</b><span>Files</span></div>
+      <div class="kpi high"><b>{{ counts.high }}</b><span>High</span></div>
+      <div class="kpi med"><b>{{ counts.medium }}</b><span>Medium</span></div>
+      <div class="kpi"><b>{{ counts.low }}</b><span>Low</span></div>
+      <div class="kpi high"><b>{{ counts.escalated }}</b><span>Escalated</span></div>
+      <div class="kpi"><b>{{ counts.dismissed }}</b><span>Dismissed</span></div>
+    </div>
+    <p class="exec">{% if counts.total == 0 %}No files have been scanned in this session yet.{% else %}
+      {{ counts.total }} file{{ '' if counts.total == 1 else 's' }} {{ 'was' if counts.total == 1 else 'were' }} analysed with structural, statistical and machine-learning steganalysis.
+      {% if counts.high or counts.medium %}{{ counts.high }} reached High suspicion and {{ counts.medium }} Medium; {{ files|length }} file{{ '' if files|length == 1 else 's' }} are listed below with the reasons.
+      {% else %}None reached Medium or High suspicion.{% endif %}
+      {% if counts.escalated %}Analysts escalated {{ counts.escalated }} for follow-up.{% endif %}
+      Scores are triage signals, not proof: every High finding should be confirmed by extracting and examining the hidden data.{% endif %}</p>
+
+    <h2>2 · Findings</h2>
+    {% for f in files %}
+    <section class="finding {{ f.t.tier }}">
+      <a href="/file/{{ f.a.sha256 }}"><img src="/{{ f.image }}" alt=""></a>
+      <div>
+        <div class="fh"><b>#{{ f.t.rank }} · {{ f.a.filename or f.a.artifact_id }}</b><span class="tier {{ f.t.tier }}">{{ f.t.tier }} · {{ '%.2f'|format(f.t.suspicion or 0) }}</span></div>
+        <p><b>{{ f.verdict.headline }}</b> {{ f.verdict.summary }}</p>
+        <dl class="kv">
+          <dt>Artifact</dt><dd class="mono">{{ f.a.artifact_id }}</dd>
+          <dt>SHA-256</dt><dd class="mono">{{ f.a.sha256 }}</dd>
+          <dt>MD5</dt><dd class="mono">{{ f.hashes.md5 }}</dd>
+          {% if f.a.src or f.a.dst %}<dt>Flow</dt><dd>{{ f.a.protocol|upper }} {{ f.a.src }}{% if f.a.dst %} → {{ f.a.dst }}{% endif %}</dd>{% endif %}
+          {% if f.techniques %}<dt>Technique</dt><dd>{{ f.techniques|join('; ') }}</dd>{% endif %}
+          {% if f.verdict.attack %}<dt>ATT&amp;CK</dt><dd class="chips">{% for t in f.verdict.attack %}<span class="chip2 ttp">{{ t.id }} {{ t.name }}</span>{% endfor %}</dd>{% endif %}
+          {% if f.n_payloads %}<dt>Payload</dt><dd>{{ f.n_payloads }} carved region{{ '' if f.n_payloads == 1 else 's' }} flagged (see the file's Payload tab)</dd>{% endif %}
+          <dt>Decision</dt><dd>{% if f.decision.decision %}<span class="dec {{ f.decision.decision }}">{{ f.decision.decision|capitalize }}</span>{% if f.decision.by %} by {{ f.decision.by }}{% endif %}{% if f.decision.at %}, {{ f.decision.at.replace('T', ' ')[:16] }}{% endif %}{% if f.decision.note %} · “{{ f.decision.note }}”{% endif %}{% else %}Not yet reviewed{% endif %}</dd>
+        </dl>
+      </div>
+    </section>
+    {% else %}<div class="none">No Medium or High findings, and no analyst decisions yet.</div>{% endfor %}
+
+    <h2>3 · Method</h2>
+    <p class="exec">Each image passes up to three layers: <b>structural</b> checks of the PNG file (data after the end marker, unknown or oversized chunks),
+      <b>statistical</b> tests of the lowest bits (chi-square, RS analysis, sample-pair analysis) and a <b>machine-learning</b> model of pixel noise.
+      Every layer's threshold is set so it fires on about 1% of clean images. Scores are combined with a noisy-OR; chi-square and the model only count when RS or SPA agree.
+      Images carved from network traffic keep their source, destination and protocol for chain of custody.</p>
+
+    <h2>4 · Audit trail{% if trail_total > trail|length %} (last {{ trail|length }} of {{ trail_total }}){% endif %}</h2>
+    {% if trail %}<table class="trail"><thead><tr><th>Time (UTC)</th><th>Analyst</th><th>Action</th><th>Detail</th></tr></thead><tbody>
+      {% for r in trail %}<tr><td class="mono">{{ (r.time or '').replace('T', ' ')[:19] }}</td><td>{{ r.user or '—' }}</td><td>{{ r.action|replace('_', ' ') }}</td>
+        <td>{% for k, v in r.items() if k not in ('time', 'user', 'action') %}{{ k }}: {{ v }}{% if not loop.last %} · {% endif %}{% endfor %}</td></tr>{% endfor %}
+    </tbody></table>{% else %}<div class="none">No audit entries yet (sign-in is off, or nothing has been done).</div>{% endif %}
+
+    <div class="sign"><div>Analyst signature and date</div><div>Reviewer signature and date</div></div>
+  </article>
+</main>
+""" + _FOOTER + """
+</body></html>"""
 
 REPO_URL = "https://github.com/vic2312tor/NetSteg-Triage"
 
