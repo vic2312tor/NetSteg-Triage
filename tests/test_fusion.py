@@ -48,15 +48,15 @@ def test_ranking_is_deterministic_on_ties():
 
 
 def test_fired_layers_uses_threshold():
-    recs = fuse([det("A", "chi_square", 0.9), det("A", "spa", 0.1)])
-    assert recs[0]["fired_layers"] == ["chi_square"]     # spa below fire threshold
+    recs = fuse([det("A", "rs", 0.9), det("A", "spa", 0.1)])
+    assert recs[0]["fired_layers"] == ["rs"]     # spa below fire threshold
 
 
 def test_tiers_follow_thresholds():
-    # ml score 0.6 * weight 0.9 = 0.54 -> medium band
-    med = fuse([det("A", "ml", 0.6)])[0]
+    # rs score 0.6 * weight 0.85 = 0.51 -> medium band
+    med = fuse([det("A", "rs", 0.6)])[0]
     assert med["tier"] == "medium"
-    low = fuse([det("A", "ml", 0.2)])[0]
+    low = fuse([det("A", "rs", 0.2)])[0]
     assert low["tier"] == "low"
 
 
@@ -73,12 +73,44 @@ def test_provenance_carried_from_artifacts():
 
 
 def test_strongest_score_kept_when_layer_repeats():
-    r = fuse([det("A", "chi_square", 0.2), det("A", "chi_square", 0.9)])[0]
-    # should behave as a single 0.9 chi_square, not 0.2
-    assert r["suspicion"] == pytest.approx(round(0.8 * 0.9, 4))
+    r = fuse([det("A", "rs", 0.2), det("A", "rs", 0.9)])[0]
+    # should behave as a single 0.9 rs, not 0.2
+    assert r["suspicion"] == pytest.approx(round(0.85 * 0.9, 4))
 
 
 def test_round_trip_jsonl(tmp_path):
     recs = fuse([det("A", "ml", 0.9)])
     p = write_triage(recs, tmp_path / "triage.jsonl")
     assert load_detections(p)[0]["artifact_id"] == "A"
+
+
+# ---- rule 2b: supporting layers (chi-square, ML) need RS or SPA to agree
+
+def test_supporting_layer_alone_is_held_not_escalated():
+    for layer in ("chi_square", "ml"):
+        r = fuse([det("A", layer, 0.99), det("A", "rs", 0.1), det("A", "spa", 0.1)])[0]
+        assert r["fired_layers"] == [] and r["held_layers"] == [layer]
+        assert r["tier"] == "low"
+
+
+def test_supporting_layer_counts_once_rs_or_spa_fired():
+    alone = fuse([det("A", "spa", 0.6)])[0]
+    backed = fuse([det("A", "spa", 0.6), det("A", "chi_square", 0.9), det("A", "ml", 0.8)])[0]
+    assert backed["fired_layers"] == ["chi_square", "ml", "spa"] and backed["held_layers"] == []
+    assert backed["suspicion"] > alone["suspicion"] and backed["tier"] == "high"
+
+
+def test_held_layer_still_orders_the_low_tier():
+    recs = {r["artifact_id"]: r for r in fuse([det("A", "chi_square", 0.95), det("B", "rs", 0.1)])}
+    assert recs["A"]["tier"] == recs["B"]["tier"] == "low"
+    assert recs["A"]["rank"] < recs["B"]["rank"]
+
+
+def test_structural_hit_is_not_affected_by_rule_2b():
+    r = fuse([det("A", "structural", 1.0), det("A", "chi_square", 0.9)])[0]
+    assert r["tier"] == "high" and "structural" in r["fired_layers"] and r["held_layers"] == ["chi_square"]
+
+
+def test_rule_2b_can_be_switched_off():
+    r = fuse([det("A", "chi_square", 0.9)], supporting_layers=())[0]
+    assert r["fired_layers"] == ["chi_square"] and r["suspicion"] == pytest.approx(0.72)

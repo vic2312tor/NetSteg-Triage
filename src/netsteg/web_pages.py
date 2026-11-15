@@ -419,7 +419,7 @@ FILE = """<!DOCTYPE html>
 .engine .nm { font-weight:600; } .engine .nm small { color:var(--muted); font-weight:400; margin-left:.4rem; font-size:.75rem; }
 .engine .res { display:flex; align-items:center; gap:.4rem; font-size:.85rem; font-weight:600; justify-self:end; }
 .engine .res svg { width:16px; height:16px; }
-.engine .res.flag { color:var(--high-text); } .engine .res.clean { color:var(--low-text); } .engine .res.skip { color:var(--muted); font-weight:500; }
+.engine .res.flag { color:var(--high-text); } .engine .res.held { color:var(--med-text); } .engine .res.clean { color:var(--low-text); } .engine .res.skip { color:var(--muted); font-weight:500; }
 .engine .why { grid-column:1/-1; color:var(--muted); font-size:.78rem; }
 .engine .meter { grid-column:1/-1; position:relative; height:5px; border-radius:3px; background:var(--border); margin:.3rem 0 .1rem; }
 .engine .meter i { position:absolute; left:0; top:0; bottom:0; border-radius:3px; background:var(--accent); }
@@ -500,18 +500,19 @@ textarea { width:100%; min-height:64px; background:var(--surface-2); color:var(-
     {% if upgrades %}<div class="partial"><span>{{ (a.scan_type or '')|capitalize }} scan: {{ notrun|length }} layer(s) did not run, so a clean result
       here is not a clean bill of health.</span><button class="btn" type="button" onclick="document.getElementById('rescan').click()">Run them now</button></div>{% endif %}
     <div class="box">
-      <h3><span>Detection layers</span><span>{{ fired }} flagged · {{ ran - fired }} clean · {{ notrun|length }} not run</span></h3>
+      <h3><span>Detection layers</span><span>{{ fired }} flagged{% if n_held %} · {{ n_held }} held{% endif %} · {{ ran - fired - n_held }} clean · {{ notrun|length }} not run</span></h3>
       <div class="engines">
       {% for L in layers %}
         <div class="engine {{ 'flagged' if L.fired else '' }}">
           <div class="nm">{{ L.title }}<small>{{ L.group }}</small></div>
           {% if L.ran is false %}<div class="res skip">Not run</div>
           {% elif L.fired %}<div class="res flag"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/></svg>{{ L.label }}</div>
+          {% elif L.held %}<div class="res held"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M10 9v6M14 9v6"/></svg>Held</div>
           {% else %}<div class="res clean"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M8 12l3 3 5-6"/></svg>Undetected</div>{% endif %}
           {% if L.ran and L.score is not none and L.key != 'structural' %}
           <div class="meter"><i style="width: {{ [L.score * 100, 100]|min }}%"></i>{% if L.threshold is not none %}<b style="left: {{ [L.threshold * 100, 100]|min }}%"></b>{% endif %}</div>
           {% endif %}
-          <div class="why">{% if L.ran %}{{ L.explanation or L.about }}{% if L.score is not none and L.key != 'structural' %} · score {{ '%.3f'|format(L.score) }}{% if L.threshold is not none %}, fires above {{ '%.3f'|format(L.threshold) }}{% endif %}{% endif %}{% else %}{{ L.about }}{% endif %}</div>
+          <div class="why">{% if L.held %}<b>Held:</b> above its fire point, but this layer only counts when RS or SPA also fires. {% endif %}{% if L.ran %}{{ L.explanation or L.about }}{% if L.score is not none and L.key != 'structural' %} · score {{ '%.3f'|format(L.score) }}{% if L.threshold is not none %}, fires above {{ '%.3f'|format(L.threshold) }}{% endif %}{% endif %}{% else %}{{ L.about }}{% endif %}</div>
         </div>
       {% endfor %}
       </div>

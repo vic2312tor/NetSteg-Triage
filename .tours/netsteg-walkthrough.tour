@@ -23,7 +23,7 @@
       "title": "3. The whole pipeline in one function",
       "description": "`run_triage` is the map of the project. Read it top to bottom:\n\n1. `extract_pngs` carves every PNG out of the capture.\n2. `detect_one` runs every detection layer on each image.\n3. `fuse` combines the layer scores into one suspicion score, tier and rank.\n4. `TriageReporter` writes `report.html` and `report.csv`.\n\nEvery stage also writes its output to disk (`artifacts.jsonl`, `detections.jsonl`,\n`triage.jsonl`), so you can open any stage's result in `demo_run/triage/`.",
       "file": "src/netsteg/pipeline.py",
-      "line": 122
+      "line": 124
     },
     {
       "title": "4. Rebuilding TCP conversations",
@@ -105,9 +105,9 @@
     },
     {
       "title": "17. Fusion: one suspicion score",
-      "description": "Three rules turn layer scores into one number:\n\n1. **Structural is decisive**: a structural hit means at least 0.90.\n2. **Noisy-OR over the layers that fired**: `1 − Π(1 − weight × score)`.\n3. **Nothing fired**: stay below Medium and only order the images.\n\n**scan_0007.png** (weights: chi 0.80, rs 0.85, spa 0.85):\n\n`1 − (1 − 0.80×1.000)(1 − 0.85×0.889)(1 − 0.85×0.848)`\n`= 1 − 0.200 × 0.244 × 0.279 = 0.9863`\n\nThat is above 0.70, so the tier is **HIGH** and the rank is **#1** of 16. The ML score, which\ndid not fire, adds nothing. Only layers that fire can raise suspicion, which stops several\nweak signals adding up to a false alarm.",
+      "description": "These rules turn layer scores into one number:\n\n1. **Structural is decisive**: a structural hit means at least 0.90.\n2. **Noisy-OR over the layers that fired**: `1 − Π(1 − weight × score)`.\n2b. **Supporting layers need agreement** (the line you are on): chi-square and ML count\n   only if RS or SPA fired too; otherwise they are *held*. On 1,320 held-out images this cut\n   clean images flagged High from 10% to 0.8% (`docs/accuracy.md`).\n3. **Nothing fired**: stay below Medium and only order the images.\n\n**scan_0007.png** (weights: chi 0.80, rs 0.85, spa 0.85):\n\n`1 − (1 − 0.80×1.000)(1 − 0.85×0.889)(1 − 0.85×0.848)`\n`= 1 − 0.200 × 0.244 × 0.279 = 0.9863`\n\nThat is above 0.70, so the tier is **HIGH** and the rank is **#1** of 16. RS and SPA fired, so chi-square counts. The ML score, which did not fire,\nadds nothing. Only layers that fire can raise suspicion, which stops several\nweak signals adding up to a false alarm.",
       "file": "src/netsteg/scoring/fusion.py",
-      "line": 113
+      "line": 130
     },
     {
       "title": "18. The analyst report",
@@ -125,7 +125,7 @@
       "title": "20. Routes, sign-in and safety",
       "description": "`make_handler` is the whole web server, built on Python's standard `http.server` with no\nframework. The routes are `/`, `/file/<sha256>`, `/search`, `/dashboard`, `/support` and the\n`/api/...` calls.\n\nWorth reading for the security choices:\n- it binds to 127.0.0.1 only\n- it refuses cross-site POSTs\n- served files must stay inside the case folder\n- it uses an HttpOnly, SameSite=Strict session cookie\n- passwords are hashed with PBKDF2 in `auth.py`\n- every action is written to `audit.jsonl`",
       "file": "src/netsteg/scan_server.py",
-      "line": 435
+      "line": 436
     },
     {
       "title": "21. How the demo is built",
