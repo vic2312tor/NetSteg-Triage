@@ -436,6 +436,40 @@ table.list td { padding:.55rem 1rem; border-bottom:1px solid var(--border); }
 .pill.high { background:rgb(var(--high-rgb) / .14); color:var(--high-text); } .pill.medium { background:rgb(var(--med-rgb) / .14); color:var(--med-text); }
 .pill.low { background:rgb(var(--low-rgb) / .12); color:var(--low-text); }
 .empty { padding:1.2rem 1rem; color:var(--muted); font-size:.85rem; }
+.verdict-card { border-radius:12px; padding:1.3rem 1.4rem; margin-bottom:1rem; border:1px solid var(--border); background:var(--surface); }
+.verdict-card.high { border-color:rgb(var(--high-rgb) / .5); background:linear-gradient(135deg, rgb(var(--high-rgb) / .10), var(--surface) 60%); }
+.verdict-card.medium { border-color:rgb(var(--med-rgb) / .5); background:linear-gradient(135deg, rgb(var(--med-rgb) / .10), var(--surface) 60%); }
+.verdict-card.low { border-color:rgb(var(--low-rgb) / .45); background:linear-gradient(135deg, rgb(var(--low-rgb) / .08), var(--surface) 60%); }
+.vc-head { display:flex; gap:1rem; align-items:flex-start; }
+.vc-icon { flex:none; width:46px; height:46px; border-radius:12px; display:grid; place-items:center; }
+.verdict-card.high .vc-icon { background:rgb(var(--high-rgb) / .15); color:var(--high-text); }
+.verdict-card.medium .vc-icon { background:rgb(var(--med-rgb) / .15); color:var(--med-text); }
+.verdict-card.low .vc-icon { background:rgb(var(--low-rgb) / .14); color:var(--low-text); }
+.vc-icon svg { width:26px; height:26px; }
+.vc-label { font-size:.7rem; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); }
+.verdict-card h2 { margin:.15rem 0 .3rem; font-size:1.45rem; }
+.verdict-card.high h2 { color:var(--high-text); } .verdict-card.medium h2 { color:var(--med-text); } .verdict-card.low h2 { color:var(--low-text); }
+.verdict-card p { margin:0; color:var(--text-2); }
+.vc-facts { display:grid; grid-template-columns:repeat(5, minmax(0,1fr)); gap:.75rem; margin-top:1.1rem; padding-top:1rem; border-top:1px solid var(--border); }
+.vc-facts span { display:block; font-size:.7rem; letter-spacing:.06em; text-transform:uppercase; color:var(--muted); }
+.vc-facts b { display:block; margin-top:.2rem; font-size:.92rem; }
+.reasons { list-style:none; margin:0; padding:0; }
+.reason { display:grid; grid-template-columns:120px 1fr; gap:1rem; padding:.85rem 1rem; border-bottom:1px solid var(--border); }
+.reason:last-child { border-bottom:0; }
+.reason p { margin:.25rem 0 0; color:var(--text-2); font-size:.88rem; line-height:1.5; }
+.strength { align-self:start; justify-self:start; font-size:.68rem; font-weight:700; letter-spacing:.05em; text-transform:uppercase;
+            padding:.2rem .55rem; border-radius:999px; background:var(--chip); color:var(--text-2); white-space:nowrap; }
+.reason.decisive .strength, .reason.strong .strength { background:rgb(var(--high-rgb) / .14); color:var(--high-text); }
+.reason.moderate .strength, .reason.held .strength { background:rgb(var(--med-rgb) / .14); color:var(--med-text); }
+.reason.supporting .strength { background:rgb(var(--accent-rgb) / .14); color:var(--accent); }
+.reason.none .strength { background:rgb(var(--low-rgb) / .12); color:var(--low-text); }
+.reason.none b, .reason.not-run b { font-weight:600; color:var(--text-2); }
+.calc { padding:.9rem 1rem; } .calc p { margin:.2rem 0 .7rem; } .tablewrap { overflow-x:auto; }
+.formula { background:var(--surface-2); border:1px solid var(--border); border-radius:6px; padding:.55rem .75rem; font-size:.85rem; overflow-x:auto; }
+.vgrid { display:grid; grid-template-columns:1fr 1fr; gap:1rem; }
+.steps, .caveats { margin:0; padding:.8rem 1rem .9rem 2.2rem; font-size:.88rem; line-height:1.55; color:var(--text-2); }
+.steps li, .caveats li { margin-bottom:.45rem; }
+@media (max-width:900px) { .vc-facts { grid-template-columns:1fr 1fr; } .vgrid { grid-template-columns:1fr; } .reason { grid-template-columns:1fr; gap:.4rem; } }
 textarea { width:100%; min-height:64px; background:var(--surface-2); color:var(--text); border:1px solid var(--border-2); border-radius:6px;
            padding:.55rem; font:inherit; font-size:.85rem; margin-top:.6rem; }
 .partial { margin:0 0 1rem; padding:.6rem .85rem; border-radius:8px; font-size:.82rem; background:rgb(var(--med-rgb) / .08);
@@ -490,13 +524,66 @@ textarea { width:100%; min-height:64px; background:var(--surface-2); color:var(-
   </section>
 
   <div class="tabbar" role="tablist">
-    <button class="on" data-tab="detection">DETECTION</button>
+    <button class="on" data-tab="verdict">VERDICT</button>
+    <button data-tab="detection">DETECTION</button>
     <button data-tab="details">DETAILS</button>
     <button data-tab="relations">RELATIONS<span class="count">{{ related|length }}</span></button>
     <button data-tab="history">HISTORY<span class="count">{{ history|length }}</span></button>
   </div>
 
-  <section class="pane" data-pane="detection">
+  <section class="pane" data-pane="verdict">
+    {% set V = verdict %}
+    <div class="verdict-card {{ V.tone }}">
+      <div class="vc-head">
+        <div class="vc-icon">{% if V.tone == 'low' %}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7z"/><path d="M9 12l2 2 4-4"/></svg>{% else %}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7z"/><path d="M12 8v5M12 16h.01"/></svg>{% endif %}</div>
+        <div>
+          <div class="vc-label">Final verdict · all layers</div>
+          <h2>{{ V.headline }}</h2>
+          <p>{{ V.summary }}</p>
+        </div>
+      </div>
+      <div class="vc-facts">
+        <div><span>Suspicion</span><b>{{ '%.2f'|format(V.suspicion) }}</b></div>
+        <div><span>Tier</span><b>{{ V.tier|upper }}</b></div>
+        <div><span>Layers fired</span><b>{{ V.fired_layers|length }} of {{ ran }}</b></div>
+        <div><span>Likely technique</span><b>{{ V.techniques|join('; ') }}</b></div>
+        <div><span>Hidden data, estimated</span><b>{{ V.estimated_hidden or '—' }}</b></div>
+      </div>
+    </div>
+
+    <div class="box"><h3><span>Why: the evidence, strongest first</span></h3>
+      <ol class="reasons">
+      {% for order in ['decisive', 'strong', 'moderate', 'supporting', 'held', 'none', 'not-run'] %}{% for f in V.findings if f.strength == order %}
+        <li class="reason {{ f.strength }}">
+          <span class="strength">{{ {'decisive': 'Decisive', 'strong': 'Strong', 'moderate': 'Moderate', 'supporting': 'Supporting', 'held': 'Held', 'none': 'Nothing found', 'not-run': 'Not run'}[f.strength] }}</span>
+          <div><b>{{ f.title }}</b>{% if f.body %}<p>{{ f.body }}</p>{% endif %}</div>
+        </li>
+      {% endfor %}{% endfor %}
+      </ol>
+    </div>
+
+    <div class="box"><h3><span>How the score was worked out</span></h3>
+      <div class="calc">
+        <p>{{ V.score.rule }}</p>
+        {% if V.score.terms %}
+        <div class="tablewrap"><table class="list"><thead><tr><th>Layer that fired</th><th>Raw score</th><th>Fires above</th><th>Scaled</th><th>Weight</th><th>Contribution</th></tr></thead><tbody>
+          {% for c in V.score.terms %}<tr><td>{{ c.layer }}</td><td class="mono">{{ '%.3f'|format(c.raw) }}</td><td class="mono">{{ '—' if c.threshold is none else '%.3f'|format(c.threshold) }}</td>
+            <td class="mono">{{ '%.3f'|format(c.scaled) }}</td><td class="mono">{{ c.weight }}</td><td class="mono">{{ '%.3f'|format(c.contribution) }}</td></tr>{% endfor %}
+        </tbody></table></div>
+        <p class="mono formula">suspicion = {{ V.score.formula }}</p>{% endif %}
+        <p class="muted">Tiers: {{ V.score.tiers }}. Held layers are shown but never counted.</p>
+      </div>
+    </div>
+
+    <div class="vgrid">
+      <div class="box"><h3><span>Recommended next steps</span></h3>
+        <ol class="steps">{% for s in V.next_steps %}<li>{{ s }}</li>{% endfor %}</ol></div>
+      <div class="box"><h3><span>What this result does not prove</span></h3>
+        <ul class="caveats">{% for c in V.caveats %}<li>{{ c }}</li>{% endfor %}</ul></div>
+    </div>
+  </section>
+
+  <section class="pane" data-pane="detection" hidden>
     {% if upgrades %}<div class="partial"><span>{{ (a.scan_type or '')|capitalize }} scan: {{ notrun|length }} layer(s) did not run, so a clean result
       here is not a clean bill of health.</span><button class="btn" type="button" onclick="document.getElementById('rescan').click()">Run them now</button></div>{% endif %}
     <div class="box">

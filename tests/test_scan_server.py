@@ -293,3 +293,27 @@ def test_signup_support_favicon_and_themes(tmp_path):
     finally:
         off.shutdown()
         off.server_close()
+
+
+def test_file_report_has_verdict_tab_and_json(tmp_path):
+    import hashlib as _h
+    from http.server import ThreadingHTTPServer
+
+    from netsteg.structural_variants import make_variant
+
+    sess = ScanSession(tmp_path / "s")
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(sess))
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{httpd.server_address[1]}"
+    data = make_variant(photo_png(40), "post_iend")
+    try:
+        urllib.request.urlopen(urllib.request.Request(base + "/api/scan", data=data, method="POST",
+                                                      headers={"X-Filename": "x.png", "X-Scan-Type": "quick"}))
+        sha = _h.sha256(data).hexdigest()
+        page = urllib.request.urlopen(base + f"/file/{sha}").read().decode()
+        assert 'data-tab="verdict"' in page and "Hidden data likely" in page and "Decisive" in page
+        v = json.loads(urllib.request.urlopen(base + f"/file/{sha}.json").read())["verdict"]
+        assert v["tone"] == "high" and v["estimated_hidden_bytes"] > 0
+    finally:
+        httpd.shutdown()
+        httpd.server_close()

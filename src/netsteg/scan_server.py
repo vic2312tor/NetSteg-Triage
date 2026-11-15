@@ -279,7 +279,15 @@ class ScanSession:
             hist.append({"time": dec.get("at"), "user": dec["by"], "action": "current decision",
                          "summary": (dec.get("decision") or "none") + (f" · note: {dec['note'][:80]}" if dec.get("note") else "")})
         n_ran = sum(L["ran"] for L in layers)
-        return {"a": a, "t": t, "tier": t.get("tier", "low"), "fired": len(fired), "ran": n_ran,
+        from netsteg import verdict as vd
+        try:
+            from PIL import Image
+            with Image.open(a["path"]) as im:
+                channels = 1 if im.mode in ("L", "LA", "1", "I", "I;16") else 3
+        except OSError:
+            channels = 3
+        verdict = vd.build(a, t, dets, thr, channels=channels, scan_type=a.get("scan_type"))
+        return {"a": a, "t": t, "verdict": verdict, "tier": t.get("tier", "low"), "fired": len(fired), "ran": n_ran,
                 "ring": {"high": "var(--high)", "medium": "var(--med)"}.get(t.get("tier"), "var(--low)"),
                 "layers": layers, "notrun": [L for L in layers if not L["ran"]], "n_held": len(held), "flags": sorted(set(flags)),
                 "hashes": file_hashes(a["path"]), "v": a.get("validation") or {}, "image": self._image(a),
@@ -565,8 +573,9 @@ def make_handler(session: ScanSession, users=None, sessions=None, allow_signup: 
                     return self._send(404, wp.render(wp.NOT_FOUND, results=[], q=key, active="", **page_ctx).encode(), html_type)
                 if as_json:
                     ctx = session.file_context(a)
-                    return self._json(200, {"artifact": a, "triage": ctx["t"], "hashes": ctx["hashes"],
-                                            "layers": ctx["layers"], "decision": ctx["decision"], "history": ctx["history"]})
+                    return self._json(200, {"artifact": a, "triage": ctx["t"], "verdict": ctx["verdict"],
+                                            "hashes": ctx["hashes"], "layers": ctx["layers"],
+                                            "decision": ctx["decision"], "history": ctx["history"]})
                 return self._send(200, wp.render(wp.FILE, active="", **session.file_context(a), **page_ctx).encode(), html_type)
             if path == "/api/audit":
                 p = session.root / "audit.jsonl"

@@ -1,0 +1,229 @@
+"""Final verdict for one image: a conclusion and the reasoning behind it.
+
+Turns every layer's result, the thresholds and the fusion rules into what an
+analyst would write in a case note: what was found, how strong each piece of
+evidence is, how the suspicion score was worked out (with the real numbers), the
+likely hiding technique, roughly how much data could be hidden, what the result
+does not prove, and what to do next. Used by the scan portal's Verdict tab and the
+``/file/<sha256>.json`` export.
+"""
+from __future__ import annotations
+
+import re
+
+from netsteg.scoring.fusion import (FIRE_THRESHOLD, LAYER_WEIGHTS, STRUCTURAL_FLOOR, TIER_HIGH,
+                                    TIER_MEDIUM)
+from netsteg.scoring.operating_points import rescale
+
+LAYER_NAMES = {"structural": "Structural check", "chi_square": "Chi-square test", "rs": "RS analysis",
+               "spa": "Sample pair analysis", "ml": "ML model"}
+
+_CHUNK_RE = re.compile(r"chunk '(\w{4})' (?:\((\d+) bytes\)|is (\d+) bytes)")
+
+
+def _pct(x: float | None) -> str:
+    return "–" if x is None else f"{x * 100:.1f}%"
+
+
+def _bytes(n: float) -> str:
+    n = int(round(n))
+    return f"{n:,} bytes" if n < 1024 else f"{n / 1024:,.1f} KB ({n:,} bytes)"
+
+
+def build(a: dict, triage: dict, detections: dict, thresholds: dict | None = None,
+          channels: int = 3, scan_type: str | None = None) -> dict:
+    """Return the verdict for one artifact.
+
+    ``detections`` maps layer -> Detection record (raw scores); ``thresholds`` maps
+    layer -> its clean-image threshold (from the operating-points file), if any.
+    """
+    thresholds = thresholds or {}
+    tier = triage.get("tier", "low")
+    suspicion = float(triage.get("suspicion") or 0.0)
+    fired = list(triage.get("fired_layers", []))
+    held = list(triage.get("held_layers", []))
+    w, h = a.get("width") or 0, a.get("height") or 0
+    samples = w * h * channels
+    findings, techniques, steps, caveats = [], [], [], []
+    payload_bytes = None
+
+    # ---------------------------------------------------------------- structural
+    st = detections.get("structural")
+    if st is not None:
+        flags = st.get("flags") or []
+        expl = st.get("explanation", "")
+        trailing = (a.get("validation") or {}).get("trailing_bytes") or 0
+        if "data_after_iend" in flags:
+            findings.append({"layer": "structural", "strength": "decisive", "title": "Data hidden after the end of the image",
+                             "body": f"{_bytes(trailing)} follow the IEND marker that ends every PNG. Image viewers stop "
+                                     "reading at IEND, so these bytes are invisible, yet they travel with the file. "
+                                     "Appending a file after IEND is one of the commonest ways to hide data in a PNG."})
+            techniques.append("Data appended after the image end (IEND)")
+            payload_bytes = trailing
+            steps.append(f"Carve out the appended bytes: they start {trailing:,} bytes from the end of the file "
+                         f"(for example `tail -c {trailing} file.png > hidden.bin`), then identify them with `file hidden.bin`.")
+        if "private_chunk" in flags or "unknown_chunk" in flags:
+            chunks = [(m.group(1), int(m.group(2) or m.group(3))) for m in _CHUNK_RE.finditer(expl)]
+            names = ", ".join(f"'{n}' ({s:,} bytes)" for n, s in chunks) or "a non-standard chunk"
+            findings.append({"layer": "structural", "strength": "decisive", "title": "Non-standard chunk inside the file",
+                             "body": f"The file carries {names}. PNG decoders skip chunks they do not recognise, so a "
+                                     "custom chunk can hold arbitrary data without changing the picture. Known harmless "
+                                     "chunks (colour profiles, Apple's iDOT, ImageMagick's page chunks) are not flagged."})
+            techniques.append("Data stored in a private PNG chunk")
+            payload_bytes = (payload_bytes or 0) + sum(s for _, s in chunks)
+            steps.append("Dump the flagged chunk's bytes (a PNG chunk viewer such as `pngcheck -v`, or a hex editor at "
+                         "the offset in Details) and check whether they decode as base64, compressed or encrypted data.")
+        if "large_text_chunk" in flags:
+            m = re.search(r"(\d+) bytes", expl)
+            n = int(m.group(1)) if m else 0
+            findings.append({"layer": "structural", "strength": "decisive", "title": "Oversized text metadata",
+                             "body": f"A text chunk holds {_bytes(n)}. Normal comments and captions are a few dozen "
+                                     "bytes; a block this size usually carries an encoded payload (often base64)."})
+            techniques.append("Data encoded in a text metadata chunk")
+            payload_bytes = (payload_bytes or 0) + n
+            steps.append("Read the text chunks (`exiftool -a -G1 file.png` or `pngcheck -t`) and try decoding the long "
+                         "value as base64.")
+        if "crc_error" in flags or "malformed" in flags:
+            findings.append({"layer": "structural", "strength": "strong", "title": "Damaged or altered file structure",
+                             "body": f"{expl}. Checksums that do not match mean chunks were changed after the file was "
+                                     "written: possible tampering, or a damaged transfer."})
+            techniques.append("Manual tampering with the file structure")
+        if not flags:
+            findings.append({"layer": "structural", "strength": "none", "title": "File structure is normal",
+                             "body": "Signature, chunk order and checksums are valid, nothing follows IEND and every "
+                                     "chunk is standard or a known harmless one."})
+    else:
+        findings.append({"layer": "structural", "strength": "not-run", "title": "Structural check not run", "body": ""})
+
+    # ---------------------------------------------------------------- RS and SPA
+    rs, spa = detections.get("rs"), detections.get("spa")
+    rs_p = (rs or {}).get("payload_estimate")
+    spa_p = (spa or {}).get("payload_estimate")
+    rs_f, spa_f = "rs" in fired, "spa" in fired
+    if rs is None and spa is None:
+        findings.append({"layer": "rs", "strength": "not-run", "title": "Pixel analysis not run",
+                         "body": f"A {scan_type or 'Quick'} scan checks the file structure only. Hiding in the pixels "
+                                 "can only be found by a Standard or Deep scan."})
+        caveats.append("Pixel layers did not run, so hiding in the pixel values was not tested.")
+        steps.append("Rescan this file with Standard or Deep to test the pixels.")
+    elif rs_f or spa_f:
+        est = max(x for x in (rs_p, spa_p) if x is not None) if (rs_p or spa_p) else 0.0
+        both = rs_f and spa_f
+        cap = est * samples / 8 if samples else 0
+        findings.append({"layer": "rs", "strength": "strong" if both else "moderate",
+                         "title": "Pixel values show embedded bits" + (" (two methods agree)" if both else ""),
+                         "body": f"RS analysis estimates {_pct(rs_p)} and Sample Pair Analysis {_pct(spa_p)} of colour "
+                                 f"samples have had their lowest bit replaced (alarm level 8%). In natural photos these "
+                                 f"estimates sit near 0%. "
+                                 + (f"Across this {w}×{h} image that is room for about {_bytes(cap)} of hidden data. "
+                                    if cap else "")
+                                 + ("Two independent estimators agreeing makes chance unlikely."
+                                    if both else "Only one estimator crossed its alarm level, so treat this as moderate.")})
+        techniques.append("LSB replacement: the lowest bit of pixel values overwritten with data"
+                          if both or (rs_p or 0) > 0.15 else
+                          "Low-rate LSB hiding, possibly LSB matching (±1)")
+        if cap and payload_bytes is None:
+            payload_bytes = cap
+        steps.append("Preserve the original file and its SHA-256, then try LSB extraction tools on it (for example "
+                     "`zsteg -a file.png`); an encrypted payload will look random even when extracted.")
+    else:
+        findings.append({"layer": "rs", "strength": "none", "title": "No sign of bits hidden in the pixels",
+                         "body": f"RS analysis estimates {_pct(rs_p)} and Sample Pair Analysis {_pct(spa_p)}, below the "
+                                 "8% alarm level and within what clean photos show."})
+
+    # ---------------------------------------------------------------- supporting layers
+    for layer in ("chi_square", "ml"):
+        d = detections.get(layer)
+        if d is None:
+            continue
+        name = LAYER_NAMES[layer]
+        raw = float(d.get("score") or 0.0)
+        if layer in fired:
+            body = ("Pixel-value pairs are evened out, the fingerprint of overwriting lowest bits. "
+                    if layer == "chi_square" else
+                    f"The trained model gives a stego probability of {raw:.2f}, above its fire point. ")
+            findings.append({"layer": layer, "strength": "supporting", "title": f"{name} agrees",
+                             "body": body + "It counts because RS or SPA fired too."})
+        elif layer in held:
+            findings.append({"layer": layer, "strength": "held", "title": f"{name} fired alone, so it was held",
+                             "body": f"It scored {raw:.3f}, above its fire point, but this layer only counts when RS or "
+                                     "SPA agree. On its own it raises mostly false alarms: chi-square on smooth images, the "
+                                     "ML model on photos unlike its training set. It is shown, but not counted."})
+            caveats.append(f"{name} fired on its own and was held; on its own it is not evidence.")
+        else:
+            thr = thresholds.get(layer)
+            if layer == "ml":
+                body = (f"Stego probability {raw:.2f}, below its fire point"
+                        + (f" of {thr:.3f}" if thr is not None else "")
+                        + ". Clean photos from sources unlike its training set often score this high, so the fire "
+                          "point is set from clean images.")
+            else:
+                body = d.get("explanation", "")
+            findings.append({"layer": layer, "strength": "none", "title": f"{name}: nothing found", "body": body})
+
+    # ---------------------------------------------------------------- how the score was worked out
+    calc = []
+    weights = LAYER_WEIGHTS
+    product = 1.0
+    stat_fired = [layer for layer in fired if layer != "structural"]
+    for layer in stat_fired:
+        d = detections.get(layer, {})
+        raw = float(d.get("score") or 0.0)
+        thr = thresholds.get(layer)
+        s = rescale(raw, thr, FIRE_THRESHOLD) if thr is not None else raw
+        term = min(1.0, weights.get(layer, 0.5) * s)
+        product *= 1.0 - term
+        calc.append({"layer": LAYER_NAMES.get(layer, layer), "raw": round(raw, 3),
+                     "threshold": None if thr is None else round(thr, 3), "scaled": round(s, 3),
+                     "weight": weights.get(layer, 0.5), "contribution": round(term, 3)})
+    if stat_fired:
+        formula = "1 − " + " × ".join(f"(1 − {c['contribution']:.3f})" for c in calc) + f" = {1 - product:.4f}"
+        rule = "Rule 2: the layers that fired combine by noisy-OR, so agreeing layers raise the score."
+    else:
+        formula = None
+        rule = "Rule 3: no pixel layer fired, so the score only orders this image within the Low tier."
+    if "structural" in fired:
+        rule = (f"Rule 1: a structural finding is decisive, so suspicion is at least {STRUCTURAL_FLOOR:.2f}. " + rule)
+
+    # ---------------------------------------------------------------- headline
+    if tier == "high":
+        headline, tone = "Hidden data likely", "high"
+        summary = (f"{len(fired)} independent check{'s' if len(fired) != 1 else ''} found evidence of hidden data. "
+                   f"Suspicion {suspicion:.2f} is above the High level ({TIER_HIGH:.2f}).")
+    elif tier == "medium":
+        headline, tone = "Possible hidden data: review", "medium"
+        summary = (f"One weaker signal suggests hidden data. Suspicion {suspicion:.2f} is between the Medium "
+                   f"({TIER_MEDIUM:.2f}) and High ({TIER_HIGH:.2f}) levels. An analyst should look before acting.")
+        steps.insert(0, "Compare with other images from the same sender or source: a real channel tends to repeat.")
+    else:
+        partial = rs is None and spa is None
+        headline = "No structural hiding found" if partial else "No evidence of hidden data"
+        tone = "low"
+        summary = ("The file structure is clean, but its pixels were not tested." if partial else
+                   f"No detection layer fired. Suspicion {suspicion:.2f} is below the Medium level ({TIER_MEDIUM:.2f}).")
+        if not partial:
+            steps.append("No action needed unless other evidence points at this file. Dismiss it to record the decision.")
+    if not techniques:
+        techniques = ["None detected"]
+
+    caveats += [
+        "Each pixel layer is set to fire on about 1 in 100 clean images; on photos unlike the calibration set the real "
+        "rate can drift (research question 4).",
+        "Detection is not extraction: the tool shows that data is likely hidden, not what it says. An encrypted payload "
+        "cannot be read without its key.",
+        "LSB matching (±1 changes) at low rates is hard to detect, so a Low result does not rule it out.",
+    ]
+    if tier == "high":
+        steps.append("Escalate this file and record the decision; its hash and chain of custody are in Details and History.")
+
+    return {
+        "headline": headline, "tone": tone, "summary": summary, "tier": tier,
+        "suspicion": round(suspicion, 4), "rank": triage.get("rank"),
+        "fired_layers": fired, "held_layers": held,
+        "findings": findings, "techniques": techniques,
+        "estimated_hidden_bytes": None if payload_bytes is None else int(round(payload_bytes)),
+        "estimated_hidden": None if not payload_bytes else _bytes(payload_bytes),
+        "score": {"rule": rule, "formula": formula, "terms": calc,
+                  "tiers": f"High ≥ {TIER_HIGH:.2f}, Medium ≥ {TIER_MEDIUM:.2f}, otherwise Low"},
+        "caveats": caveats, "next_steps": steps,
+    }
