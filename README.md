@@ -156,6 +156,13 @@ when RS or SPA agree (fusion rule 2b). That cut clean images flagged High from 1
 under 1%. Method, results and what did not work: [docs/accuracy.md](docs/accuracy.md).
 Re-run it with `python lab/accuracy/benchmark.py`.
 
+**Explore the code in VS Code:** open the project folder in Visual Studio Code and accept
+the recommended extensions (Python, Python Debugger, CodeTour). Then open the **CodeTour**
+panel and start *NetSteg: follow one image from capture to report*: 22 stops that follow
+one hidden-data image through extraction, the detection layers, thresholds, fusion and the
+report. Press **F5** and pick *Triage the demo capture* to step through the same code with
+real data (run `netsteg demo` once first).
+
 **Scan portal:** `netsteg scan` opens a file-analysis portal on this computer: a
 landing page with **File / Search / Folder** tabs, and a permanent report for every
 file at `/file/<sha256>` with a detection ring (layers flagged out of layers run),

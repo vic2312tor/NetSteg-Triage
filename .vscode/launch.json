@@ -1,0 +1,56 @@
+{
+  // Press F5 (or Run and Debug in the sidebar) and pick one of these.
+  // Set a breakpoint by clicking left of a line number; the run stops there with real data.
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Triage the demo capture",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "netsteg.cli",
+      "args": ["triage", "demo_run/capture/demo_traffic.pcap", "--out", "demo_run/triage_debug",
+               "--model", "demo_run/model/layer3.joblib", "--thresholds", "demo_run/model/thresholds.json"],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "justMyCode": true
+    },
+    {
+      "name": "Demo (netsteg demo)",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "netsteg.cli",
+      "args": ["demo"],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "justMyCode": true
+    },
+    {
+      "name": "Scan portal (netsteg scan)",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "netsteg.cli",
+      "args": ["scan"],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "justMyCode": true
+    },
+    {
+      "name": "Tests (pytest)",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "pytest",
+      "args": ["-q"],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "justMyCode": false
+    },
+    {
+      "name": "Current file",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "${file}",
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal"
+    }
+  ]
+}
