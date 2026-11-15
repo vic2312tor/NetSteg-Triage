@@ -9,6 +9,7 @@ shows the same list from `src/netsteg/releases.py`; keep the two in step.
 - Single-layer vs fused comparison at 1% false alarms (RQ3)
 - Review-effort simulation at 1:100 and 1:1,000 prevalence (RQ5)
 - Final report, slides and a reproducible results bundle
+- Structural layer recognises C2PA Content Credentials (`caBX` JUMBF manifests) instead of flagging them; a `caBX` chunk that is not a C2PA manifest is still flagged
 
 ## 0.10.0: Investigation suite, 2026-11-15
 
