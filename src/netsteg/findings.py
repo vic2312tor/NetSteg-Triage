@@ -30,8 +30,9 @@ RULE_2B = [
 
 QUESTIONS = [
     {"id": "RQ1", "q": "How reliably can PNGs be recovered byte-exact from network captures?", "target": "≥ 95% byte-exact recovery",
-     "status": "on-track", "finding": "16 of 16 images recovered byte-exact from the demo capture across HTTP, uploads, SMTP, FTP and SMB, "
-     "each checked against the SHA-256 of the original.", "next": "Repeat on the lab captures with packet loss and reordering."},
+     "status": "on-track", "finding": "320 PNGs over HTTP, uploads, SMTP, FTP and SMB2: 100% byte-exact without impairment and with 20% "
+     "reordering; 90% at 0.1% capture loss, 36% at 1%. Signature carving alone reaches 56% at best.",
+     "next": "Compare with NetworkMiner and Zeek on the same captures; recover partial files."},
     {"id": "RQ2", "q": "Which features detect which embedding methods and payload rates?", "target": "ROC-AUC per method and rate",
      "status": "partial", "finding": "On BOSSbase (3,300 test images): LSB replacement 4% at 0.1 bpp, 99% at 0.2, 100% at 0.4; two-bit LSB "
      "79% at 0.4; structural hiding 100%. LSB matching stays at 1–6% at every rate: it leaves no pairs fingerprint.", "next": "Stronger features for LSB matching (full SPAM, SRM); repeat on RAISE colour."},
