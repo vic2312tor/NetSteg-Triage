@@ -1,0 +1,34 @@
+NetSteg-Triage demo (scikit-image sample photos) -> work\final-demo
+1/4 Layer 3 model
+  trained Layer 3 on 216 covers (cross-validated ROC-AUC 0.89 on the training photos)
+2/4 Layer thresholds at 1% false positives
+  thresholds from 120 clean images: chi_square 0.990, ml 0.992, rs 0.592, spa 0.527
+3/4 Demo capture
+  work\final-demo\capture\demo_traffic.pcap: 16 images (9 with hidden data) over 5 transfer types
+4/4 Triage
+
+   #  tier   score  protocol    file                 truth                    fired
+   1  high    0.99  ftp         scan_0007.png        lsb_replacement 0.4 bpp  chi_square,rs,spa
+   2  high    0.94  http        product_0412.png     lsb_replacement 0.4 bpp  rs,spa
+   3  high    0.90  http        logo_partner.png     private_chunk            structural
+   4  high    0.90  http-upload profile_upload.png   post_iend                structural
+   5  high    0.90  smtp        site_visit_03.png    large_text_chunk         structural
+   6  high    0.77  smtp        site_visit_01.png    lsb_replacement 0.2 bpp  rs,spa
+   7  high    0.74  http        chart_q3.png         multibit_lsb 0.4 bpp     rs,spa
+   8  medium  0.43  http        thumb_1187.png       lsb_matching 0.1 bpp     spa
+   9  low     0.33  smb         floorplan_b2.png     multibit_lsb 0.2 bpp     -  <- miss
+  10  low     0.33  http        hero_banner.png      clean                    -
+  11  low     0.32  smb         badge_template.png   clean                    -
+  12  low     0.31  ftp         readme_diagram.png   clean                    -
+  13  low     0.31  smtp        site_visit_02.png    clean                    -
+  14  low     0.26  http        team_photo.png       clean                    -
+  15  low     0.25  smb         org_chart.png        clean                    -
+  16  low     0.13  http        avatar_jdoe.png      clean                    -
+
+  recovered 16/16 images from the capture
+  hidden data: 8/9 flagged (high or medium), 7 high; 9 of the top 9 ranks
+  clean images flagged: 0/7
+
+  report: work\final-demo\triage\report.html
+  same thing by hand: netsteg triage work\final-demo\capture\demo_traffic.pcap --out work\final-demo\triage --model work\final-demo\model\layer3.joblib --thresholds work\final-demo\model\thresholds.json
+  done in 146s
