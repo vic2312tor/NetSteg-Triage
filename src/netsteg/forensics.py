@@ -28,7 +28,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from netsteg.detection.structural import (BENIGN_PRIVATE_CHUNKS, KNOWN_CHUNKS, TEXT_CHUNK_WARN_SIZE,
+from netsteg.detection.structural import (BENIGN_PRIVATE_CHUNKS, C2PA_CHUNK, is_c2pa_manifest, KNOWN_CHUNKS, TEXT_CHUNK_WARN_SIZE,
                                           TEXT_CHUNKS)
 
 PNG_SIG = b"\x89PNG\r\n\x1a\n"
@@ -156,6 +156,8 @@ def anatomy(data: bytes) -> dict:
             kind, note = "standard", "standard metadata"
         elif ctype in BENIGN_PRIVATE_CHUNKS and length <= BENIGN_PRIVATE_CHUNKS[ctype]:
             kind, note = "vendor", "known vendor chunk (harmless)"
+        elif ctype == C2PA_CHUNK and is_c2pa_manifest(data[off + 8:off + 8 + length]):
+            kind, note = "vendor", "C2PA Content Credentials (signed provenance manifest)"
         else:
             kind, note = "suspicious", "non-standard chunk"
         if not crc_ok:

@@ -71,6 +71,19 @@ BENIGN_PRIVATE_CHUNKS = {
     "orNT": 1,    # ImageMagick: orientation
 }
 
+# C2PA Content Credentials ("caBX"): a signed provenance manifest that cameras, phones,
+# Adobe tools and AI image services now embed. It is a JUMBF box labelled "c2pa"; one
+# with that structure and a plausible size is not flagged. Anything else named caBX is.
+C2PA_CHUNK = "caBX"
+C2PA_MAX_SIZE = 128 * 1024
+
+
+def is_c2pa_manifest(body: bytes) -> bool:
+    """True if a caBX chunk body is a JUMBF superbox whose description box is labelled c2pa."""
+    return (len(body) <= C2PA_MAX_SIZE and body[4:8] == b"jumb" and body[12:16] == b"jumd"
+            and b"c2pa" in body[16:40])
+
+
 TEXT_CHUNKS = {"tEXt", "zTXt", "iTXt"}
 
 # Flag strings this layer can emit (see NOTE in the module docstring).
@@ -163,7 +176,8 @@ def validate_png(path: str, artifact_id: Optional[str] = None) -> Dict[str, Any]
                 f"(over {TEXT_CHUNK_WARN_SIZE})")
 
         benign_cap = BENIGN_PRIVATE_CHUNKS.get(chunk_type)
-        if chunk_type not in KNOWN_CHUNKS and not (benign_cap is not None and length <= benign_cap):
+        c2pa = chunk_type == C2PA_CHUNK and is_c2pa_manifest(chunk_data)
+        if chunk_type not in KNOWN_CHUNKS and not c2pa and not (benign_cap is not None and length <= benign_cap):
             # Private / ancillary chunks have a lowercase first letter.
             if benign_cap is not None:
                 add(FLAG_PRIVATE_CHUNK,

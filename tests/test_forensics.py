@@ -123,3 +123,32 @@ def test_pages_survive_a_scanned_file_that_was_deleted(tmp_path):
         assert urllib.request.urlopen(f"{base}/file/{sha}").status == 200
     finally:
         httpd.shutdown()
+
+
+def _with_chunk(png: bytes, ctype: bytes, body: bytes) -> bytes:
+    import struct
+    import zlib
+    chunk = struct.pack(">I", len(body)) + ctype + body + struct.pack(">I", zlib.crc32(ctype + body) & 0xFFFFFFFF)
+    return png[:33] + chunk + png[33:]                       # right after IHDR
+
+
+def test_c2pa_content_credentials_are_not_flagged_but_a_fake_cabx_is(tmp_path):
+    from netsteg.detection.structural import validate_png
+
+    def structural(b):
+        p = tmp_path / "x.png"
+        p.write_bytes(b)
+        return validate_png(str(p))
+    from netsteg.forensics import anatomy
+    import io
+    from PIL import Image
+    buf = io.BytesIO()
+    Image.new("RGB", (64, 64), (90, 120, 150)).save(buf, "PNG")
+    png = buf.getvalue()
+    jumbf = (b"\x00\x00\x01\x00jumb" + b"\x00\x00\x00\x1ejumd" + b"c2pa\x00\x11\x00\x10\x80\x00\x00\xaa\x00\x38\x9b\x71\x03c2pa\x00")
+    jumbf += b"\x00" * (256 - len(jumbf))
+    real = _with_chunk(png, b"caBX", jumbf)
+    fake = _with_chunk(png, b"caBX", b"SECRET" * 100)
+    assert not structural(real)["flags"]
+    assert "private_chunk" in structural(fake)["flags"]
+    assert any(c["type"] == "caBX" and c["kind"] == "vendor" for c in anatomy(real)["chunks"])
