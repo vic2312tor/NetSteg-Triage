@@ -1,0 +1,143 @@
+{
+  "title": "NetSteg: follow one image from capture to report",
+  "description": "Follows scan_0007.png, an FTP upload hiding data in its pixels, through extraction, the three detection layers, thresholds, fusion, the report and the scan portal.",
+  "isPrimary": true,
+  "steps": [
+    {
+      "title": "Welcome",
+      "description": "# Follow one image through NetSteg\n\nThis tour follows **`scan_0007.png`** from the moment you type a command to the ranked report.\nIn the demo capture, a workstation (`10.20.0.87`) **uploads** it to an outside FTP server. Data is\nhidden in its pixels with LSB replacement at 0.4 bits per pixel.\n\nRun the demo once so the files the tour talks about exist on your machine:\n\n>> netsteg demo\n\nUse **Next** to move on. At any stop you can set a breakpoint (click left of the line number) and\npress **F5 → \"Triage the demo capture\"** to watch that exact line run with real data."
+    },
+    {
+      "title": "1. The `netsteg` command",
+      "description": "Typing `netsteg …` runs this `main()`. It is registered in `pyproject.toml` under\n`[project.scripts]` as `netsteg = \"netsteg.cli:main\"`.\n\n`main()` builds one **argparse** sub-command per task (`triage`, `demo`, `scan`, `users` and so on).\nEach one points at a small `_something(args)` function with `set_defaults(func=...)`, and\n`main()` simply calls `args.func(args)`.",
+      "file": "src/netsteg/cli.py",
+      "line": 222
+    },
+    {
+      "title": "2. `netsteg triage` hands off to the pipeline",
+      "description": "`_triage` stays deliberately thin: it calls `run_triage(...)` and prints a summary.\nAll the real work lives in importable functions, so the tests, the demo and the web portal call\n**the same code** the command line does.",
+      "file": "src/netsteg/cli.py",
+      "line": 93
+    },
+    {
+      "title": "3. The whole pipeline in one function",
+      "description": "`run_triage` is the map of the project. Read it top to bottom:\n\n1. `extract_pngs` carves every PNG out of the capture.\n2. `detect_one` runs every detection layer on each image.\n3. `fuse` combines the layer scores into one suspicion score, tier and rank.\n4. `TriageReporter` writes `report.html` and `report.csv`.\n\nEvery stage also writes its output to disk (`artifacts.jsonl`, `detections.jsonl`,\n`triage.jsonl`), so you can open any stage's result in `demo_run/triage/`.",
+      "file": "src/netsteg/pipeline.py",
+      "line": 124
+    },
+    {
+      "title": "4. Rebuilding TCP conversations",
+      "description": "A capture is just packets. `reassemble` groups them into **connections** (by the pair of\naddresses) and works out which side is the client: the one that sent the bare SYN.\n\nEach connection has two `Direction`s (client→server and server→client). Their segments are\nput back in order by sequence number.\n\n**scan_0007.png** travels in **stream 15**: the FTP *data* connection\n`10.20.0.87:49271 → 198.51.100.21:49264`.",
+      "file": "src/netsteg/extraction/tcp.py",
+      "line": 124
+    },
+    {
+      "title": "5. Putting bytes back in order",
+      "description": "`_assemble` sorts segments by sequence number and stitches them into contiguous **runs**.\nIt also records **gaps** (missing bytes), **duplicates** (retransmissions) and **conflicts**\n(overlaps that disagree).\n\n`Direction.data` returns only the bytes up to the first gap, so protocol parsers never read\npast missing data. That matters for evidence: NetSteg reports what is missing instead of\ninventing it.",
+      "file": "src/netsteg/extraction/tcp.py",
+      "line": 88
+    },
+    {
+      "title": "6. One loop, every protocol",
+      "description": "`extract_pngs` rebuilds the streams **once**, then asks each protocol parser for files:\n\n- HTTP downloads **and uploads**\n- SMTP mail attachments\n- FTP transfers\n- SMB2 file reads and writes\n\nEvery image it finds is saved as `artifacts/A-000NNN.png`, and its record carries the\nSHA-256, the stream, source → destination, the file name and a validation result.",
+      "file": "src/netsteg/extraction/artifacts.py",
+      "line": 52
+    },
+    {
+      "title": "7. FTP: where scan_0007.png is found",
+      "description": "FTP sends commands on one connection (**control**, port 21) and each file on a separate\n**data** connection. `extract_ftp` reads the commands (`USER backup`, `TYPE I`, `PASV`,\n`STOR scan_0007.png`), works out which data connection was announced, and pairs the two.\n\nThat is how the image gets its **file name** and **direction**: in its record,\n`ftp_command: STOR`, `direction: upload`, `control_stream_id: 14`, `stream_id: 15`.",
+      "file": "src/netsteg/extraction/ftp.py",
+      "line": 158
+    },
+    {
+      "title": "8. HTTP uploads",
+      "description": "`extract_http` reads server responses (downloads). `extract_http_uploads` reads the client's\n**request bodies** (POST/PUT), which is the direction data leaves the network in.\n\nThis was added after the demo showed a real gap. Without it, an uploaded PNG with data\nappended after its end was only found by signature carving, which stops at the end marker,\nso the hidden tail was lost.",
+      "file": "src/netsteg/extraction/http.py",
+      "line": 167
+    },
+    {
+      "title": "9. Signature carving: the safety net",
+      "description": "`carve` scans raw stream bytes for the PNG signature `89 50 4E 47 0D 0A 1A 0A`, then walks the\nchunks to find where that image ends. It finds images in protocols NetSteg does not parse.\n\nWhen the carver re-finds an image a protocol parser already recovered, the existing record\ngains `also_found_by: [\"carver\"]` instead of being duplicated. **scan_0007.png** shows exactly\nthat: `discovered_by: ftp`, `also_found_by: [\"carver\"]`.",
+      "file": "src/netsteg/extraction/carver.py",
+      "line": 110
+    },
+    {
+      "title": "10. Running the detection layers",
+      "description": "`detect_one` runs three groups of layers on one saved image:\n\n| Group | Module | Layers |\n|---|---|---|\n| structural | `detection/structural.py` | `structural` |\n| classical | `detection/classical.py` | `chi_square`, `rs`, `spa` |\n| ml | `detection/ml.py` | `ml` (only with a model) |\n\n`groups=` lets the scan portal run **Quick** (structural), **Standard** (+classical) or\n**Deep** (+ml). A crash in one layer is caught and reported, and never stops the others.",
+      "file": "src/netsteg/pipeline.py",
+      "line": 56
+    },
+    {
+      "title": "11. Layer 1: is the file itself odd?",
+      "description": "`validate_png` walks the PNG chunk by chunk (length, type, data, CRC) and flags:\n\n- bytes **after IEND** (data appended to the end)\n- private or unknown chunks, and oversized text chunks\n- bad CRCs or broken structure\n\nA structural finding is decisive, so its score is 1.0 or 0.0.\n**scan_0007.png**: `score 0.0`, \"no structural anomalies found\". Its secret is in the pixels.",
+      "file": "src/netsteg/detection/structural.py",
+      "line": 79
+    },
+    {
+      "title": "12. Layer 2a: the chi-square test",
+      "description": "Hiding data in the **least significant bit** pushes the counts of each pixel-value pair\n(2 and 3, 4 and 5, …) towards each other. Westfeld & Pfitzmann's chi-square test measures\nhow equal those pairs are:\n\n- p near **1** means pairs equalised, which is consistent with LSB replacement\n- p near **0** means pairs differ, as in a natural image\n\n**scan_0007.png**: p = 1.000, so `score 1.0`, flag `lsb_pairs_equalised`.",
+      "file": "src/netsteg/detection/classical.py",
+      "line": 73
+    },
+    {
+      "title": "13. Layer 2b: RS and SPA estimate the payload",
+      "description": "RS analysis (Fridrich) and Sample Pair Analysis (Dumitrescu) **estimate how much** of the\nimage carries hidden bits. Above 8% counts as suspected.\n\n`detection_results` turns all three methods into the team's standard record:\n`{artifact_id, layer, score, payload_estimate, flags, explanation}`.\n\n**scan_0007.png**:\n- `rs`: score 0.909, about 39.5% of samples carry hidden bits\n- `spa`: score 0.856, about 36.3%\n\nThe true rate was 0.4 bits per pixel, so both are close.",
+      "file": "src/netsteg/detection/classical.py",
+      "line": 412
+    },
+    {
+      "title": "14. Layer 3: features for the ML model",
+      "description": "For each colour channel, `_plane_features` measures how neighbouring pixels differ\n(SPAM-style co-occurrence and difference histograms), plus the LSB balance and the pair\nequalisation. `extract_features` averages the result over R, G and B.\n\nWorking **per channel** matters: an earlier version converted to grey first, which wiped out\nthe ±1 changes LSB matching makes. That is why the features are versioned `spam-lite-2`.",
+      "file": "src/netsteg/detection/ml.py",
+      "line": 108
+    },
+    {
+      "title": "15. Layer 3: the model's answer",
+      "description": "`predict` returns the random forest's probability that the image hides data.\n\n**scan_0007.png**: 0.61. That sounds high, but the next stop shows why it does **not** count.\nClean photos the model has never seen often score 0.86 or more. This is the\n**cover-source mismatch** your research question RQ4 is about.",
+      "file": "src/netsteg/detection/ml.py",
+      "line": 255
+    },
+    {
+      "title": "16. Thresholds set from clean images (T-005)",
+      "description": "A raw score means different things for each layer. `fit` runs every layer on **120 clean\nphotos** and records the score only 1% of them exceed. That is the layer's **threshold**.\n\n`rescale` then moves each raw score so that its threshold lands exactly on 0.5, the\n**fire point**. For **scan_0007.png**:\n\n| layer | raw | threshold | rescaled | fires? |\n|---|---|---|---|---|\n| chi_square | 1.000 | 0.990 | 1.000 | yes |\n| rs | 0.909 | 0.592 | 0.889 | yes |\n| spa | 0.856 | 0.527 | 0.848 | yes |\n| ml | 0.607 | 0.992 | 0.306 | no |\n\nThe thresholds are in `demo_run/model/thresholds.json`.",
+      "file": "src/netsteg/scoring/operating_points.py",
+      "line": 68
+    },
+    {
+      "title": "17. Fusion: one suspicion score",
+      "description": "These rules turn layer scores into one number:\n\n1. **Structural is decisive**: a structural hit means at least 0.90.\n2. **Noisy-OR over the layers that fired**: `1 − Π(1 − weight × score)`.\n2b. **Supporting layers need agreement** (the line you are on): chi-square and ML count\n   only if RS or SPA fired too; otherwise they are *held*. On 1,320 held-out images this cut\n   clean images flagged High from 10% to 0.8% (`docs/accuracy.md`).\n3. **Nothing fired**: stay below Medium and only order the images.\n\n**scan_0007.png** (weights: chi 0.80, rs 0.85, spa 0.85):\n\n`1 − (1 − 0.80×1.000)(1 − 0.85×0.889)(1 − 0.85×0.848)`\n`= 1 − 0.200 × 0.244 × 0.279 = 0.9863`\n\nThat is above 0.70, so the tier is **HIGH** and the rank is **#1** of 16. RS and SPA fired, so chi-square counts. The ML score, which did not fire,\nadds nothing. Only layers that fire can raise suspicion, which stops several\nweak signals adding up to a false alarm.",
+      "file": "src/netsteg/scoring/fusion.py",
+      "line": 130
+    },
+    {
+      "title": "18. The analyst report",
+      "description": "`to_html` renders `report.html` from `triage.jsonl` with Jinja2. Every value is\n**auto-escaped**, so a file name like `</script>` in a capture cannot inject code. The data\nfor the interactive panel is embedded with `|tojson`.\n\nOpen the result:\n\n>> open demo_run/triage/report.html",
+      "file": "src/netsteg/reporter.py",
+      "line": 193
+    },
+    {
+      "title": "19. The scan portal: the same pipeline on demand",
+      "description": "`netsteg scan` keeps a `ScanSession`. `scan()` accepts a dropped PNG or capture, then reuses the\nsame pieces you have just followed: `extract_pngs` for captures, `detect_one` with the chosen\nscan type, `fuse`, and then `render()` for the pages.\n\nRe-dropping a file with a deeper scan type **upgrades** it: only the missing layers run.",
+      "file": "src/netsteg/scan_server.py",
+      "line": 140
+    },
+    {
+      "title": "20. Routes, sign-in and safety",
+      "description": "`make_handler` is the whole web server, built on Python's standard `http.server` with no\nframework. The routes are `/`, `/file/<sha256>`, `/search`, `/dashboard`, `/support` and the\n`/api/...` calls.\n\nWorth reading for the security choices:\n- it binds to 127.0.0.1 only\n- it refuses cross-site POSTs\n- served files must stay inside the case folder\n- it uses an HttpOnly, SameSite=Strict session cookie\n- passwords are hashed with PBKDF2 in `auth.py`\n- every action is written to `audit.jsonl`",
+      "file": "src/netsteg/scan_server.py",
+      "line": 436
+    },
+    {
+      "title": "21. How the demo is built",
+      "description": "`run_demo` does everything in four steps:\n\n1. Train Layer 3 on the **train** photos.\n2. Fit thresholds on clean **calibration** photos.\n3. Build the capture from the **demo** photos.\n4. Triage it and score the result against ground truth.\n\nThe three photo sets never overlap, so nothing is scored on images it was tuned on.\n`demo/capture.py` writes real Ethernet/IP/TCP packets for each HTTP, SMTP, FTP and SMB session.\n`PLAN` (line 43) lists the 16 images, including **scan_0007.png**:\n`Slot(\"scan_0007.png\", \"ftp\", \"upload\", \"lsb_replacement\", 0.4)`.",
+      "file": "src/netsteg/demo/run.py",
+      "line": 226
+    },
+    {
+      "title": "22. The tests document the rules",
+      "description": "The tests are the shortest way to learn each rule. Read them, and run them:\n\n>> python -m pytest -q\n\n- `test_operating_points.py`: thresholds and the \"only fired layers escalate\" rule\n- `test_demo.py`: every protocol round-trips byte-exact, HTTP uploads, colour features\n- `test_scan_server.py`: the portal, sign-in, sweep, scan types and search\n\n**Next ideas to explore:** set a breakpoint in `fuse` and run \"Triage the demo capture\" to watch\nall 16 images being scored, or change a weight in `LAYER_WEIGHTS` and see how the ranking moves.",
+      "file": "tests/test_operating_points.py",
+      "line": 1
+    }
+  ]
+}

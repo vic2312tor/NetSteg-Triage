@@ -4,7 +4,10 @@ from netsteg.extraction.png import PNG_SIGNATURE, is_png, sha256_hex
 
 
 def test_version():
-    assert __version__ == "0.1.0"
+    import re
+    from pathlib import Path
+    pyproject = (Path(__file__).resolve().parents[1] / "pyproject.toml").read_text()
+    assert re.search(r'^version = "([^"]+)"', pyproject, re.M).group(1) == __version__   # one version everywhere
 
 
 def test_png_signature():

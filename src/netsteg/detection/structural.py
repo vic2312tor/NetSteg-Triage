@@ -57,6 +57,18 @@ KNOWN_CHUNKS = {
     "tRNS", "cHRM", "gAMA", "iCCP", "sBIT",  # ancillary, standard
     "sRGB", "tEXt", "zTXt", "iTXt", "bKGD",
     "hIST", "pHYs", "sPLT", "tIME", "eXIf",
+    # PNG Third Edition (W3C, 2025): colour-space / HDR metadata and APNG animation.
+    "cICP", "mDCV", "cLLI", "acTL", "fcTL", "fdAT",
+}
+
+# Widely used vendor chunks with a known, harmless purpose, and the largest size they
+# legitimately take. Within the cap they are not flagged (every macOS screenshot carries
+# iDOT); a larger one is still flagged, so a familiar name cannot hide a payload.
+BENIGN_PRIVATE_CHUNKS = {
+    "iDOT": 64,   # Apple: parallel-decoding hints, written into macOS/iOS screenshots (28 bytes)
+    "vpAg": 9,    # ImageMagick: virtual page size
+    "caNv": 16,   # ImageMagick: canvas geometry
+    "orNT": 1,    # ImageMagick: orientation
 }
 
 TEXT_CHUNKS = {"tEXt", "zTXt", "iTXt"}
@@ -150,9 +162,14 @@ def validate_png(path: str, artifact_id: Optional[str] = None) -> Dict[str, Any]
                 f"oversized {chunk_type} chunk: {length} bytes "
                 f"(over {TEXT_CHUNK_WARN_SIZE})")
 
-        if chunk_type not in KNOWN_CHUNKS:
+        benign_cap = BENIGN_PRIVATE_CHUNKS.get(chunk_type)
+        if chunk_type not in KNOWN_CHUNKS and not (benign_cap is not None and length <= benign_cap):
             # Private / ancillary chunks have a lowercase first letter.
-            if chunk_type[:1].islower():
+            if benign_cap is not None:
+                add(FLAG_PRIVATE_CHUNK,
+                    f"chunk '{chunk_type}' is {length} bytes; this vendor chunk is normally at most "
+                    f"{benign_cap} bytes (at byte {offset})")
+            elif chunk_type[:1].islower():
                 add(FLAG_PRIVATE_CHUNK,
                     f"private/ancillary chunk '{chunk_type}' ({length} bytes) at byte {offset}")
             else:

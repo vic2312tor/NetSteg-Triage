@@ -37,6 +37,7 @@ Every module reads and writes JSON (or CSV with the same columns). Field names a
 }
 ```
 `status` ∈ `complete`, `truncated`, `corrupt`.
+`protocol` ∈ `http`, `smtp`, `ftp`, `smb`, `tcp` (`tcp` = found by signature carving only). FTP and SMB records also carry `filename` and `direction` (`download` or `upload`).
 
 ## 3. Detection result (WS3/WS4 → WS4 scoring)
 ```json

@@ -1,7 +1,8 @@
 """HTTP/1.x object extraction from reassembled TCP streams (WS1, task T-017).
 
 For every response in a stream this recovers the body exactly as the receiving
-application saw it:
+application saw it (``extract_http``); ``extract_http_uploads`` does the same for
+request bodies (POST/PUT uploads, the direction data leaves the network in):
 
 * Content-Length bodies are read to their stated length;
 * chunked transfer coding is removed (RFC 9112, section 7.1);
@@ -40,6 +41,7 @@ class HttpObject:
     body: bytes
     status: str            # complete | truncated | corrupt
     note: str = ""
+    direction: str = "response"     # response (download) | request (upload)
 
 
 def _parse_headers(block: bytes) -> tuple[str, dict]:
@@ -159,4 +161,50 @@ def extract_http(stream: Stream) -> list[HttpObject]:
             stream.stream_id, stream.client, stream.server, stream.first_ts,
             req["method"], req["uri"], req["host"], code, h.get("content-type"),
             te, ce, body, status, note))
+    return objects
+
+
+def extract_http_uploads(stream: Stream) -> list[HttpObject]:
+    """Request bodies (POST, PUT, PATCH uploads) in one TCP stream, client to server.
+
+    Uploads matter most for exfiltration, and signature carving alone cannot
+    stand in for this: the carver stops at IEND, so data appended after it would
+    be lost. Bodies sent as ``multipart/form-data`` are returned as sent (the
+    carver still finds PNGs inside them); a raw image body is returned whole.
+    """
+    data = stream.c2s.data
+    objects, pos = [], 0
+    while pos < len(data):
+        end = data.find(b"\r\n\r\n", pos)
+        if end < 0 or data[pos:pos + 8].split(b" ")[0] not in METHODS:
+            break
+        first, h = _parse_headers(data[pos:end])
+        parts = first.split(" ")
+        method = parts[0]
+        pos = end + 4
+        te, ce = h.get("transfer-encoding"), h.get("content-encoding")
+        if te and "chunked" in te.lower():
+            raw, pos, complete = _dechunk(data, pos)
+        elif "content-length" in h:
+            try:
+                n = int(h["content-length"])
+            except ValueError:
+                break
+            raw = data[pos:pos + n]
+            complete = len(raw) == n
+            pos += n
+        else:
+            continue                     # a request without a body
+        if not raw:
+            continue
+        body, err = _decode(raw, ce)
+        status, note = "complete", ""
+        if not complete:
+            status, note = "truncated", "body ends before its stated length"
+        elif err:
+            status, note = "corrupt", err
+        objects.append(HttpObject(
+            stream.stream_id, stream.client, stream.server, stream.first_ts,
+            method, parts[1] if len(parts) > 1 else None, h.get("host"), None,
+            h.get("content-type"), te, ce, body, status, note, direction="request"))
     return objects

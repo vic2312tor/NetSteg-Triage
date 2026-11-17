@@ -76,3 +76,19 @@ def test_export_csv_and_html(valid_records, tmp_path: Path):
     html_content = html_path.read_text(encoding="utf-8")
     assert "Unit Test Triage Run" in html_content
     assert "badge-high" in html_content
+
+def test_interactive_report_carries_details_and_hidden_answer_key(tmp_path):
+    rec = {"artifact_id": "A-000001", "rank": 1, "suspicion": 0.9, "tier": "high",
+           "fired_layers": ["rs"], "sha256": "a" * 64,
+           "provenance": {"pcap_sha256": "b" * 64, "stream_id": 1, "protocol": "http",
+                          "src": "203.0.113.10:80", "dst": "10.20.0.5:5000"}}
+    details = {"A-000001": {"image": "artifacts/A-000001.png", "filename": "</script><b>x",
+                            "layers": [{"layer": "rs", "score": 0.8, "threshold": 0.59, "fired": True,
+                                        "flags": [], "explanation": "RS estimate"}]}}
+    out = TriageReporter([rec]).to_html(tmp_path / "r.html", details=details,
+                                        answer_key={"A-000001": "lsb_replacement - correct"})
+    html = out.read_text(encoding="utf-8")
+    assert 'id="report-data"' in html and "artifacts/A-000001.png" in html
+    assert "Show answer key" in html and "lsb_replacement - correct" in html
+    assert "</script><b>x" not in html          # data inside <script> is escaped
+    assert "203.0.113.10:80" in html

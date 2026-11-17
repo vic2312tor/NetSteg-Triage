@@ -1,7 +1,6 @@
 """Write recovered PNGs and their provenance records (artifact record, docs/interfaces.md)."""
 from __future__ import annotations
 
-import csv
 import hashlib
 import json
 import struct
@@ -9,11 +8,17 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from netsteg.extraction.carver import carve, validate_png
-from netsteg.extraction.http import HttpObject, extract_http
+from netsteg.extraction.ftp import extract_ftp
+from netsteg.extraction.http import HttpObject, extract_http, extract_http_uploads
 from netsteg.extraction.intake import sha256_file
 from netsteg.extraction.png import is_png
+from netsteg.extraction.provenance import match_manifest, score_against_manifest
+from netsteg.extraction.smb import extract_smb
 from netsteg.extraction.smtp import MailPart, extract_smtp
 from netsteg.extraction.tcp import reassemble
+
+__all__ = ["extract_pngs", "extract_http_pngs", "carve_only",
+           "match_manifest", "score_against_manifest", "png_size", "looks_like_png"]
 
 
 def png_size(data: bytes) -> tuple[int | None, int | None]:
@@ -41,11 +46,12 @@ def _base(artifact_id, pcap_sha256, s, protocol, src, dst, body, status, path, n
 
 
 SEVERITY = {"complete": 0, "truncated": 1, "corrupt": 2}
+ALL_PROTOCOLS = ("http", "smtp", "ftp", "smb", "carve")
 
 
 def extract_pngs(pcap: str | Path, out_dir: str | Path, pcap_sha256: str | None = None,
-                 protocols=("http", "smtp", "carve")) -> list[dict]:
-    """Rebuild TCP streams once, recover PNGs over HTTP/SMTP, then signature-carve every stream.
+                 protocols=ALL_PROTOCOLS) -> list[dict]:
+    """Rebuild TCP streams once, recover PNGs over HTTP/SMTP/FTP/SMB, then signature-carve every stream.
 
     Every artifact passes the same validation gate. A carved image that the protocol
     path already recovered from the same stream is not duplicated: the existing
@@ -66,6 +72,13 @@ def extract_pngs(pcap: str | Path, out_dir: str | Path, pcap_sha256: str | None 
         bodies[artifact_id] = body
         return artifact_id, path
 
+    # FTP sends each file on its own data connection, named only on the control
+    # connection, so transfers are resolved across all streams first.
+    ftp_by_stream: dict = {}
+    if "ftp" in protocols:
+        for obj in extract_ftp(streams):
+            ftp_by_stream.setdefault(obj.stream_id, []).append(obj)
+
     for s in streams:
         if "http" in protocols:
             for obj in extract_http(s):
@@ -76,6 +89,15 @@ def extract_pngs(pcap: str | Path, out_dir: str | Path, pcap_sha256: str | None 
                 r.update({"uri": obj.uri, "host": obj.host, "http_status": obj.status_code,
                           "transfer_encoding": obj.transfer_encoding, "content_encoding": obj.content_encoding,
                           "stream_gaps": len(s.s2c.gaps), "stream_conflicts": s.s2c.conflicts})
+                records.append(r)
+            for obj in extract_http_uploads(s):
+                if not obj.body or not looks_like_png(obj):
+                    continue
+                aid, path = save(obj.body)
+                r = _base(aid, pcap_sha256, s, "http", s.client, s.server, obj.body, obj.status, path, obj.note)
+                r.update({"uri": obj.uri, "host": obj.host, "http_method": obj.method, "direction": "upload",
+                          "transfer_encoding": obj.transfer_encoding, "content_encoding": obj.content_encoding,
+                          "stream_gaps": len(s.c2s.gaps), "stream_conflicts": s.c2s.conflicts})
                 records.append(r)
         if "smtp" in protocols:
             for part in extract_smtp(s):
@@ -90,6 +112,30 @@ def extract_pngs(pcap: str | Path, out_dir: str | Path, pcap_sha256: str | None 
                           "filename": part.filename, "message_index": part.message_index,
                           "transfer_encoding": part.transfer_encoding,
                           "stream_gaps": len(s.c2s.gaps), "stream_conflicts": s.c2s.conflicts})
+                records.append(r)
+        for obj in ftp_by_stream.get(s.stream_id, []):
+            if not is_png(obj.body):
+                continue
+            aid, path = save(obj.body)
+            r = _base(aid, pcap_sha256, s, "ftp", obj.src, obj.dst, obj.body, obj.status, path, obj.note)
+            r.update({"filename": obj.filename, "ftp_command": obj.command, "direction": obj.direction,
+                      "ftp_user": obj.user, "ftp_mode": obj.mode, "transfer_type": obj.transfer_type,
+                      "ftp_reply": obj.reply_code, "control_stream_id": obj.control_stream_id,
+                      "stream_gaps": obj.stream_gaps, "stream_conflicts": obj.stream_conflicts})
+            records.append(r)
+        if "smb" in protocols:
+            for obj in extract_smb(s):
+                if not is_png(obj.body):
+                    continue
+                aid, path = save(obj.body)
+                read = obj.operation == "read"
+                src, dst = (s.server, s.client) if read else (s.client, s.server)
+                d = s.s2c if read else s.c2s
+                r = _base(aid, pcap_sha256, s, "smb", src, dst, obj.body, obj.status, path, obj.note)
+                r.update({"filename": obj.filename, "smb_operation": obj.operation,
+                          "direction": "download" if read else "upload", "smb_file_id": obj.file_id,
+                          "declared_size": obj.declared_size,
+                          "stream_gaps": len(d.gaps), "stream_conflicts": d.conflicts})
                 records.append(r)
         if "carve" in protocols:
             for direction, d in (("s2c", s.s2c), ("c2s", s.c2s)):
@@ -131,7 +177,8 @@ def extract_pngs(pcap: str | Path, out_dir: str | Path, pcap_sha256: str | None 
             f.write(json.dumps(r) + "\n")
     summary = {"pcap": str(pcap), "pcap_sha256": pcap_sha256, "streams": len(streams),
                "pngs": len(records),
-               "by_discovery": {p: sum(r["discovered_by"] == p for r in records) for p in ("http", "smtp", "carver")},
+               "by_discovery": {p: sum(r["discovered_by"] == p for r in records)
+                                for p in ("http", "smtp", "ftp", "smb", "carver")},
                "carver_confirmed": sum("carver" in r.get("also_found_by", []) for r in records),
                "by_status": {k: sum(r["status"] == k for r in records) for k in ("complete", "truncated", "corrupt")},
                "notes": notes,
@@ -150,18 +197,5 @@ def carve_only(pcap, out_dir, pcap_sha256=None) -> list[dict]:
     return extract_pngs(pcap, out_dir, pcap_sha256, protocols=("carve",))
 
 
-def score_against_manifest(records: list[dict], manifest: str | Path, transfer_log: str | Path | None = None,
-                           protocol: str | None = "http") -> dict:
-    """RQ1 scoring: how many images sent over `protocol` were recovered byte-exact."""
-    with open(manifest, newline="") as f:
-        rows = [r for r in csv.DictReader(f) if protocol is None or r["protocol"] == protocol]
-    if transfer_log:
-        with open(transfer_log, newline="") as f:
-            ok = {r["image_id"] for r in csv.DictReader(f) if r["status"] == "ok"}
-        rows = [r for r in rows if r["image_id"] in ok]
-    got = {r["sha256"] for r in records}
-    exact = [r["image_id"] for r in rows if r["sha256"] in got]
-    missed = [r["image_id"] for r in rows if r["sha256"] not in got]
-    expected = {r["sha256"] for r in rows}
-    spurious = [r["artifact_id"] for r in records if r["sha256"] not in expected]
-    return {"sent": len(rows), "exact": len(exact), "missed": missed, "spurious": spurious}
+# `match_manifest` (per-artifact provenance) and `score_against_manifest` (RQ1 scoring)
+# live in netsteg.extraction.provenance and are re-exported above for existing callers.
