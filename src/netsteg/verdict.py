@@ -103,11 +103,14 @@ def build(a: dict, triage: dict, detections: dict, thresholds: dict | None = Non
         expl = st.get("explanation", "")
         trailing = (a.get("validation") or {}).get("trailing_bytes") or 0
         if "data_after_iend" in flags:
+            fmt = a.get("source_format") or "PNG"
+            marker = "IEND marker that ends every PNG" if fmt == "PNG" else f"end marker of this {fmt} image"
             findings.append({"layer": "structural", "strength": "decisive", "title": "Data hidden after the end of the image",
-                             "body": f"{_bytes(trailing)} follow the IEND marker that ends every PNG. Image viewers stop "
-                                     "reading at IEND, so these bytes are invisible, yet they travel with the file. "
-                                     "Appending a file after IEND is one of the commonest ways to hide data in a PNG."})
-            techniques.append("Data appended after the image end (IEND)")
+                             "body": f"{_bytes(trailing)} follow the {marker}. Image viewers stop reading at the end "
+                                     "marker, so these bytes are invisible, yet they travel with the file. Appending a "
+                                     f"file after the image's end is one of the commonest ways to hide data in a {fmt}."})
+            techniques.append("Data appended after the image end (IEND)" if fmt == "PNG" else
+                              f"Data appended after the {fmt} end marker")
             payload_bytes = trailing
             steps.append(f"Carve out the appended bytes: they start {trailing:,} bytes from the end of the file "
                          f"(for example `tail -c {trailing} file.png > hidden.bin`), then identify them with `file hidden.bin`.")
@@ -146,10 +149,16 @@ def build(a: dict, triage: dict, detections: dict, thresholds: dict | None = Non
 
     # ---------------------------------------------------------------- RS and SPA
     rs, spa = detections.get("rs"), detections.get("spa")
+    dither: dict = {}
     rs_p = (rs or {}).get("payload_estimate")
     spa_p = (spa or {}).get("payload_estimate")
     rs_f, spa_f = "rs" in fired, "spa" in fired
-    if rs is None and spa is None:
+    if rs is None and spa is None and a.get("pixel_analysis"):
+        findings.append({"layer": "rs", "strength": "not-run", "title": "Pixel analysis does not apply to this file",
+                         "body": a["pixel_analysis"]})
+        caveats.append(f"{a.get('source_format', 'This')} files are not tested for coefficient-domain hiding "
+                       "(steghide, OutGuess, F5): a Low result here does not rule it out.")
+    elif rs is None and spa is None:
         findings.append({"layer": "rs", "strength": "not-run", "title": "Pixel analysis not run",
                          "body": f"A {scan_type or 'Quick'} scan checks the file structure only. Hiding in the pixels "
                                  "can only be found by a Standard or Deep scan."})
@@ -171,6 +180,20 @@ def build(a: dict, triage: dict, detections: dict, thresholds: dict | None = Non
         techniques.append("LSB replacement: the lowest bit of pixel values overwritten with data"
                           if both or (rs_p or 0) > 0.15 else
                           "Low-rate LSB hiding, possibly LSB matching (±1)")
+        if not both and "chi_square" not in fired and a.get("path"):
+            from netsteg.forensics import screen_dither
+            dither = screen_dither(a["path"])
+        if dither.get("screen_dither"):
+            findings[-1]["body"] += (
+                f" Caution: this looks like a screen capture with dithered flat areas: "
+                f"{dither['pm1_share'] * 100:.0f}% of neighbouring pixels differ by exactly 1, the same fingerprint "
+                "LSB hiding leaves. Dithering alone can make one estimator fire, so this may be a false alarm.")
+            techniques[-1] = "Uncertain: screen dithering looks like LSB hiding"
+            caveats.insert(0, "This looks like a dithered screen capture. Only one pixel estimator fired, and screen "
+                              "dithering produces the same ±1 pattern as LSB hiding; confirm before acting.")
+            steps.insert(0, "Take a fresh screenshot of the same screen and scan it: if it scores the same, the "
+                            "signal is the dithering, not hidden data.")
+            cap = 0
         if cap and payload_bytes is None:
             payload_bytes = cap
         steps.append("Preserve the original file and its SHA-256, then try LSB extraction tools on it (for example "
@@ -252,6 +275,8 @@ def build(a: dict, triage: dict, detections: dict, thresholds: dict | None = Non
                    f"No detection layer fired. Suspicion {suspicion:.2f} is below the Medium level ({TIER_MEDIUM:.2f}).")
         if not partial:
             steps.append("No action needed unless other evidence points at this file. Dismiss it to record the decision.")
+    if dither.get("screen_dither") and tier in ("high", "medium"):
+        summary += " It looks like a dithered screen capture, which can fake this signal: see the caution below."
     if not techniques:
         techniques = ["None detected"]
 

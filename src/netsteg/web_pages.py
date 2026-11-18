@@ -210,8 +210,8 @@ HOME = """<!DOCTYPE html>
         <path d="M30 6h26l14 14v58H30z"/><path d="M56 6v14h14"/><path d="M8 34h80" style="stroke:var(--accent)" stroke-width="3"/>
         <rect x="38" y="44" width="24" height="20" rx="2"/><circle cx="45" cy="51" r="2.6"/><path d="M38 61l8-7 6 5 4-3 6 5"/></svg>
       <button class="btn outline" id="choose" type="button" style="padding:.6rem 2.2rem">Choose file</button>
-      <input type="file" id="fileInput" multiple accept=".png,.pcap,.pcapng,.cap,image/png" hidden>
-      <div class="muted" style="font-size:.8rem;margin-top:.7rem">or drop PNG images or a .pcap / .pcapng capture anywhere on this page</div>
+      <input type="file" id="fileInput" multiple accept=".png,.jpg,.jpeg,.bmp,.gif,.tif,.tiff,.webp,.pcap,.pcapng,.cap,image/*" hidden>
+      <div class="muted" style="font-size:.8rem;margin-top:.7rem">or drop images (PNG, JPEG, BMP, GIF, TIFF, WebP) or a .pcap / .pcapng capture anywhere on this page</div>
       <div><div class="types" role="radiogroup" aria-label="Scan type">
         <button type="button" data-type="quick">Quick</button>
         <button type="button" data-type="standard">Standard</button>
@@ -237,7 +237,7 @@ HOME = """<!DOCTYPE html>
     </div>
     <label class="chk"><input type="checkbox" id="sweepSys"> Include system &amp; app folders</label>
     <div class="status" id="sweepStatus"></div>
-    <p class="note">Scans every PNG under the folder with the selected scan type, in the background. Hidden, system
+    <p class="note">Scans every image (PNG, JPEG, BMP, GIF, TIFF, WebP) under the folder with the selected scan type, in the background. Hidden, system
        and app folders and images under 64×64 are skipped unless included.</p>
   </section>
   </div>
@@ -1669,7 +1669,7 @@ code { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:.85em;
   <h2 id="start">Getting started</h2>
   <div class="box steps">
     <div class="step"><span class="n">1</span><b>Pick a scan type</b><span>Quick for structure only, Standard for pixel (LSB) hiding, Deep for every layer.</span></div>
-    <div class="step"><span class="n">2</span><b>Add evidence</b><span>Choose or drop PNGs or a .pcap / .pcapng on the <a href="/">Scan</a> page, or sweep a folder.</span></div>
+    <div class="step"><span class="n">2</span><b>Add evidence</b><span>Choose or drop images or a .pcap / .pcapng on the <a href="/">Scan</a> page, or sweep a folder.</span></div>
     <div class="step"><span class="n">3</span><b>Review the report</b><span>Each file gets a report with every layer's result. Escalate or dismiss it; it is logged under your name.</span></div>
   </div>
 
