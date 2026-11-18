@@ -63,7 +63,10 @@ def _detect(args):
 
 def detect_all(items: list[tuple[Path, str]], model: str | None, workers: int, log=_log, label="") -> list[dict]:
     out, t0, n = [], time.time(), len(items)
-    with ProcessPoolExecutor(workers, initializer=_init, initargs=(model,)) as ex:
+    # forkserver (spawn on macOS/Windows): forking a process that already runs threads can deadlock.
+    import multiprocessing as mp
+    ctx = mp.get_context("forkserver" if "forkserver" in mp.get_all_start_methods() else "spawn")
+    with ProcessPoolExecutor(workers, mp_context=ctx, initializer=_init, initargs=(model,)) as ex:
         for i, ds in enumerate(ex.map(_detect, items, chunksize=8), 1):
             out.extend(ds)
             if i % max(25, n // 10) == 0 or i == n:

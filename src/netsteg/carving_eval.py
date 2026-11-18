@@ -98,7 +98,7 @@ def run_carving_eval(out: str | Path, *, reps: int = 20, loss=LOSS, reorder=REOR
         d.mkdir()
         pcap, truth = demo.build_capture(d, seed=seed + k, log=lambda m: None)
         import csv
-        rows = list(csv.DictReader(open(truth, encoding="utf-8")))
+        rows = list(csv.DictReader(Path(truth).read_text(encoding="utf-8").splitlines()))
         caps.append((pcap, [(r["sha256"], r["protocol"]) for r in rows]))
     n_images = sum(len(t) for _, t in caps)
     by_proto_total = defaultdict(int)

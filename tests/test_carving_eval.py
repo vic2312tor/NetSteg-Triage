@@ -26,6 +26,7 @@ def test_impair_drops_only_data_segments(tmp_path):
     assert st["dropped"] > 0 and st["kept"] == st["frames"] - st["dropped"] and st["kept"] > 0   # handshakes stay
 
 
+@pytest.mark.slow
 def test_demo_portal_loads_capture_and_hidden_zip(tmp_path):
     from netsteg.demo import run as demo
     from netsteg.demo.run import hidden_zip_sample, prepare_portal

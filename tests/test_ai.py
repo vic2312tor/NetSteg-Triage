@@ -35,6 +35,7 @@ def fake():
     SEEN.clear()
     yield f"http://127.0.0.1:{httpd.server_address[1]}/v1"
     httpd.shutdown()
+    httpd.server_close()
 
 
 def session(tmp_path):

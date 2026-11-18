@@ -64,6 +64,7 @@ def test_empty_session_and_api(tmp_path):
         assert "assistant_query" in (tmp_path / "e" / "audit.jsonl").read_text()
     finally:
         httpd.shutdown()
+        httpd.server_close()
 
 
 def test_downloads_page_and_source_zip(tmp_path):
@@ -88,3 +89,4 @@ def test_downloads_page_and_source_zip(tmp_path):
         assert "source_download" in (tmp_path / "d" / "audit.jsonl").read_text()
     finally:
         httpd.shutdown()
+        httpd.server_close()

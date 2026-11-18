@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def test_sample_manifest_matches_files(tmp_path):
     subprocess.run([sys.executable, str(ROOT / "lab" / "make_sample_images.py"),
                     "--count", "12", "--out", str(tmp_path)], check=True)
-    rows = list(csv.DictReader(open(tmp_path / "manifest.csv")))
+    rows = list(csv.DictReader((tmp_path / "manifest.csv").read_text().splitlines()))
     assert len(rows) == 12
     for r in rows:
         data = (tmp_path / "images" / r["filename"]).read_bytes()

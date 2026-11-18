@@ -3,6 +3,7 @@ import json
 import os
 import stat
 import struct
+from pathlib import Path
 
 import pytest
 
@@ -30,7 +31,7 @@ def test_intake_happy_path_with_sidecar(tmp_path):
     assert rec["sha256"] == digest and rec["hash_verified"]
     assert rec["reference_source"] == "capture.pcap.sha256"
     copy = rec["working_copy"]
-    assert hashlib.sha256(open(copy, "rb").read()).hexdigest() == digest
+    assert hashlib.sha256(Path(copy).read_bytes()).hexdigest() == digest
     assert not os.stat(copy).st_mode & (stat.S_IWUSR | stat.S_IWGRP | stat.S_IWOTH)  # read-only
     cap = rec["capture"]
     assert cap["format"] == "pcap" and cap["link_type"] == "ETHERNET" and cap["packets"] == 2
