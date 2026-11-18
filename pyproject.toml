@@ -13,7 +13,9 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest", "pytest-cov", "pytest-xdist"]
+dev = ["pytest", "pytest-cov", "pytest-xdist",
+       "hypothesis>=6.100",   # property-based and fuzz tests
+       "jsonschema>=4.18"]    # contract tests for JSON outputs
 demo = ["scikit-image"]          # sample photos for `netsteg demo` (no download)
 
 [project.scripts]
@@ -27,10 +29,12 @@ testpaths = ["tests"]
 addopts = "-ra --strict-markers"
 markers = [
     "slow: trains a model or runs the full demo (deselect with -m 'not slow')",
+    "golden: compares scores with frozen values in tests/golden (refresh with make golden)",
 ]
 
 [tool.coverage.run]
 source = ["netsteg"]
+branch = true            # measured and reported; only line coverage is gated (tools/coverage_gate.py)
 omit = ["*/__main__.py"]
 
 [tool.coverage.report]

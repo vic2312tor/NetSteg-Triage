@@ -30,7 +30,9 @@ jobs:
           cache-dependency-path: pyproject.toml
       - run: pip install -e ".[dev,demo]"
       - name: Run tests
-        run: pytest -n auto --cov --cov-report=term --cov-report=xml --cov-fail-under=85
+        run: pytest -n auto --cov --cov-report=term --cov-report=xml --cov-report=json
+      - name: Coverage gate (85% lines; branches reported, not gated)
+        run: python tools/coverage_gate.py coverage.json --min-lines 85
       - name: Coverage summary
         if: always() && matrix.os == 'ubuntu-latest' && matrix.python == '3.11'
         run: |
