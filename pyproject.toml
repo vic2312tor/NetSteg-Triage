@@ -13,7 +13,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest", "pytest-cov"]
+dev = ["pytest", "pytest-cov", "pytest-xdist"]
 demo = ["scikit-image"]          # sample photos for `netsteg demo` (no download)
 
 [project.scripts]
@@ -24,3 +24,15 @@ where = ["src"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+addopts = "-ra --strict-markers"
+markers = [
+    "slow: trains a model or runs the full demo (deselect with -m 'not slow')",
+]
+
+[tool.coverage.run]
+source = ["netsteg"]
+omit = ["*/__main__.py"]
+
+[tool.coverage.report]
+skip_covered = true
+show_missing = true

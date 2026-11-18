@@ -47,7 +47,7 @@ def test_capture_carries_every_protocol_and_recovers_byte_exact(tmp_path):
     upload = found[images[1].sha256]
     assert upload["discovered_by"] == "http" and upload["direction"] == "upload"
     assert upload["validation"]["trailing_bytes"] > 0       # the hidden tail survived
-    truth = list(csv.DictReader(open(tmp_path / "truth.csv")))
+    truth = list(csv.DictReader((tmp_path / "truth.csv").read_text().splitlines()))
     assert {r["sha256"] for r in truth} == {im.sha256 for im in images}
     assert {"label", "method", "payload_bpp", "sha256"} <= set(truth[0])
 
@@ -81,6 +81,7 @@ def test_colour_features_see_lsb_changes_in_every_channel():
     assert grey.shape == f_cover.shape
 
 
+@pytest.mark.slow
 def test_demo_runs_end_to_end_on_own_covers(tmp_path):
     from netsteg.demo.run import PLAN, run_demo
 

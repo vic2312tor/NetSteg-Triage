@@ -5,6 +5,7 @@ the pipeline is exercised end to end without any committed dataset.
 """
 import hashlib
 
+import pytest
 import numpy as np
 from PIL import Image
 
@@ -60,6 +61,7 @@ def test_embedding_shifts_features():
     assert not np.allclose(fc, fs)                       # the hiding is visible to the features
 
 
+@pytest.mark.slow
 def test_train_reports_pair_aware_cv(tmp_path):
     manifest, img_dir = _dataset(tmp_path)
     metrics = ml.train(manifest, img_dir, out=tmp_path / "ml.joblib", algo="rf")
@@ -68,6 +70,7 @@ def test_train_reports_pair_aware_cv(tmp_path):
     assert metrics["roc_auc_mean"] >= 0.70              # clearly better than chance (0.5)
 
 
+@pytest.mark.slow
 def test_detector_scores_stego_above_cover(tmp_path):
     manifest, img_dir = _dataset(tmp_path)
     model_path = tmp_path / "ml.joblib"

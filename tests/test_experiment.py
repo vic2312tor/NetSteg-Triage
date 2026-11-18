@@ -1,6 +1,7 @@
 """`netsteg experiment` end to end on a tiny stand-in for BOSSbase (grayscale .pgm covers)."""
 import json
 
+import pytest
 import numpy as np
 from PIL import Image
 
@@ -48,6 +49,7 @@ def test_recalibration_splits_the_new_source_between_calibration_and_test(tmp_pa
     assert len(test_ids) == 7 and test_ids <= cal   # test covers come from the new source
 
 
+@pytest.mark.slow
 def test_same_seed_trains_on_the_same_covers_whatever_the_test_source(tmp_path):
     fake_boss(tmp_path / "boss")
     fake_boss(tmp_path / "raise", n=10)

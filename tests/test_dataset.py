@@ -1,6 +1,7 @@
 """Tests for the WS2 dataset: embedders (T-009), splits and manifest (T-011)."""
 import csv
 from io import BytesIO
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -93,7 +94,7 @@ def test_build_dataset_end_to_end(tmp_path):
 
     manifest = build_dataset(covers, tmp_path / "ds", methods=("lsb_replacement", "lsb_matching"),
                              bpps=(0.1, 0.4), source="unit-test", seed=1337, test_fraction=0.5)
-    rows = list(csv.DictReader(manifest.open()))
+    rows = list(csv.DictReader(manifest.read_text().splitlines()))
 
     # 6 covers * (1 cover + 2 methods * 2 bpps) = 6 * 5 = 30 images
     assert len(rows) == 30
@@ -131,12 +132,13 @@ def test_interim_covers_deterministic_and_shaped(tmp_path):
     assert len(a) == 5
     for ra, rb in zip(a, b):
         assert ra["source"] == "interim-synthetic"
-        assert Image.open(ra["path"]).size == (48, 48)
-        assert Image.open(ra["path"]).mode == "L"
-        assert open(ra["path"], "rb").read() == open(rb["path"], "rb").read()   # deterministic
+        with Image.open(ra["path"]) as im:
+            assert im.size == (48, 48) and im.mode == "L"
+        assert Path(ra["path"]).read_bytes() == Path(rb["path"]).read_bytes()   # deterministic
 
 
 def test_interim_rgb_mode(tmp_path):
     from netsteg.dataset import make_interim_covers
     rows = make_interim_covers(tmp_path / "c", count=2, size=32, grayscale=False, seed=1)
-    assert Image.open(rows[0]["path"]).mode == "RGB"
+    with Image.open(rows[0]["path"]) as im:
+        assert im.mode == "RGB"

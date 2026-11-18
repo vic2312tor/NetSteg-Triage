@@ -76,3 +76,4 @@ def test_limits_evaluation_network_and_case_pages(tmp_path):
         assert json.loads(urllib.request.urlopen(base + "/api/audit/verify").read())["ok"]
     finally:
         httpd.shutdown()
+        httpd.server_close()

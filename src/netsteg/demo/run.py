@@ -150,7 +150,7 @@ def build_capture(work: Path, covers_dir=None, seed: int = 3, log=_log) -> tuple
 
 def scorecard(run_dir: Path, truth_csv: Path) -> dict:
     """Join the ranked triage records with the ground truth by SHA-256."""
-    truth = {r["sha256"]: r for r in csv.DictReader(open(truth_csv, encoding="utf-8"))}
+    truth = {r["sha256"]: r for r in csv.DictReader(Path(truth_csv).read_text(encoding="utf-8").splitlines())}
     rows, seen = [], set()
     for line in (run_dir / "triage.jsonl").read_text(encoding="utf-8").splitlines():
         if not line.strip():
@@ -188,7 +188,7 @@ def add_answer_key(run_dir: Path, truth_csv: Path, pcap: Path, thresholds: Path)
     def jl(name):
         return [json.loads(x) for x in (run_dir / name).read_text(encoding="utf-8").splitlines() if x.strip()]
 
-    truth = {r["sha256"]: r for r in csv.DictReader(open(truth_csv, encoding="utf-8"))}
+    truth = {r["sha256"]: r for r in csv.DictReader(Path(truth_csv).read_text(encoding="utf-8").splitlines())}
     triage, artifacts, detections = jl("triage.jsonl"), jl("artifacts.jsonl"), jl("detections.jsonl")
     key = {}
     for t in triage:

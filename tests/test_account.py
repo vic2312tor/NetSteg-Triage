@@ -102,3 +102,4 @@ def test_mfa_sign_in_flow(tmp_path):
         assert "mfa_enabled" in log and "password_changed" in log and auth.verify_audit(tmp_path / "s")["ok"]
     finally:
         httpd.shutdown()
+        httpd.server_close()

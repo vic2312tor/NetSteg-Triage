@@ -98,6 +98,7 @@ def test_routes_visual_payload_and_case_report(tmp_path):
         assert js["anatomy"]["trailing"] > 0 and js["payloads"]
     finally:
         httpd.shutdown()
+        httpd.server_close()
 
 
 def test_attack_infers_direction_from_addresses():
@@ -123,6 +124,7 @@ def test_pages_survive_a_scanned_file_that_was_deleted(tmp_path):
         assert urllib.request.urlopen(f"{base}/file/{sha}").status == 200
     finally:
         httpd.shutdown()
+        httpd.server_close()
 
 
 def _with_chunk(png: bytes, ctype: bytes, body: bytes) -> bytes:
