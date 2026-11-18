@@ -105,8 +105,8 @@ class ScanSession:
         return f"U-{len(self.artifacts) + 1:06d}"
 
     def describe(self) -> str:
-        txt = "Local scan · model: " + ("loaded" if self.ml is not None else "none (Deep scan off)")
-        txt += " · thresholds: " + (Path(self.thresholds_path).name if self.op_model else "built-in")
+        txt = "Local scan Â· model: " + ("loaded" if self.ml is not None else "none (Deep scan off)")
+        txt += " Â· thresholds: " + (Path(self.thresholds_path).name if self.op_model else "built-in")
         return txt
 
     # -- scanning
@@ -285,12 +285,12 @@ class ScanSession:
                 h = json.loads(line)
                 if h.get("sha256") == a["sha256"] or h.get("artifact_id") == aid:
                     extra = {k: v for k, v in h.items() if k not in ("time", "user", "action", "sha256", "artifact_id", "prev", "hash")}
-                    h["summary"] = " · ".join(f"{k}: {v}" for k, v in extra.items())
+                    h["summary"] = " Â· ".join(f"{k}: {v}" for k, v in extra.items())
                     hist.append(h)
         dec = self.decisions().get(aid, {})
         if dec.get("by"):
             hist.append({"time": dec.get("at"), "user": dec["by"], "action": "current decision",
-                         "summary": (dec.get("decision") or "none") + (f" · note: {dec['note'][:80]}" if dec.get("note") else "")})
+                         "summary": (dec.get("decision") or "none") + (f" Â· note: {dec['note'][:80]}" if dec.get("note") else "")})
         n_ran = sum(L["ran"] for L in layers)
         from netsteg import verdict as vd
         try:
@@ -309,7 +309,7 @@ class ScanSession:
                 **(self.forensic_context(a) if forensics else {})}
 
     LIMIT_RATES = (0.02, 0.05, 0.1, 0.2, 0.4, 0.8)
-    LIMIT_METHODS = (("lsb_replacement", "LSB replacement"), ("lsb_matching", "LSB matching (±1)"))
+    LIMIT_METHODS = (("lsb_replacement", "LSB replacement"), ("lsb_matching", "LSB matching (Â±1)"))
 
     def limits(self, a: dict) -> dict:
         """Hide random data in this image at rising rates and record where the tool starts to see it.
@@ -598,11 +598,13 @@ class ScanSession:
         finally:
             with self.lock:
                 self.render()
-            st.update({"running": False, "current": "", "cancelled": self._sweep_cancel.is_set(),
+            st.update({"current": "", "cancelled": self._sweep_cancel.is_set(),
                        "finished": datetime.now(timezone.utc).isoformat(timespec="seconds"), **self.counts})
             auth.audit(self.root, user, "sweep_done", folder=str(root), scan_type=scan_type,
                        pngs_found=st["pngs_found"], scanned=st["scanned"], high=self.counts["high"],
                        cancelled=st["cancelled"])
+            # Publish completion only after the final audit entry has been persisted.
+            st["running"] = False
 
     def reset(self) -> None:
         with self.lock:

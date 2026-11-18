@@ -1,0 +1,239 @@
+{
+  "recovered": 16,
+  "expected": 16,
+  "hidden": 9,
+  "clean": 7,
+  "hidden_flagged": 8,
+  "hidden_high": 7,
+  "clean_flagged": 0,
+  "hidden_in_top_k": 9,
+  "pcap": "work\\final-demo\\capture\\demo_traffic.pcap",
+  "ground_truth": "work\\final-demo\\capture\\ground_truth.csv",
+  "model": "work\\final-demo\\model\\layer3.joblib",
+  "thresholds": "work\\final-demo\\model\\thresholds.json",
+  "run_dir": "work\\final-demo\\triage",
+  "summary": {
+    "pcap": "work\\final-demo\\capture\\demo_traffic.pcap",
+    "artifacts": 16,
+    "triaged": 16,
+    "layers_run": [
+      "structural",
+      "chi_square",
+      "rs",
+      "spa",
+      "ml"
+    ],
+    "by_tier": {
+      "high": 7,
+      "medium": 1,
+      "low": 8
+    },
+    "report_html": "work\\final-demo\\triage\\report.html",
+    "report_csv": "work\\final-demo\\triage\\report.csv",
+    "triage_jsonl": "work\\final-demo\\triage\\triage.jsonl",
+    "calibrated": false,
+    "thresholds": "work\\final-demo\\model\\thresholds.json",
+    "notes": [
+      "Layer thresholds from work\\final-demo\\model\\thresholds.json: each fires on about 1% of clean images."
+    ]
+  },
+  "rows": [
+    {
+      "rank": 1,
+      "tier": "high",
+      "suspicion": 0.9863,
+      "fired": [
+        "chi_square",
+        "rs",
+        "spa"
+      ],
+      "protocol": "ftp",
+      "filename": "scan_0007.png",
+      "method": "lsb_replacement",
+      "bpp": 0.4,
+      "label": 1
+    },
+    {
+      "rank": 2,
+      "tier": "high",
+      "suspicion": 0.9377,
+      "fired": [
+        "rs",
+        "spa"
+      ],
+      "protocol": "http",
+      "filename": "product_0412.png",
+      "method": "lsb_replacement",
+      "bpp": 0.4,
+      "label": 1
+    },
+    {
+      "rank": 3,
+      "tier": "high",
+      "suspicion": 0.9,
+      "fired": [
+        "structural"
+      ],
+      "protocol": "http",
+      "filename": "logo_partner.png",
+      "method": "private_chunk",
+      "bpp": 0.0,
+      "label": 1
+    },
+    {
+      "rank": 4,
+      "tier": "high",
+      "suspicion": 0.9,
+      "fired": [
+        "structural"
+      ],
+      "protocol": "http-upload",
+      "filename": "profile_upload.png",
+      "method": "post_iend",
+      "bpp": 0.0,
+      "label": 1
+    },
+    {
+      "rank": 5,
+      "tier": "high",
+      "suspicion": 0.9,
+      "fired": [
+        "structural"
+      ],
+      "protocol": "smtp",
+      "filename": "site_visit_03.png",
+      "method": "large_text_chunk",
+      "bpp": 0.0,
+      "label": 1
+    },
+    {
+      "rank": 6,
+      "tier": "high",
+      "suspicion": 0.7658,
+      "fired": [
+        "rs",
+        "spa"
+      ],
+      "protocol": "smtp",
+      "filename": "site_visit_01.png",
+      "method": "lsb_replacement",
+      "bpp": 0.2,
+      "label": 1
+    },
+    {
+      "rank": 7,
+      "tier": "high",
+      "suspicion": 0.743,
+      "fired": [
+        "rs",
+        "spa"
+      ],
+      "protocol": "http",
+      "filename": "chart_q3.png",
+      "method": "multibit_lsb",
+      "bpp": 0.4,
+      "label": 1
+    },
+    {
+      "rank": 8,
+      "tier": "medium",
+      "suspicion": 0.4309,
+      "fired": [
+        "spa"
+      ],
+      "protocol": "http",
+      "filename": "thumb_1187.png",
+      "method": "lsb_matching",
+      "bpp": 0.1,
+      "label": 1
+    },
+    {
+      "rank": 9,
+      "tier": "low",
+      "suspicion": 0.3308,
+      "fired": [],
+      "protocol": "smb",
+      "filename": "floorplan_b2.png",
+      "method": "multibit_lsb",
+      "bpp": 0.2,
+      "label": 1
+    },
+    {
+      "rank": 10,
+      "tier": "low",
+      "suspicion": 0.3306,
+      "fired": [],
+      "protocol": "http",
+      "filename": "hero_banner.png",
+      "method": "cover",
+      "bpp": 0.0,
+      "label": 0
+    },
+    {
+      "rank": 11,
+      "tier": "low",
+      "suspicion": 0.3203,
+      "fired": [],
+      "protocol": "smb",
+      "filename": "badge_template.png",
+      "method": "cover",
+      "bpp": 0.0,
+      "label": 0
+    },
+    {
+      "rank": 12,
+      "tier": "low",
+      "suspicion": 0.3124,
+      "fired": [],
+      "protocol": "ftp",
+      "filename": "readme_diagram.png",
+      "method": "cover",
+      "bpp": 0.0,
+      "label": 0
+    },
+    {
+      "rank": 13,
+      "tier": "low",
+      "suspicion": 0.3101,
+      "fired": [],
+      "protocol": "smtp",
+      "filename": "site_visit_02.png",
+      "method": "cover",
+      "bpp": 0.0,
+      "label": 0
+    },
+    {
+      "rank": 14,
+      "tier": "low",
+      "suspicion": 0.2553,
+      "fired": [],
+      "protocol": "http",
+      "filename": "team_photo.png",
+      "method": "cover",
+      "bpp": 0.0,
+      "label": 0
+    },
+    {
+      "rank": 15,
+      "tier": "low",
+      "suspicion": 0.2455,
+      "fired": [],
+      "protocol": "smb",
+      "filename": "org_chart.png",
+      "method": "cover",
+      "bpp": 0.0,
+      "label": 0
+    },
+    {
+      "rank": 16,
+      "tier": "low",
+      "suspicion": 0.1347,
+      "fired": [],
+      "protocol": "http",
+      "filename": "avatar_jdoe.png",
+      "method": "cover",
+      "bpp": 0.0,
+      "label": 0
+    }
+  ]
+}

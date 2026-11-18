@@ -178,7 +178,7 @@ def test_scan_types_run_the_right_layers_and_upgrade(tmp_path):
     assert "STANDARD" in (tmp_path / "s" / "report.html").read_text()
 
 
-def test_sweep_finds_pngs_skips_system_tiny_and_own_folder(tmp_path):
+def test_sweep_finds_pngs_skips_system_tiny_and_own_folder(tmp_path, monkeypatch):
     import time
 
     from netsteg.structural_variants import make_variant
@@ -196,6 +196,15 @@ def test_sweep_finds_pngs_skips_system_tiny_and_own_folder(tmp_path):
     for skipped in ("Library/Icons/i.png", "Tool.app/Contents/c.png", ".cache/h.png"):
         (home / skipped).write_bytes(photo_png(23))
     s = ScanSession(home / "scan_session")                       # session inside the swept folder
+    # Completion must not be visible before its audit event is persisted.
+    from netsteg import auth
+    audit_original = auth.audit
+    completion_states = []
+    def audit_checked(root, user, action, **kwargs):
+        if action == "sweep_done":
+            completion_states.append(s.sweep_state["running"])
+        return audit_original(root, user, action, **kwargs)
+    monkeypatch.setattr(auth, "audit", audit_checked)
     s.sweep_start(str(home), "quick", user="victor")
     for _ in range(100):
         if not s.sweep_state["running"]:
@@ -210,6 +219,7 @@ def test_sweep_finds_pngs_skips_system_tiny_and_own_folder(tmp_path):
         s.sweep_start(str(tmp_path / "nope"), "quick")
     log = (home / "scan_session" / "audit.jsonl").read_text()
     assert "sweep_start" in log and "sweep_done" in log
+    assert completion_states == [True]
 
 
 def test_landing_file_report_search_and_rescan(tmp_path):

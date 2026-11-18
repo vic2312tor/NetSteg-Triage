@@ -1,0 +1,47 @@
+{
+  "pcap_sha256": "3b92de54f4b6b63fbb26cb22b77349a11754545f26e61ef015559df15c2de4ca",
+  "size_bytes": 100103953,
+  "python": "3.14.4",
+  "platform": "Windows-11-10.0.26200-SP0",
+  "scope": "HTTP/SMTP/FTP/SMB extraction and fallback carving, PNG validation, SHA-256 hashing and disk writes; no detection/scoring",
+  "cache_policy": "no cache flush; later repetitions may use OS file cache",
+  "seconds": [
+    6.3510778000054415,
+    6.183683800001745,
+    6.681115600003977,
+    6.419106300003477,
+    6.316456599990488
+  ],
+  "artifact_counts": [
+    441,
+    441,
+    441,
+    441,
+    441
+  ],
+  "median_seconds": 6.3510778000054415,
+  "seconds_per_100_MB": 6.344482520091331,
+  "normalization": "decimal MB; normalized measurement, not an actual 100 MB run unless size matches",
+  "workload": "Controlled generated HTTP (75%) and SMTP (25%) PNG transfers; seeded random 256x256 RGB pixels; no live network capture",
+  "seed": 20261116,
+  "image_count": 441,
+  "packet_count": 71848,
+  "protocol_counts": {
+    "http": 331,
+    "smtp": 110
+  },
+  "recovery_verified": true,
+  "validation_seconds": 6.788231300000916,
+  "validation_is_warmup": true,
+  "logical_cpu_count": 12,
+  "processor": "AMD64 Family 25 Model 68 Stepping 1, AuthenticAMD",
+  "source_archive_sha256": "fd1d9d3bd4ed206f31aae8f0bf9f10a3326ca5db39671460b882542203fd6f64",
+  "source_commit": "aa0b616 (main observed 16 November 2026)",
+  "limitations": [
+    "Generated workload, not representative of real incident traffic",
+    "Uniform image dimensions and random pixels; no gzip/chunked traffic, retransmissions or packet loss",
+    "Extraction only; detection, model training, scoring and reporting excluded",
+    "Warm-cache runs after validation; cache not flushed",
+    "RAM/storage hardware not available through restricted system query"
+  ]
+}
