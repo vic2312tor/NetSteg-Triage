@@ -266,7 +266,8 @@ class ScanSession:
     def summary(self, a: dict) -> dict:
         t = next((x for x in self.triage if x["artifact_id"] == a["artifact_id"]), {})
         layers = {d["layer"] for d in self.detections if d["artifact_id"] == a["artifact_id"]}
-        return {"artifact_id": a["artifact_id"], "sha256": a["sha256"], "filename": a.get("filename") or a["artifact_id"],
+        from netsteg.safe_text import clean
+        return {"artifact_id": a["artifact_id"], "sha256": a["sha256"], "filename": clean(a.get("filename") or a["artifact_id"]),
                 "tier": t.get("tier", "low"), "suspicion": t.get("suspicion", 0.0), "rank": t.get("rank"),
                 "fired": len(t.get("fired_layers", [])), "ran": len(layers), "scan_type": a.get("scan_type"),
                 "image": self._image(a), "first_seen": a.get("first_seen")}
@@ -356,7 +357,8 @@ class ScanSession:
         except OSError:
             channels = 3
         verdict = vd.build(a, t, dets, thr, channels=channels, scan_type=a.get("scan_type"))
-        return {"a": a, "t": t, "verdict": verdict, "tier": t.get("tier", "low"), "fired": len(fired), "ran": n_ran,
+        from netsteg.safe_text import display_record
+        return {"a": display_record(a), "t": t, "verdict": verdict, "tier": t.get("tier", "low"), "fired": len(fired), "ran": n_ran,
                 "ring": {"high": "var(--high)", "medium": "var(--med)"}.get(t.get("tier"), "var(--low)"),
                 "layers": layers, "notrun": [L for L in layers if not L["ran"]], "n_held": len(held), "flags": sorted(set(flags)),
                 "hashes": file_hashes(a["path"]), "v": a.get("validation") or {}, "image": self._image(a),
@@ -495,7 +497,7 @@ class ScanSession:
             if t.get("tier") not in ("high", "medium") and not d.get("decision"):
                 continue
             ctx = self.file_context(a)
-            files.append({"a": a, "t": t, "verdict": ctx["verdict"], "hashes": ctx["hashes"], "image": ctx["image"],
+            files.append({"a": ctx["a"], "t": t, "verdict": ctx["verdict"], "hashes": ctx["hashes"], "image": ctx["image"],
                           "decision": d, "n_payloads": ctx.get("n_flagged_payloads", 0),
                           "techniques": [x for x in ctx["verdict"].get("techniques", []) if x != "None detected"]})
         files.sort(key=lambda f: (f["t"].get("rank") or 1e9))
@@ -632,6 +634,7 @@ class ScanSession:
 
         from netsteg import auth
         from netsteg.extraction.artifacts import png_size
+        from netsteg.safe_text import clean
 
         st = self.sweep_state
         auth.audit(self.root, user, "sweep_start", folder=str(root), scan_type=scan_type,
@@ -642,7 +645,7 @@ class ScanSession:
                 if self._sweep_cancel.is_set():
                     break
                 st["pngs_found"] += 1
-                st["current"] = str(path)
+                st["current"] = clean(str(path), None)       # shown on the page: a folder name is evidence too
                 try:
                     if path.stat().st_size > MAX_BYTES:
                         continue
@@ -1159,7 +1162,9 @@ def make_handler(session: ScanSession, users=None, sessions=None, allow_signup: 
             if path == "/api/audit":
                 p = session.root / "audit.jsonl"
                 rows = [json.loads(x) for x in p.read_text(encoding="utf-8").splitlines() if x.strip()] if p.exists() else []
-                return self._json(200, {"entries": rows[-1000:][::-1]})
+                from netsteg.safe_text import deep_clean
+                # for the audit viewer: evidence names lose control and bidi characters (audit.jsonl keeps them)
+                return self._json(200, {"entries": deep_clean(rows[-1000:][::-1])})
             if path in ("/dashboard", "/report.html"):
                 target = session.root / "report.html"
             else:                                  # checked as sent: urlparse/unquote would hide "..", %2e%2e, %2f

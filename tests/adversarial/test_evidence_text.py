@@ -107,3 +107,65 @@ def test_report_export_csv_button_guards_cells(tmp_path):
     js = fn + "\nconsole.log(JSON.stringify(" + json.dumps(["=1+2", "+x", "-1", "@x", "\tx", "\rx", "a,b", "ok"]) + ".map(csvCell)));"
     out = json.loads(subprocess.run([NODE, "-e", js], capture_output=True, text=True, timeout=10, check=True).stdout)
     assert out == ["'=1+2", "'+x", "'-1", "'@x", "'\tx", "\"'\rx\"", '"a,b"', "ok"]
+
+
+# --------------------------------------------------------------------------- 2. clean display strings
+
+def test_safe_text_rules():
+    from netsteg.safe_text import clean
+    assert clean(ANSI) == "red_alert.png"
+    assert clean("\x1b]0;pwned\x07name\x9b31m.png") == "name.png"            # OSC title, 8-bit CSI
+    assert clean(RLO) == RLO_SHOWN
+    assert clean("a\u2066b\u2069c\u200fd") == "a[U+2066]b[U+2069]c[U+200F]d"
+    assert clean("tab\there\nnew\x00nul\x85c1\x7f") == "tab here newnulc1"
+    assert clean("x" * 5000) == "x" * 254 + "…" and len(clean("x" * 5000)) == 255
+    assert clean(None) == "" and clean(42) == "42"
+    assert clean("line1\nline2\x1b[2J", None, multiline=True) == "line1\nline2"
+
+
+def test_report_html_shows_real_extension_and_no_escapes(tmp_path):
+    res = triage_in_budget(capture(tmp_path / "c.pcap", [RLO, ANSI]), tmp_path / "out")
+    html = res["html"]
+    assert "\u202e" not in html and "\x1b" not in html
+    assert "\\u202e" not in html.lower() and "\\u001b" not in html.lower()      # nor JSON-escaped for the script
+    assert RLO_SHOWN in html and "red_alert.png" in html
+    assert "\x1b" not in res["stdout"]
+
+
+def test_ansi_name_cannot_touch_the_terminal(tmp_path):
+    # A PNG on disk whose name clears the screen, with a private chunk whose 4-byte type is
+    # itself an escape sequence: the structural CLI printed both raw.
+    folder = tmp_path / "evidence"
+    folder.mkdir()
+    data = png(4, 3)
+    body = b"x" * 10
+    chunk = struct.pack(">I", len(body)) + b"\x1b[2J" + body + struct.pack(">I", zlib.crc32(b"\x1b[2J" + body))
+    (folder / (ANSI[:-4] + ".png")).write_bytes(data[:-12] + chunk + data[-12:])
+    res = run_in_budget(f"""
+import contextlib, io
+from netsteg.detection import structural
+buf = io.StringIO()
+with contextlib.redirect_stdout(buf):
+    structural.main([{str(folder)!r}])
+result = {{"stdout": buf.getvalue()}}
+""")
+    assert "\x1b" not in res["stdout"]
+    assert "red_alert" in res["stdout"] and "FLAGGED" in res["stdout"]
+
+
+def test_portal_shows_real_extension(tmp_path):
+    pcap = capture(tmp_path / "c.pcap", [RLO, ANSI, "x" * 5000 + ".png"])
+    with portal(tmp_path / "s") as (port, session, _):
+        session.scan("capture.pcap", pcap.read_bytes())
+        sha = next(a["sha256"] for a in session.artifacts if a["filename"] == RLO)
+        pages = {p: raw_request(port, "GET", p) for p in
+                 ("/", f"/file/{sha}", "/dashboard", "/network", "/case", "/search?q=holiday")}
+        for p, r in pages.items():
+            assert r.status == 200, p
+            assert "\u202e" not in r.text and "\x1b" not in r.text, p
+            assert "\\u202e" not in r.text.lower() and "\\u001b" not in r.text.lower(), p
+            assert "x" * 256 not in r.text, p                     # capped at 255 characters
+        assert RLO_SHOWN in pages[f"/file/{sha}"].text and RLO_SHOWN in pages["/dashboard"].text
+        # the per-file JSON export is a record: it keeps the name as recovered
+        exported = json.loads(raw_request(port, "GET", f"/file/{sha}.json").body)
+        assert exported["artifact"]["filename"] == RLO

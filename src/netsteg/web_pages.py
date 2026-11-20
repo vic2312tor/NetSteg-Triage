@@ -13,6 +13,7 @@ from pathlib import Path
 
 from jinja2 import ChainableUndefined, Environment
 
+from netsteg.safe_text import jinja_finalize
 from netsteg.theme import (APP_MENU, ASSISTANT_WIDGET, MENU_CSS, MENU_JS, THEME_CSS, THEME_HEAD, THEME_SWITCH, USER_MENU, icon,
                            logo, nonced)
 
@@ -26,7 +27,9 @@ LAYER_INFO = {
 LAYER_ORDER = ["structural", "chi_square", "rs", "spa", "ml"]
 
 # Artifacts differ by source (upload, capture, disk), so a missing field renders empty.
-_ENV = Environment(autoescape=True, undefined=ChainableUndefined)
+# Every printed string loses control and bidi characters (netsteg.safe_text): file names,
+# chunk types, payload text and capture names come from evidence.
+_ENV = Environment(autoescape=True, undefined=ChainableUndefined, finalize=jinja_finalize)
 
 _BASE_CSS = THEME_CSS + MENU_CSS + r"""
 

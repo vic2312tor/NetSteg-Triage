@@ -276,7 +276,7 @@ def main(argv: List[str]) -> int:
     results = [validate_png(p) for p in _iter_pngs(target)]
 
     if not results:
-        print(f"no PNG files found at: {target}")
+        print(f"no PNG files found at: {target!r}")
         return 2
 
     flagged = [r for r in results if r["score"] > 0.0]
@@ -286,11 +286,14 @@ def main(argv: List[str]) -> int:
         print(json.dumps(results, indent=2))
     else:
         # Human-readable summary.
+        # File names and chunk types come from the evidence: printed through safe_text.clean,
+        # so an escape sequence in either cannot recolour or clear the terminal.
+        from netsteg.safe_text import clean
         for r in results:
             status = "FLAGGED" if r["score"] > 0.0 else "clean"
-            print(f"[{status}] {r['artifact_id']}  flags={r['flags']}")
+            print(f"[{status}] {clean(r['artifact_id'])}  flags={r['flags']}")
             if r["score"] > 0.0:
-                print(f"    {r['explanation']}")
+                print(f"    {clean(r['explanation'], None)}")
         print(f"\n{len(flagged)} of {len(results)} file(s) flagged.")
 
     # Exit non-zero if anything was flagged, so automated checks can react.
