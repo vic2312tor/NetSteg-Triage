@@ -13,7 +13,9 @@ Rebuilds each direction of every TCP connection in a capture:
 Classic pcap record headers are hostile input: a record longer than the snaplen
 (or 256 KB) ends reading with the finding "malformed pcap record (possible
 evasion)", and a capture cut off inside a record header ends it with a note; the
-packets before are kept either way.
+packets before are kept either way. pcapng is read by
+``netsteg.extraction.pcapng.PcapngReader``, which checks every block length the
+same way; a file that is neither format is a note, not a crash.
 """
 from __future__ import annotations
 
@@ -23,6 +25,7 @@ from dataclasses import dataclass, field
 import dpkt
 
 from netsteg.extraction.intake import oversized_record, record_cap
+from netsteg.extraction.pcapng import PcapngReader
 
 SEQ_MOD = 1 << 32
 
@@ -109,8 +112,17 @@ def _iter_packets(path, findings: list | None = None):
     with open(path, "rb") as f:
         magic = f.read(4)
         f.seek(0)
-        reader = (dpkt.pcapng.Reader(f) if magic == b"\x0a\x0d\x0d\x0a"
-                  else _CappedPcapReader(f, findings))
+        if magic == b"\x0a\x0d\x0d\x0a":
+            reader = PcapngReader(f, findings)
+        else:
+            try:
+                reader = _CappedPcapReader(f, findings)
+            except (ValueError, dpkt.UnpackError) as exc:       # bad magic, empty or short header
+                if findings is not None:
+                    findings.append({"stream_id": None, "protocol": "pcap", "offset": 0,
+                                     "note": f"not a readable pcap or pcapng file ({exc or type(exc).__name__}); "
+                                             "nothing was extracted from it"})
+                return
         link = reader.datalink()
         for ts, buf in reader:
             try:
