@@ -140,13 +140,16 @@ The offline engine still finds the evidence and the links; the model only rewrit
 <summary><b>Accounts, audit log and other options</b></summary>
 
 ```bash
-netsteg users add victor        # prompts for a password (8+ characters)
+netsteg users add victor        # prompts for a password (8+ characters); the first account is the admin
+netsteg users role owen admin   # or analyst: only admins may clear the case or sweep folders
 netsteg users list
 netsteg users reset-mfa victor  # lost phone and recovery codes
 netsteg scan --no-signup        # only accounts made in the terminal can sign in
 ```
 
 - Passwords are stored as salted PBKDF2 hashes; recovery codes as SHA-256 hashes.
+- Wrong passwords and codes back off per user name and per address (1 s, 2 s, 4 s … up to 5 minutes, answered with 429 and Retry-After); five wrong codes send you back to the password step.
+- The portal answers only to `127.0.0.1`, `localhost` and `[::1]` on its own port (DNS rebinding gets 421), sends a strict Content-Security-Policy with a fresh script nonce on every page, and refuses cross-site posts.
 - Every sign-in, scan, decision and download goes to `audit.jsonl`. Each entry carries the hash of the one before; the case report and `/api/audit/verify` name the first line that was changed.
 - Folder sweeps skip system and app folders, hidden folders, images under 64×64, and NetSteg's own test data, unless you tick *Include system & app folders*.
 - C2PA Content Credentials (provenance manifests from phones, cameras and AI tools) are recognised; a chunk that only pretends to be one is still flagged.
