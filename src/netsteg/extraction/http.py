@@ -20,6 +20,11 @@ Content-Length beside chunked coding, are what request-smuggling and IDS evasion
 use. Anything else stops parsing that stream and is recorded as the finding
 "malformed HTTP framing (possible evasion)" (the signature carver still reads the
 stream's bytes); every parsing loop must move forward or stop.
+
+Content coding is hostile too: a gzip or deflate body may expand to at most 100
+times its size (1 MB minimum, 64 MB maximum). A body that would expand further is
+kept as received, marked corrupt, and recorded as "decompression bomb (possible
+evasion)"; the expansion is counted in small steps and never held in memory.
 """
 from __future__ import annotations
 
@@ -33,6 +38,10 @@ from netsteg.extraction.tcp import Stream
 METHODS = (b"GET", b"POST", b"PUT", b"HEAD", b"DELETE", b"OPTIONS", b"PATCH", b"CONNECT", b"TRACE")
 MAX_LENGTH = 64 * 1024 * 1024          # largest Content-Length or chunk size accepted
 FRAMING_FINDING = "malformed HTTP framing (possible evasion)"
+BOMB_FINDING = "decompression bomb (possible evasion)"
+MAX_RATIO = 100                        # decoded bytes allowed per compressed byte ...
+MIN_DECODED = 1024 * 1024              # ... but always at least 1 MB, and never over MAX_LENGTH
+_STEP = 64 * 1024
 _DECIMAL = re.compile(r"[0-9]{1,19}")   # RFC 9110 8.6: 1*DIGIT (ASCII only; no sign, "_" or spaces)
 _HEX = re.compile(rb"[0-9A-Fa-f]{1,16}")  # RFC 9112 7.1: 1*HEXDIG (no "0x", sign or "_")
 
@@ -66,12 +75,13 @@ def _show(value) -> str:
     return repr(text[:40] + ("..." if len(text) > 40 else ""))
 
 
-def _report(findings: list | None, stream: Stream, direction: str, offset: int, detail: str) -> None:
-    """Record a framing finding on the stream (once, however many parsers see it)."""
+def _report(findings: list | None, stream: Stream, direction: str, offset: int, detail: str,
+            label: str = FRAMING_FINDING) -> None:
+    """Record a finding on the stream (once, however many parsers see it)."""
     if findings is None:
         return
     f = {"stream_id": stream.stream_id, "protocol": "http", "direction": direction,
-         "offset": offset, "note": f"{FRAMING_FINDING}: {detail}"}
+         "offset": offset, "note": f"{label}: {detail}"}
     if f not in findings:
         findings.append(f)
 
@@ -172,11 +182,52 @@ def _dechunk(data: bytes, pos: int) -> tuple[bytes, int, bool, str | None]:
         pos = start + size + 2   # skip chunk data and its CRLF; always past the size line
 
 
+def _decode_limit(compressed: int) -> int:
+    return min(MAX_LENGTH, max(MIN_DECODED, MAX_RATIO * compressed))
+
+
+def _inflates_past(body: bytes, wbits: int, limit: int) -> bool:
+    """True if ``body`` decompresses to more than ``limit`` bytes (every gzip member counted).
+
+    Output is counted 64 KB at a time and thrown away, so a bomb never takes memory.
+    Damaged data ends the count; the real decode then reports the damage.
+    """
+    total, data = 0, body
+    try:
+        while data:
+            d = zlib.decompressobj(wbits)
+            pending = data
+            while True:
+                out = d.decompress(pending, _STEP)
+                total += len(out)
+                if total > limit:
+                    return True
+                if d.eof or (not out and len(d.unconsumed_tail) >= len(pending)):
+                    break                    # end of stream, or no forward progress
+                pending = d.unconsumed_tail
+            if not (d.eof and wbits > 16):
+                break                        # only gzip has further members
+            data = d.unused_data
+    except zlib.error:
+        return False
+    return False
+
+
 def _decode(body: bytes, coding: str | None) -> tuple[bytes, str | None]:
-    """Reverse content coding. Returns (decoded, error_or_None)."""
+    """Reverse content coding. Returns (decoded, error_or_None).
+
+    A decompression bomb is returned as received, with an error starting BOMB_FINDING.
+    """
     if not coding or coding.lower() in ("identity", ""):
         return body, None
     c = coding.lower()
+    limit = _decode_limit(len(body))
+    over = (_inflates_past(body, 16 + zlib.MAX_WBITS, limit) if c in ("gzip", "x-gzip")
+            else c == "deflate" and (_inflates_past(body, zlib.MAX_WBITS, limit)
+                                     or _inflates_past(body, -zlib.MAX_WBITS, limit)))
+    if over:
+        return body, (f"{BOMB_FINDING}: {coding} body of {len(body)} bytes expands past {limit} bytes "
+                      f"(limit {MAX_RATIO}x its size, 1 MB minimum, 64 MB maximum); kept as received")
     try:
         if c in ("gzip", "x-gzip"):
             return gzip.decompress(body), None
@@ -189,7 +240,7 @@ def _decode(body: bytes, coding: str | None) -> tuple[bytes, str | None]:
         # keep whatever decompresses before the damage
         d = zlib.decompressobj(16 + zlib.MAX_WBITS if c in ("gzip", "x-gzip") else zlib.MAX_WBITS)
         try:
-            partial = d.decompress(body)
+            partial = d.decompress(body, limit)
         except zlib.error:
             partial = b""
         return partial, f"{coding} decode failed: {exc}"
@@ -247,6 +298,8 @@ def extract_http(stream: Stream, findings: list | None = None) -> list[HttpObjec
             _report(findings, stream, "s2c", start, str(exc))
             break
         body, err = _decode(raw, ce)
+        if err and err.startswith(BOMB_FINDING):
+            _report(findings, stream, "s2c", start, err[len(BOMB_FINDING) + 2:], BOMB_FINDING)
         status = "complete"
         if framing:
             _report(findings, stream, "s2c", start, framing)
@@ -312,6 +365,8 @@ def extract_http_uploads(stream: Stream, findings: list | None = None) -> list[H
                 break
             continue
         body, err = _decode(raw, ce)
+        if err and err.startswith(BOMB_FINDING):
+            _report(findings, stream, "c2s", start, err[len(BOMB_FINDING) + 2:], BOMB_FINDING)
         status, note = "complete", ""
         if framing:
             status, note = "corrupt", f"{FRAMING_FINDING}: {framing}"
