@@ -309,3 +309,42 @@ def entropy_label(e: float) -> str:
 
 __all__ = ["anatomy", "bit_plane_png", "plane_randomness", "pair_histogram", "payloads", "describe", "entropy",
            "hexdump", "public", "lsb_stream", "size_text", "entropy_label", "read", "math"]
+
+
+DITHER_MIN_PM1 = 0.40        # share of neighbouring pixels exactly ±1 apart
+DITHER_MAX_COLOURS = 0.02    # distinct colours per pixel: screens use few, photos many
+
+
+def screen_dither(path, max_side: int = 1024) -> dict:
+    """Does this look like a colour screen capture whose flat areas are dithered by ±1?
+
+    Dithering (a dark terminal or a gradient rendered with noise to avoid banding) makes
+    neighbouring pixels differ by exactly 1, the same fingerprint LSB hiding leaves, so
+    SPA or RS can fire on a clean screenshot. Photos have many colours and wider
+    differences; grayscale images are never classed as screen captures.
+    Measured on a centre crop of at most ``max_side`` pixels a side.
+    """
+    out = {"screen_dither": False, "pm1_share": None, "colour_ratio": None}
+    try:
+        with Image.open(path) as im:
+            im.load()
+            if im.mode not in ("RGB", "RGBA", "P"):
+                return out
+            a = np.asarray(im.convert("RGB"), dtype=np.int16)
+    except Exception:
+        return out
+    h, w = a.shape[:2]
+    y0, x0 = max(0, (h - max_side) // 2), max(0, (w - max_side) // 2)
+    a = a[y0:y0 + max_side, x0:x0 + max_side]
+    if a.shape[0] < 16 or a.shape[1] < 16:
+        return out
+    if not (np.any(a[..., 0] != a[..., 1]) or np.any(a[..., 1] != a[..., 2])):
+        return out                                            # grey stored as RGB
+    d = np.abs(a[:, 1:] - a[:, :-1]).max(axis=2)
+    pm1 = float(np.mean(d == 1))
+    flat = a.reshape(-1, 3)
+    colours = len(np.unique(flat[:, 0].astype(np.int32) << 16 | flat[:, 1].astype(np.int32) << 8 | flat[:, 2]))
+    ratio = colours / flat.shape[0]
+    out.update(pm1_share=round(pm1, 3), colour_ratio=round(ratio, 4),
+               screen_dither=pm1 >= DITHER_MIN_PM1 and ratio <= DITHER_MAX_COLOURS)
+    return out

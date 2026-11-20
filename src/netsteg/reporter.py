@@ -535,7 +535,7 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
         <div class="actions">
           <button class="btn primary" type="button" id="pick">Choose files…</button>
           <button class="btn" type="button" id="clearAll">Clear all</button>
-          <input type="file" id="files" multiple accept=".png,.pcap,.pcapng,.cap,image/png" hidden>
+          <input type="file" id="files" multiple accept=".png,.jpg,.jpeg,.bmp,.gif,.tif,.tiff,.webp,.pcap,.pcapng,.cap,image/*" hidden>
         </div>
       </div>
     </div>

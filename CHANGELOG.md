@@ -9,6 +9,8 @@ shows the same list from `src/netsteg/releases.py`; keep the two in step.
 - Single-layer vs fused comparison at 1% false alarms (RQ3)
 - Review-effort simulation at 1:100 and 1:1,000 prevalence (RQ5)
 - Final report, slides and a reproducible results bundle
+- Scan JPEG, BMP, GIF, TIFF and WebP: every layer on lossless pixels (pixel-exact PNG working copy, original kept as evidence), structural check only on lossy and palette formats, with the reason shown; appended data found after each format's end marker and carved in the Payload tab; folder sweeps include these formats
+- Verdict caution when a single pixel estimator fires on a dithered screen capture (score unchanged)
 - Test harness: parallel runs (`make test`, `make test-fast`), `slow` marker, shared fixtures in `tests/conftest.py`, 44 new tests for Layer 1 edge cases and every `netsteg` subcommand; CI on Python 3.11–3.13 and macOS with the demo extra installed (nothing skipped) and an 85% coverage gate
 - Experiment workers start with forkserver/spawn instead of fork, which could deadlock in a threaded process
 - Measured results: only `netsteg experiment` summaries in `results/*/summary.json` are read (by `type`, or by shape for older runs); any other summary (carving-eval, one-off experiments) is skipped with a logged warning instead of crashing the assistant and the Evaluation page. Tests no longer read the real `results/` folder

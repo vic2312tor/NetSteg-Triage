@@ -29,6 +29,25 @@ from urllib.parse import unquote, urlparse
 
 MAX_BYTES = 200 * 1024 * 1024
 PNG_SIG = b"\x89PNG\r\n\x1a\n"
+SWEEP_SUFFIXES = (".png", ".jpg", ".jpeg", ".bmp", ".gif", ".tif", ".tiff", ".webp")
+
+
+def _other_size(path) -> tuple[int | None, int | None]:
+    try:
+        from PIL import Image
+        with Image.open(path) as im:
+            return im.size
+    except Exception:
+        return None, None
+
+
+def _native_structural(aid: str, source: dict) -> dict:
+    """Layer 1 for a non-PNG image: data after the format's own end marker."""
+    n, fmt = source["trailing_bytes"], source["format"].upper()
+    return {"artifact_id": aid, "layer": "structural", "score": 1.0 if n else 0.0, "payload_estimate": None,
+            "flags": ["data_after_iend"] if n else [],
+            "explanation": (f"{n:,} bytes after the {fmt} end marker" if n else
+                            f"{fmt} file ends at its end marker; nothing appended")}
 # What each scan type runs. Quick = structural only (decisive, instant); Standard adds
 # the classical LSB statistics; Deep adds the trained model (Layer 3).
 SCAN_TYPES = {
@@ -114,7 +133,11 @@ class ScanSession:
         return [t for t in SCAN_TYPES if t != "deep" or self.ml is not None]
 
     def _add_png(self, data: bytes, filename: str, origin: dict, user: str | None = None,
-                 scan_type: str = "standard") -> dict:
+                 scan_type: str = "standard", source: dict | None = None) -> dict:
+        """Scan one image. ``data`` is the evidence file as received. For a non-PNG image,
+        ``source`` is :func:`netsteg.formats.describe` plus ``png`` (a pixel-exact PNG
+        working copy): pixel layers run on that copy only when the format is lossless, and
+        the structural layer checks the original file for data after its end marker."""
         import hashlib
 
         from netsteg.extraction.artifacts import png_size
@@ -129,7 +152,7 @@ class ScanSession:
             missing = tuple(g for g in groups if g not in have)
             if not missing:
                 return {"artifact_id": dup["artifact_id"], "status": "duplicate", "errors": []}
-            dets, errs = detect_one(dup["path"], dup["artifact_id"], self.ml, missing)
+            dets, errs = detect_one(dup["path"], dup["artifact_id"], self.ml, self._pixel_groups(missing, source))
             self.detections.extend(dets)
             dup["scan_type"] = scan_type
             dup.setdefault("rescanned", []).append({"by": user, "scan_type": scan_type,
@@ -137,18 +160,44 @@ class ScanSession:
             return {"artifact_id": dup["artifact_id"], "status": "upgraded", "errors": errs}
         aid = self._next_id()
         path = self.root / "artifacts" / f"{aid}.png"
-        path.write_bytes(data)
-        w, h = png_size(data)
-        v = validate_png(data)
+        png = source["png"] if source else data
+        path.write_bytes(png)
+        if source:
+            from netsteg.formats import EXTENSIONS
+            (self.root / "artifacts" / f"{aid}.{EXTENSIONS[source['format']]}").write_bytes(data)
+        w, h = png_size(png)
+        v = validate_png(png)
         rec = {"artifact_id": aid, "sha256": sha, "path": str(path), "filename": filename,
                "size_bytes": len(data), "width": w, "height": h, "status": v.status,
                "validation": v.as_dict(), "pcap_sha256": None, "stream_id": None,
                "first_seen": datetime.now(timezone.utc).isoformat(timespec="seconds"),
                "scanned_by": user, "scan_type": scan_type, **origin}
-        dets, errs = detect_one(path, aid, self.ml, groups)
+        if source:
+            rec["source_format"] = source["format"].upper()
+            rec["original_path"] = str(self.root / "artifacts" / f"{aid}.{EXTENSIONS[source['format']]}")
+            rec["pixel_analysis"] = source["pixel_reason"]
+            rec["validation"]["trailing_bytes"] = source["trailing_bytes"]
+        dets, errs = detect_one(path, aid, self.ml, self._pixel_groups(groups, source))
+        if source and "structural" in groups:
+            dets.insert(0, _native_structural(aid, source))
         self.artifacts.append(rec)
         self.detections.extend(dets)
         return {"artifact_id": aid, "status": "new", "errors": errs}
+
+    @staticmethod
+    def _pixel_groups(groups, source):
+        if not source:
+            return groups
+        return tuple(g for g in groups if g != "structural" and source["pixels"])
+
+    def _add_image(self, data: bytes, filename: str, origin: dict, user, scan_type: str) -> dict:
+        """Any supported image: PNG directly, other formats through :mod:`netsteg.formats`."""
+        if data.startswith(PNG_SIG):
+            return self._add_png(data, filename, origin, user, scan_type)
+        from netsteg import formats
+        source = formats.describe(data)
+        source["png"] = formats.to_png(data)
+        return self._add_png(data, filename, origin, user, scan_type, source)
 
     def scan(self, name: str, data: bytes, user: str | None = None, scan_type: str = "standard") -> str:
         """Scan one uploaded file; returns a one-line summary for the page."""
@@ -161,16 +210,14 @@ class ScanSession:
         t0 = _t.time()
         with self.lock:
             label = SCAN_LABELS[scan_type]
-            if data.startswith(PNG_SIG):
-                r = self._add_png(data, name, {"protocol": "upload", "src": "local file", "dst": "-",
-                                               "discovered_by": "upload"}, user, scan_type)
+            if data[:4] not in PCAP_MAGIC:
+                r = self._add_image(data, name, {"protocol": "upload", "src": "local file", "dst": "-",
+                                                 "discovered_by": "upload"}, user, scan_type)
                 msg = {"new": f"{label} scan as {r['artifact_id']}",
                        "upgraded": f"{r['artifact_id']} upgraded to a {label} scan",
                        "duplicate": f"already scanned as {r['artifact_id']} (same SHA-256)"}[r["status"]]
-            elif data[:4] in PCAP_MAGIC:
-                msg = self._scan_pcap(name, data, user, scan_type)
             else:
-                raise ValueError("not a PNG or a pcap/pcapng capture (JPEG and other formats are not analysed)")
+                msg = self._scan_pcap(name, data, user, scan_type)
             self.render()
             bomb = data.startswith(PNG_SIG) and any(
                 d["artifact_id"] == r["artifact_id"] and "pixel_bomb" in (d.get("flags") or [])
@@ -464,7 +511,7 @@ class ScanSession:
         try:
             data = fx.read(a["path"])
             anat = fx.anatomy(data)
-            pls = fx.payloads(data, a["path"])
+            pls = self._payloads(a, data)
             planes = fx.plane_randomness(a["path"])
         except (OSError, ValueError):
             # the file is gone or unreadable (moved, deleted, permissions): views stay empty, pages still render
@@ -478,9 +525,25 @@ class ScanSession:
                 "payloads": [fx.public(p) for p in pls],
                 "n_flagged_payloads": sum(1 for p in pls if p["flagged"])}
 
+    def _payloads(self, a: dict, png: bytes) -> list[dict]:
+        """Payloads in the PNG working copy, plus, for a JPEG/BMP/GIF/TIFF/WebP original,
+        the bytes after that file's own end marker."""
+        from netsteg import forensics as fx
+        pls = fx.payloads(png, a["path"])
+        n = (a.get("validation") or {}).get("trailing_bytes") or 0
+        if a.get("original_path") and n:
+            blob = fx.read(a["original_path"])[-n:]
+            extra = {"source": f"Bytes after the {a.get('source_format', 'image')} end marker",
+                     "offset": None, "size": n, "flagged": True, "bytes": blob,
+                     "identity": fx.describe(blob), "hex": fx.hexdump(blob)}
+            pls = [extra] + pls
+            for i, p in enumerate(pls):
+                p["id"] = i
+        return pls
+
     def payload_bytes(self, a: dict, index: int) -> tuple[str, bytes]:
         from netsteg import forensics as fx
-        pls = fx.payloads(fx.read(a["path"]), a["path"])
+        pls = self._payloads(a, fx.read(a["path"]))
         p = pls[index]
         ext = {"zip": "zip", "pdf": "pdf", "png": "png", "jpeg": "jpg", "gif": "gif", "gzip": "gz", "text": "txt",
                "base64": "txt", "7z": "7z", "rar": "rar"}.get(p["identity"]["type"], "bin")
@@ -490,7 +553,7 @@ class ScanSession:
         a = next((x for x in self.artifacts if x["artifact_id"] == artifact_id), None)
         if a is None:
             raise ValueError("unknown artifact")
-        data = Path(a["path"]).read_bytes()
+        data = Path(a.get("original_path") or a["path"]).read_bytes()
         return self.scan(a.get("filename") or artifact_id, data, user, scan_type)
 
     # -- analyst decisions (kept on the server so they carry the analyst's name)
@@ -553,7 +616,7 @@ class ScanSession:
             dirnames[:] = sorted(keep)
             self.sweep_state["folders"] += 1
             for f in sorted(filenames):
-                if f.lower().endswith(".png"):
+                if f.lower().endswith(SWEEP_SUFFIXES):
                     yield here / f
             if self._sweep_cancel.is_set():
                 return
@@ -579,9 +642,10 @@ class ScanSession:
                         continue
                     with open(path, "rb") as fh:
                         head = fh.read(32)
-                    if not head.startswith(PNG_SIG):
+                    from netsteg.formats import sniff
+                    if sniff(head) is None:
                         continue
-                    w, h = png_size(head)
+                    w, h = png_size(head) if head.startswith(PNG_SIG) else _other_size(path)
                     if w is not None and min(w, h) < min_side:
                         st["skipped_small"] += 1
                         continue
@@ -591,7 +655,7 @@ class ScanSession:
                               "first_seen": datetime.fromtimestamp(path.stat().st_mtime, timezone.utc)
                               .isoformat(timespec="seconds")}
                     with self.lock:
-                        r = self._add_png(data, path.name, origin, user, scan_type)
+                        r = self._add_image(data, path.name, origin, user, scan_type)
                         if _t.time() - last_render > 5:
                             self.render()
                             last_render = _t.time()
@@ -1107,7 +1171,7 @@ def make_handler(session: ScanSession, users=None, sessions=None, allow_signup: 
             auth.audit(session.root, user, "scan", filename=name, sha256=hashlib.sha256(data).hexdigest(),
                        bytes=len(data), scan_type=(self.headers.get("X-Scan-Type") or "standard").lower(), result=msg)
             sha = hashlib.sha256(data).hexdigest()
-            report = f"/file/{sha}" if data.startswith(PNG_SIG) else "/dashboard"
+            report = "/dashboard" if data[:4] in PCAP_MAGIC else f"/file/{sha}"
             return self._json(200, {"message": msg, "sha256": sha, "report": report})
 
     return Handler

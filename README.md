@@ -150,7 +150,8 @@ netsteg scan --no-signup        # only accounts made in the terminal can sign in
 - Every sign-in, scan, decision and download goes to `audit.jsonl`. Each entry carries the hash of the one before; the case report and `/api/audit/verify` name the first line that was changed.
 - Folder sweeps skip system and app folders, hidden folders, images under 64×64, and NetSteg's own test data, unless you tick *Include system & app folders*.
 - C2PA Content Credentials (provenance manifests from phones, cameras and AI tools) are recognised; a chunk that only pretends to be one is still flagged.
-- Only PNG is analysed. Other formats are refused, not converted, because converting would destroy the evidence.
+- PNG, BMP, lossless WebP and TIFF get every layer; pixel layers run on a pixel-exact PNG working copy while the original file and its SHA-256 stay the evidence. JPEG, lossy WebP and GIF get the structural check only (data after the end marker): coefficient-domain tools such as steghide, OutGuess and F5 are not detected.
+- A pixel hit from one estimator on a dithered screen capture (for example a dark terminal) carries a caution in the Verdict tab: dithering leaves the same ±1 pattern as LSB hiding.
 - Themes: Dark, Light (good on projectors) and Night shift.
 </details>
 
