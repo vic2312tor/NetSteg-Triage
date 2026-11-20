@@ -10,6 +10,8 @@ is shown (portal, HTML report, terminal, CSV) it goes through :func:`clean`:
 * Bidirectional controls (U+200E/200F, U+061C, U+202A-202E, U+2066-2069) are replaced
   by a visible marker such as ``[U+202E]``, so ``photo\\u202egnp.exe`` shows as written
   (``photo[U+202E]gnp.exe``) instead of pretending to end in ``.png``.
+* Zero-width and invisible format characters (U+200B-200D, U+2060, U+FEFF, U+00AD)
+  are shown the same way, so ``pay[U+200B]pal.png`` cannot pass for ``paypal.png``.
 * The result is capped (default 255 characters, ending in "…").
 
 Only the displayed copy changes. ``triage.jsonl``, ``artifacts.jsonl`` and the
@@ -35,7 +37,10 @@ _ANSI = re.compile(
     r"|\x1b[ -/]*[0-~]",
     re.S,
 )
-_BIDI = re.compile("[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]")
+# Bidirectional controls, and zero-width / invisible format characters (ZWSP, ZWNJ, ZWJ, word
+# joiner, BOM / ZWNBSP, soft hyphen): shown as a marker so the reader sees they are there.
+_BIDI = re.compile("[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069"
+                   "\u200b-\u200d\u2060\ufeff\u00ad]")
 _CONTROL = re.compile("[\x00-\x1f\x7f-\x9f]")
 _CONTROL_KEEP_LINES = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]")
 _FORMULA_START = ("=", "+", "-", "@", "\t", "\r")

@@ -311,3 +311,12 @@ def test_assistant_widget_never_renders_model_html():
     html = subprocess.run([NODE, "-e", js], capture_output=True, text=True, timeout=10, check=True).stdout
     assert "<script" not in html and "<img" not in html and "<a " not in html
     assert "&lt;script&gt;" in html and "<b>Clean.</b>" in html
+
+
+def test_invisible_format_characters_are_shown():
+    # Zero-width and invisible format characters make two names look the same ("paypal.png" vs
+    # "pay\u200bpal.png") or hide where a name breaks. They show as markers, like bidi controls.
+    from netsteg.safe_text import clean
+    for cp in (0x200B, 0x200C, 0x200D, 0x2060, 0xFEFF, 0x00AD):
+        assert clean(f"pay{chr(cp)}pal.png") == f"pay[U+{cp:04X}]pal.png", hex(cp)
+    assert clean("\ufeffname", None, multiline=True) == "[U+FEFF]name"
