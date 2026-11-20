@@ -13,6 +13,7 @@ shows the same list from `src/netsteg/releases.py`; keep the two in step.
 - Experiment workers start with forkserver/spawn instead of fork, which could deadlock in a threaded process
 - Measured results: only `netsteg experiment` summaries in `results/*/summary.json` are read (by `type`, or by shape for older runs); any other summary (carving-eval, one-off experiments) is skipped with a logged warning instead of crashing the assistant and the Evaluation page. Tests no longer read the real `results/` folder
 - Structural layer recognises C2PA Content Credentials (`caBX` JUMBF manifests) instead of flagging them; a `caBX` chunk that is not a C2PA manifest is still flagged
+- Hostile framing: a negative Content-Length or chunk size no longer hangs HTTP extraction, and a malformed length or FTP number (REST, PORT, EPRT, 227/229) no longer crashes it. Lengths must be plain digits up to 64 MB; conflicting or duplicate Content-Length, and Content-Length beside chunked coding, are reported. Each case is a per-stream finding ("malformed HTTP framing (possible evasion)", "malformed FTP command (possible evasion)") in `summary.json` and the triage notes. Adversarial tests in `tests/adversarial/` run each hostile capture in a child process that must finish within 10 s and peak under 512 MB resident memory
 
 ## 0.10.0: Investigation suite, 2026-11-15
 
