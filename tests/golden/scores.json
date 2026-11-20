@@ -1,0 +1,2193 @@
+{
+ "detections": [
+  {
+   "artifact_id": "b0-cover",
+   "explanation": "No pair equalisation (p=0.000 on first 5% of pixels).",
+   "flags": [],
+   "layer": "chi_square",
+   "payload_estimate": null,
+   "score": 0.0
+  },
+  {
+   "artifact_id": "b0-cover",
+   "explanation": "RS analysis estimates 0.1% of samples carry hidden bits (strongest channel 0.1%; threshold 8%).",
+   "flags": [],
+   "layer": "rs",
+   "payload_estimate": 0.0006,
+   "score": 0.004
+  },
+  {
+   "artifact_id": "b0-cover",
+   "explanation": "Sample Pair Analysis estimates 0.2% of samples carry hidden bits (strongest channel 0.2%; threshold 8%).",
+   "flags": [],
+   "layer": "spa",
+   "payload_estimate": 0.0022,
+   "score": 0.0136
+  },
+  {
+   "artifact_id": "b0-cover",
+   "explanation": "no structural anomalies found",
+   "flags": [],
+   "layer": "structural",
+   "payload_estimate": null,
+   "score": 0.0
+  },
+  {
+   "artifact_id": "b0-large_text_chunk",
+   "explanation": "No pair equalisation (p=0.000 on first 5% of pixels).",
+   "flags": [],
+   "layer": "chi_square",
+   "payload_estimate": null,
+   "score": 0.0
+  },
+  {
+   "artifact_id": "b0-large_text_chunk",
+   "explanation": "RS analysis estimates 0.1% of samples carry hidden bits (strongest channel 0.1%; threshold 8%).",
+   "flags": [],
+   "layer": "rs",
+   "payload_estimate": 0.0006,
+   "score": 0.004
+  },
+  {
+   "artifact_id": "b0-large_text_chunk",
+   "explanation": "Sample Pair Analysis estimates 0.2% of samples carry hidden bits (strongest channel 0.2%; threshold 8%).",
+   "flags": [],
+   "layer": "spa",
+   "payload_estimate": 0.0022,
+   "score": 0.0136
+  },
+  {
+   "artifact_id": "b0-large_text_chunk",
+   "explanation": "oversized tEXt chunk: 2740 bytes (over 2048)",
+   "flags": [
+    "large_text_chunk"
+   ],
+   "layer": "structural",
+   "payload_estimate": null,
+   "score": 1.0
+  },
+  {
+   "artifact_id": "b0-lsb_matching-0.1",
+   "explanation": "No pair equalisation (p=0.000 on first 5% of pixels).",
+   "flags": [],
+   "layer": "chi_square",
+   "payload_estimate": null,
+   "score": 0.0
+  },
+  {
+   "artifact_id": "b0-lsb_matching-0.1",
+   "explanation": "RS analysis estimates 9.8% of samples carry hidden bits (strongest channel 9.8%; threshold 8%).",
+   "flags": [
+    "lsb_payload_detected"
+   ],
+   "layer": "rs",
+   "payload_estimate": 0.0981,
+   "score": 0.5216
+  },
+  {
+   "artifact_id": "b0-lsb_matching-0.1",
+   "explanation": "Sample Pair Analysis estimates 10.0% of samples carry hidden bits (strongest channel 10.0%; threshold 8%).",
+   "flags": [
+    "lsb_payload_detected"
+   ],
+   "layer": "spa",
+   "payload_estimate": 0.0999,
+   "score": 0.5237
+  },
+  {
+   "artifact_id": "b0-lsb_matching-0.1",
+   "explanation": "no structural anomalies found",
+   "flags": [],
+   "layer": "structural",
+   "payload_estimate": null,
+   "score": 0.0
+  },
+  {
+   "artifact_id": "b0-lsb_matching-0.2",
+   "explanation": "No pair equalisation (p=0.000 on first 5% of pixels).",
+   "flags": [],
+   "layer": "chi_square",
+   "payload_estimate": null,
+   "score": 0.0
+  },
+  {
+   "artifact_id": "b0-lsb_matching-0.2",
+   "explanation": "RS analysis estimates 19.6% of samples carry hidden bits (strongest channel 19.6%; threshold 8%).",
+   "flags": [
+    "lsb_payload_detected"
+   ],
+   "layer": "rs",
+   "payload_estimate": 0.196,
+   "score": 0.6381
+  },
+  {
+   "artifact_id": "b0-lsb_matching-0.2",
+   "explanation": "Sample Pair Analysis estimates 19.8% of samples carry hidden bits (strongest channel 19.8%; threshold 8%).",
+   "flags": [
+    "lsb_payload_detected"
+   ],
+   "layer": "spa",
+   "payload_estimate": 0.1984,
+   "score": 0.6409
+  },
+  {
+   "artifact_id": "b0-lsb_matching-0.2",
+   "explanation": "no structural anomalies found",
+   "flags": [],
+   "layer": "structural",
+   "payload_estimate": null,
+   "score": 0.0
+  },
+  {
+   "artifact_id": "b0-lsb_matching-0.4",
+   "explanation": "No pair equalisation (p=0.000 on first 5% of pixels).",
+   "flags": [],
+   "layer": "chi_square",
+   "payload_estimate": null,
+   "score": 0.0
+  },
+  {
+   "artifact_id": "b0-lsb_matching-0.4",
+   "explanation": "RS analysis estimates 39.1% of samples carry hidden bits (strongest channel 39.1%; threshold 8%).",
+   "flags": [
+    "lsb_payload_detected"
+   ],
+   "layer": "rs",
+   "payload_estimate": 0.3911,
+   "score": 0.8704
+  },
+  {
+   "artifact_id": "b0-lsb_matching-0.4",
+   "explanation": "Sample Pair Analysis estimates 39.4% of samples carry hidden bits (strongest channel 39.4%; threshold 8%).",
+   "flags": [
+    "lsb_payload_detected"
+   ],
+   "layer": "spa",
+   "payload_estimate": 0.3942,
+   "score": 0.874
+  },
+  {
+   "artifact_id": "b0-lsb_matching-0.4",
+   "explanation": "no structural anomalies found",
+   "flags": [],
+   "layer": "structural",
+   "payload_estimate": null,
+   "score": 0.0
+  },
+  {
+   "artifact_id": "b0-lsb_replacement-0.1",
+   "explanation": "No pair equalisation (p=0.000 on first 5% of pixels).",
+   "flags": [],
+   "layer": "chi_square",
+   "payload_estimate": null,
+   "score": 0.0
+  },
+  {
+   "artifact_id": "b0-lsb_replacement-0.1",
+   "explanation": "RS analysis estimates 10.0% of samples carry hidden bits (strongest channel 10.0%; threshold 8%).",
+   "flags": [
+    "lsb_payload_detected"
+   ],
+   "layer": "rs",
+   "payload_estimate": 0.1,
+   "score": 0.5238
+  },
+  {
+   "artifact_id": "b0-lsb_replacement-0.1",
+   "explanation": "Sample Pair Analysis estimates 10.1% of samples carry hidden bits (strongest channel 10.1%; threshold 8%).",
+   "flags": [
+    "lsb_payload_detected"
+   ],
+   "layer": "spa",
+   "payload_estimate": 0.1011,
+   "score": 0.5251
+  },
+  {
+   "artifact_id": "b0-lsb_replacement-0.1",
+   "explanation": "no structural anomalies found",
+   "flags": [],
+   "layer": "structural",
+   "payload_estimate": null,
+   "score": 0.0
+  },
+  {
+   "artifact_id": "b0-lsb_replacement-0.2",
+   "explanation": "No pair equalisation (p=0.000 on first 5% of pixels).",
+   "flags": [],
+   "layer": "chi_square",
+   "payload_estimate": null,
+   "score": 0.0
+  },
+  {
+   "artifact_id": "b0-lsb_replacement-0.2",
+   "explanation": "RS analysis estimates 19.9% of samples carry hidden bits (strongest channel 19.9%; threshold 8%).",
+   "flags": [
+    "lsb_payload_detected"
+   ],
+   "layer": "rs",
+   "payload_estimate": 0.1988,
+   "score": 0.6415
+  },
+  {
+   "artifact_id": "b0-lsb_replacement-0.2",
+   "explanation": "Sample Pair Analysis estimates 20.0% of samples carry hidden bits (strongest channel 20.0%; threshold 8%).",
+   "flags": [
+    "lsb_payload_detected"
+   ],
+   "layer": "spa",
+   "payload_estimate": 0.2003,
+   "score": 0.6432
+  },
+  {
+   "artifact_id": "b0-lsb_replacement-0.2",
+   "explanation": "no structural anomalies found",
+   "flags": [],
+   "layer": "structural",
+   "payload_estimate": null,
+   "score": 0.0
+  },
+  {
+   "artifact_id": "b0-lsb_replacement-0.4",
+   "explanation": "No pair equalisation (p=0.000 on first 5% of pixels).",
+   "flags": [],
+   "layer": "chi_square",
+   "payload_estimate": null,
+   "score": 0.0
+  },
+  {
+   "artifact_id": "b0-lsb_replacement-0.4",
+   "explanation": "RS analysis estimates 39.7% of samples carry hidden bits (strongest channel 39.7%; threshold 8%).",
+   "flags": [
+    "lsb_payload_detected"
+   ],
+   "layer": "rs",
+   "payload_estimate": 0.3971,
+   "score": 0.8775
+  },
+  {
+   "artifact_id": "b0-lsb_replacement-0.4",
+   "explanation": "Sample Pair Analysis estimates 39.8% of samples carry hidden bits (strongest channel 39.8%; threshold 8%).",
+   "flags": [
+    "lsb_payload_detected"
+   ],
+   "layer": "spa",
+   "payload_estimate": 0.3984,
+   "score": 0.8791
+  },
+  {
+   "artifact_id": "b0-lsb_replacement-0.4",
+   "explanation": "no structural anomalies found",
+   "flags": [],
+   "layer": "structural",
+   "payload_estimate": null,
+   "score": 0.0
+  },
+  {
+   "artifact_id": "b0-multibit_lsb-0.1",
+   "explanation": "No pair equalisation (p=0.000 on first 5% of pixels).",
+   "flags": [],
+   "layer": "chi_square",
+   "payload_estimate": null,
+   "score": 0.0
+  },
+  {
+   "artifact_id": "b0-multibit_lsb-0.1",
+   "explanation": "RS analysis estimates 6.1% of samples carry hidden bits (strongest channel 6.1%; threshold 8%).",
+   "flags": [],
+   "layer": "rs",
+   "payload_estimate": 0.0608,
+   "score": 0.3803
+  },
+  {
+   "artifact_id": "b0-multibit_lsb-0.1",
+   "explanation": "Sample Pair Analysis estimates 5.2% of samples carry hidden bits (strongest channel 5.2%; threshold 8%).",
+   "flags": [],
+   "layer": "spa",
+   "payload_estimate": 0.052,
+   "score": 0.3249
+  },
+  {
+   "artifact_id": "b0-multibit_lsb-0.1",
+   "explanation": "no structural anomalies found",
+   "flags": [],
+   "layer": "structural",
+   "payload_estimate": null,
+   "score": 0.0
+  },
+  {
+   "artifact_id": "b0-multibit_lsb-0.2",
+   "explanation": "No pair equalisation (p=0.000 on first 5% of pixels).",
+   "flags": [],
+   "layer": "chi_square",
+   "payload_estimate": null,
+   "score": 0.0
+  },
+  {
+   "artifact_id": "b0-multibit_lsb-0.2",
+   "explanation": "RS analysis estimates 12.3% of samples carry hidden bits (strongest channel 12.3%; threshold 8%).",
+   "flags": [
+    "lsb_payload_detected"
+   ],
+   "layer": "rs",
+   "payload_estimate": 0.1227,
+   "score": 0.5509
+  },
+  {
+   "artifact_id": "b0-multibit_lsb-0.2",
+   "explanation": "Sample Pair Analysis estimates 10.3% of samples carry hidden bits (strongest channel 10.3%; threshold 8%).",
+   "flags": [
+    "lsb_payload_detected"
+   ],
+   "layer": "spa",
+   "payload_estimate": 0.1033,
+   "score": 0.5277
+  },
+  {
+   "artifact_id": "b0-multibit_lsb-0.2",
+   "explanation": "no structural anomalies found",
+   "flags": [],
+   "layer": "structural",
+   "payload_estimate": null,
+   "score": 0.0
+  },
+  {
+   "artifact_id": "b0-multibit_lsb-0.4",
+   "explanation": "No pair equalisation (p=0.000 on first 5% of pixels).",
+   "flags": [],
+   "layer": "chi_square",
+   "payload_estimate": null,
+   "score": 0.0
+  },
+  {
+   "artifact_id": "b0-multibit_lsb-0.4",
+   "explanation": "RS analysis estimates 24.9% of samples carry hidden bits (strongest channel 24.9%; threshold 8%).",
+   "flags": [
+    "lsb_payload_detected"
+   ],
+   "layer": "rs",
+   "payload_estimate": 0.2489,
+   "score": 0.7011
+  },
+  {
+   "artifact_id": "b0-multibit_lsb-0.4",
+   "explanation": "Sample Pair Analysis estimates 20.9% of samples carry hidden bits (strongest channel 20.9%; threshold 8%).",
+   "flags": [
+    "lsb_payload_detected"
+   ],
+   "layer": "spa",
+   "payload_estimate": 0.2087,
+   "score": 0.6533
+  },
+  {
+   "artifact_id": "b0-multibit_lsb-0.4",
+   "explanation": "no structural anomalies found",
+   "flags": [],
+   "layer": "structural",
+   "payload_estimate": null,
+   "score": 0.0
+  },
+  {
+   "artifact_id": "b0-post_iend",
+   "explanation": "No pair equalisation (p=0.000 on first 5% of pixels).",
+   "flags": [],
+   "layer": "chi_square",
+   "payload_estimate": null,
+   "score": 0.0
+  },
+  {
+   "artifact_id": "b0-post_iend",
+   "explanation": "RS analysis estimates 0.1% of samples carry hidden bits (strongest channel 0.1%; threshold 8%).",
+   "flags": [],
+   "layer": "rs",
+   "payload_estimate": 0.0006,
+   "score": 0.004
+  },
+  {
+   "artifact_id": "b0-post_iend",
+   "explanation": "Sample Pair Analysis estimates 0.2% of samples carry hidden bits (strongest channel 0.2%; threshold 8%).",
+   "flags": [],
+   "layer": "spa",
+   "payload_estimate": 0.0022,
+   "score": 0.0136
+  },
+  {
+   "artifact_id": "b0-post_iend",
+   "explanation": "2,048 bytes found after IEND chunk",
+   "flags": [
+    "data_after_iend"
+   ],
+   "layer": "structural",
+   "payload_estimate": null,
+   "score": 1.0
+  },
+  {
+   "artifact_id": "b0-private_chunk",
+   "explanation": "No pair equalisation (p=0.000 on first 5% of pixels).",
+   "flags": [],
+   "layer": "chi_square",
+   "payload_estimate": null,
+   "score": 0.0
+  },
+  {
+   "artifact_id": "b0-private_chunk",
+   "explanation": "RS analysis estimates 0.1% of samples carry hidden bits (strongest channel 0.1%; threshold 8%).",
+   "flags": [],
+   "layer": "rs",
+   "payload_estimate": 0.0006,
+   "score": 0.004
+  },
+  {
+   "artifact_id": "b0-private_chunk",
+   "explanation": "Sample Pair Analysis estimates 0.2% of samples carry hidden bits (strongest channel 0.2%; threshold 8%).",
+   "flags": [],
+   "layer": "spa",
+   "payload_estimate": 0.0022,
+   "score": 0.0136
+  },
+  {
+   "artifact_id": "b0-private_chunk",
+   "explanation": "private/ancillary chunk 'stEg' (2048 bytes) at byte 18205",
+   "flags": [
+    "private_chunk"
+   ],
+   "layer": "structural",
+   "payload_estimate": null,
+   "score": 1.0
+  },
+  {
+   "artifact_id": "b1-cover",
+   "explanation": "No pair equalisation (p=0.000 on first 5% of pixels).",
+   "flags": [],
+   "layer": "chi_square",
+   "payload_estimate": null,
+   "score": 0.0
+  },
+  {
+   "artifact_id": "b1-cover",
+   "explanation": "RS analysis estimates 0.3% of samples carry hidden bits (strongest channel 0.3%; threshold 8%).",
+   "flags": [],
+   "layer": "rs",
+   "payload_estimate": 0.0029,
+   "score": 0.0181
+  },
+  {
+   "artifact_id": "b1-cover",
+   "explanation": "Sample Pair Analysis estimates 0.2% of samples carry hidden bits (strongest channel 0.2%; threshold 8%).",
+   "flags": [],
+   "layer": "spa",
+   "payload_estimate": 0.002,
+   "score": 0.0127
+  },
+  {
+   "artifact_id": "b1-cover",
+   "explanation": "no structural anomalies found",
+   "flags": [],
+   "layer": "structural",
+   "payload_estimate": null,
+   "score": 0.0
+  },
+  {
+   "artifact_id": "b1-large_text_chunk",
+   "explanation": "No pair equalisation (p=0.000 on first 5% of pixels).",
+   "flags": [],
+   "layer": "chi_square",
+   "payload_estimate": null,
+   "score": 0.0
+  },
+  {
+   "artifact_id": "b1-large_text_chunk",
+   "explanation": "RS analysis estimates 0.3% of samples carry hidden bits (strongest channel 0.3%; threshold 8%).",
+   "flags": [],
+   "layer": "rs",
+   "payload_estimate": 0.0029,
+   "score": 0.0181
+  },
+  {
+   "artifact_id": "b1-large_text_chunk",
+   "explanation": "Sample Pair Analysis estimates 0.2% of samples carry hidden bits (strongest channel 0.2%; threshold 8%).",
+   "flags": [],
+   "layer": "spa",
+   "payload_estimate": 0.002,
+   "score": 0.0127
+  },
+  {
+   "artifact_id": "b1-large_text_chunk",
+   "explanation": "oversized tEXt chunk: 2740 bytes (over 2048)",
+   "flags": [
+    "large_text_chunk"
+   ],
+   "layer": "structural",
+   "payload_estimate": null,
+   "score": 1.0
+  },
+  {
+   "artifact_id": "b1-lsb_matching-0.1",
+   "explanation": "No pair equalisation (p=0.000 on first 5% of pixels).",
+   "flags": [],
+   "layer": "chi_square",
+   "payload_estimate": null,
+   "score": 0.0
+  },
+  {
+   "artifact_id": "b1-lsb_matching-0.1",
+   "explanation": "RS analysis estimates 10.2% of samples carry hidden bits (strongest channel 10.2%; threshold 8%).",
+   "flags": [
+    "lsb_payload_detected"
+   ],
+   "layer": "rs",
+   "payload_estimate": 0.1022,
+   "score": 0.5264
+  },
+  {
+   "artifact_id": "b1-lsb_matching-0.1",
+   "explanation": "Sample Pair Analysis estimates 10.1% of samples carry hidden bits (strongest channel 10.1%; threshold 8%).",
+   "flags": [
+    "lsb_payload_detected"
+   ],
+   "layer": "spa",
+   "payload_estimate": 0.1014,
+   "score": 0.5255
+  },
+  {
+   "artifact_id": "b1-lsb_matching-0.1",
+   "explanation": "no structural anomalies found",
+   "flags": [],
+   "layer": "structural",
+   "payload_estimate": null,
+   "score": 0.0
+  },
+  {
+   "artifact_id": "b1-lsb_matching-0.2",
+   "explanation": "No pair equalisation (p=0.000 on first 5% of pixels).",
+   "flags": [],
+   "layer": "chi_square",
+   "payload_estimate": null,
+   "score": 0.0
+  },
+  {
+   "artifact_id": "b1-lsb_matching-0.2",
+   "explanation": "RS analysis estimates 20.1% of samples carry hidden bits (strongest channel 20.1%; threshold 8%).",
+   "flags": [
+    "lsb_payload_detected"
+   ],
+   "layer": "rs",
+   "payload_estimate": 0.2014,
+   "score": 0.6446
+  },
+  {
+   "artifact_id": "b1-lsb_matching-0.2",
+   "explanation": "Sample Pair Analysis estimates 20.1% of samples carry hidden bits (strongest channel 20.1%; threshold 8%).",
+   "flags": [
+    "lsb_payload_detected"
+   ],
+   "layer": "spa",
+   "payload_estimate": 0.2011,
+   "score": 0.6441
+  },
+  {
+   "artifact_id": "b1-lsb_matching-0.2",
+   "explanation": "no structural anomalies found",
+   "flags": [],
+   "layer": "structural",
+   "payload_estimate": null,
+   "score": 0.0
+  },
+  {
+   "artifact_id": "b1-lsb_matching-0.4",
+   "explanation": "No pair equalisation (p=0.000 on first 5% of pixels).",
+   "flags": [],
+   "layer": "chi_square",
+   "payload_estimate": null,
+   "score": 0.0
+  },
+  {
+   "artifact_id": "b1-lsb_matching-0.4",
+   "explanation": "RS analysis estimates 40.1% of samples carry hidden bits (strongest channel 40.1%; threshold 8%).",
+   "flags": [
+    "lsb_payload_detected"
+   ],
+   "layer": "rs",
+   "payload_estimate": 0.4012,
+   "score": 0.8823
+  },
+  {
+   "artifact_id": "b1-lsb_matching-0.4",
+   "explanation": "Sample Pair Analysis estimates 40.1% of samples carry hidden bits (strongest channel 40.1%; threshold 8%).",
+   "flags": [
+    "lsb_payload_detected"
+   ],
+   "layer": "spa",
+   "payload_estimate": 0.4011,
+   "score": 0.8822
+  },
+  {
+   "artifact_id": "b1-lsb_matching-0.4",
+   "explanation": "no structural anomalies found",
+   "flags": [],
+   "layer": "structural",
+   "payload_estimate": null,
+   "score": 0.0
+  },
+  {
+   "artifact_id": "b1-lsb_replacement-0.1",
+   "explanation": "No pair equalisation (p=0.000 on first 5% of pixels).",
+   "flags": [],
+   "layer": "chi_square",
+   "payload_estimate": null,
+   "score": 0.0
+  },
+  {
+   "artifact_id": "b1-lsb_replacement-0.1",
+   "explanation": "RS analysis estimates 10.3% of samples carry hidden bits (strongest channel 10.3%; threshold 8%).",
+   "flags": [
+    "lsb_payload_detected"
+   ],
+   "layer": "rs",
+   "payload_estimate": 0.1031,
+   "score": 0.5275
+  },
+  {
+   "artifact_id": "b1-lsb_replacement-0.1",
+   "explanation": "Sample Pair Analysis estimates 10.2% of samples carry hidden bits (strongest channel 10.2%; threshold 8%).",
+   "flags": [
+    "lsb_payload_detected"
+   ],
+   "layer": "spa",
+   "payload_estimate": 0.1021,
+   "score": 0.5264
+  },
+  {
+   "artifact_id": "b1-lsb_replacement-0.1",
+   "explanation": "no structural anomalies found",
+   "flags": [],
+   "layer": "structural",
+   "payload_estimate": null,
+   "score": 0.0
+  },
+  {
+   "artifact_id": "b1-lsb_replacement-0.2",
+   "explanation": "No pair equalisation (p=0.000 on first 5% of pixels).",
+   "flags": [],
+   "layer": "chi_square",
+   "payload_estimate": null,
+   "score": 0.0
+  },
+  {
+   "artifact_id": "b1-lsb_replacement-0.2",
+   "explanation": "RS analysis estimates 20.4% of samples carry hidden bits (strongest channel 20.4%; threshold 8%).",
+   "flags": [
+    "lsb_payload_detected"
+   ],
+   "layer": "rs",
+   "payload_estimate": 0.2036,
+   "score": 0.6471
+  },
+  {
+   "artifact_id": "b1-lsb_replacement-0.2",
+   "explanation": "Sample Pair Analysis estimates 20.3% of samples carry hidden bits (strongest channel 20.3%; threshold 8%).",
+   "flags": [
+    "lsb_payload_detected"
+   ],
+   "layer": "spa",
+   "payload_estimate": 0.2026,
+   "score": 0.6459
+  },
+  {
+   "artifact_id": "b1-lsb_replacement-0.2",
+   "explanation": "no structural anomalies found",
+   "flags": [],
+   "layer": "structural",
+   "payload_estimate": null,
+   "score": 0.0
+  },
+  {
+   "artifact_id": "b1-lsb_replacement-0.4",
+   "explanation": "No pair equalisation (p=0.000 on first 5% of pixels).",
+   "flags": [],
+   "layer": "chi_square",
+   "payload_estimate": null,
+   "score": 0.0
+  },
+  {
+   "artifact_id": "b1-lsb_replacement-0.4",
+   "explanation": "RS analysis estimates 40.5% of samples carry hidden bits (strongest channel 40.5%; threshold 8%).",
+   "flags": [
+    "lsb_payload_detected"
+   ],
+   "layer": "rs",
+   "payload_estimate": 0.4052,
+   "score": 0.8871
+  },
+  {
+   "artifact_id": "b1-lsb_replacement-0.4",
+   "explanation": "Sample Pair Analysis estimates 40.4% of samples carry hidden bits (strongest channel 40.4%; threshold 8%).",
+   "flags": [
+    "lsb_payload_detected"
+   ],
+   "layer": "spa",
+   "payload_estimate": 0.4041,
+   "score": 0.8858
+  },
+  {
+   "artifact_id": "b1-lsb_replacement-0.4",
+   "explanation": "no structural anomalies found",
+   "flags": [],
+   "layer": "structural",
+   "payload_estimate": null,
+   "score": 0.0
+  },
+  {
+   "artifact_id": "b1-multibit_lsb-0.1",
+   "explanation": "No pair equalisation (p=0.000 on first 5% of pixels).",
+   "flags": [],
+   "layer": "chi_square",
+   "payload_estimate": null,
+   "score": 0.0
+  },
+  {
+   "artifact_id": "b1-multibit_lsb-0.1",
+   "explanation": "RS analysis estimates 6.7% of samples carry hidden bits (strongest channel 6.7%; threshold 8%).",
+   "flags": [],
+   "layer": "rs",
+   "payload_estimate": 0.0668,
+   "score": 0.4176
+  },
+  {
+   "artifact_id": "b1-multibit_lsb-0.1",
+   "explanation": "Sample Pair Analysis estimates 5.3% of samples carry hidden bits (strongest channel 5.3%; threshold 8%).",
+   "flags": [],
+   "layer": "spa",
+   "payload_estimate": 0.0534,
+   "score": 0.3339
+  },
+  {
+   "artifact_id": "b1-multibit_lsb-0.1",
+   "explanation": "no structural anomalies found",
+   "flags": [],
+   "layer": "structural",
+   "payload_estimate": null,
+   "score": 0.0
+  },
+  {
+   "artifact_id": "b1-multibit_lsb-0.2",
+   "explanation": "No pair equalisation (p=0.000 on first 5% of pixels).",
+   "flags": [],
+   "layer": "chi_square",
+   "payload_estimate": null,
+   "score": 0.0
+  },
+  {
+   "artifact_id": "b1-multibit_lsb-0.2",
+   "explanation": "RS analysis estimates 13.1% of samples carry hidden bits (strongest channel 13.1%; threshold 8%).",
+   "flags": [
+    "lsb_payload_detected"
+   ],
+   "layer": "rs",
+   "payload_estimate": 0.1313,
+   "score": 0.5611
+  },
+  {
+   "artifact_id": "b1-multibit_lsb-0.2",
+   "explanation": "Sample Pair Analysis estimates 10.6% of samples carry hidden bits (strongest channel 10.6%; threshold 8%).",
+   "flags": [
+    "lsb_payload_detected"
+   ],
+   "layer": "spa",
+   "payload_estimate": 0.1056,
+   "score": 0.5304
+  },
+  {
+   "artifact_id": "b1-multibit_lsb-0.2",
+   "explanation": "no structural anomalies found",
+   "flags": [],
+   "layer": "structural",
+   "payload_estimate": null,
+   "score": 0.0
+  },
+  {
+   "artifact_id": "b1-multibit_lsb-0.4",
+   "explanation": "No pair equalisation (p=0.000 on first 5% of pixels).",
+   "flags": [],
+   "layer": "chi_square",
+   "payload_estimate": null,
+   "score": 0.0
+  },
+  {
+   "artifact_id": "b1-multibit_lsb-0.4",
+   "explanation": "RS analysis estimates 25.9% of samples carry hidden bits (strongest channel 25.9%; threshold 8%).",
+   "flags": [
+    "lsb_payload_detected"
+   ],
+   "layer": "rs",
+   "payload_estimate": 0.2589,
+   "score": 0.713
+  },
+  {
+   "artifact_id": "b1-multibit_lsb-0.4",
+   "explanation": "Sample Pair Analysis estimates 21.2% of samples carry hidden bits (strongest channel 21.2%; threshold 8%).",
+   "flags": [
+    "lsb_payload_detected"
+   ],
+   "layer": "spa",
+   "payload_estimate": 0.2117,
+   "score": 0.6568
+  },
+  {
+   "artifact_id": "b1-multibit_lsb-0.4",
+   "explanation": "no structural anomalies found",
+   "flags": [],
+   "layer": "structural",
+   "payload_estimate": null,
+   "score": 0.0
+  },
+  {
+   "artifact_id": "b1-post_iend",
+   "explanation": "No pair equalisation (p=0.000 on first 5% of pixels).",
+   "flags": [],
+   "layer": "chi_square",
+   "payload_estimate": null,
+   "score": 0.0
+  },
+  {
+   "artifact_id": "b1-post_iend",
+   "explanation": "RS analysis estimates 0.3% of samples carry hidden bits (strongest channel 0.3%; threshold 8%).",
+   "flags": [],
+   "layer": "rs",
+   "payload_estimate": 0.0029,
+   "score": 0.0181
+  },
+  {
+   "artifact_id": "b1-post_iend",
+   "explanation": "Sample Pair Analysis estimates 0.2% of samples carry hidden bits (strongest channel 0.2%; threshold 8%).",
+   "flags": [],
+   "layer": "spa",
+   "payload_estimate": 0.002,
+   "score": 0.0127
+  },
+  {
+   "artifact_id": "b1-post_iend",
+   "explanation": "2,048 bytes found after IEND chunk",
+   "flags": [
+    "data_after_iend"
+   ],
+   "layer": "structural",
+   "payload_estimate": null,
+   "score": 1.0
+  },
+  {
+   "artifact_id": "b1-private_chunk",
+   "explanation": "No pair equalisation (p=0.000 on first 5% of pixels).",
+   "flags": [],
+   "layer": "chi_square",
+   "payload_estimate": null,
+   "score": 0.0
+  },
+  {
+   "artifact_id": "b1-private_chunk",
+   "explanation": "RS analysis estimates 0.3% of samples carry hidden bits (strongest channel 0.3%; threshold 8%).",
+   "flags": [],
+   "layer": "rs",
+   "payload_estimate": 0.0029,
+   "score": 0.0181
+  },
+  {
+   "artifact_id": "b1-private_chunk",
+   "explanation": "Sample Pair Analysis estimates 0.2% of samples carry hidden bits (strongest channel 0.2%; threshold 8%).",
+   "flags": [],
+   "layer": "spa",
+   "payload_estimate": 0.002,
+   "score": 0.0127
+  },
+  {
+   "artifact_id": "b1-private_chunk",
+   "explanation": "private/ancillary chunk 'stEg' (2048 bytes) at byte 14663",
+   "flags": [
+    "private_chunk"
+   ],
+   "layer": "structural",
+   "payload_estimate": null,
+   "score": 1.0
+  },
+  {
+   "artifact_id": "b2-cover",
+   "explanation": "No pair equalisation (p=0.000 on first 5% of pixels).",
+   "flags": [],
+   "layer": "chi_square",
+   "payload_estimate": null,
+   "score": 0.0
+  },
+  {
+   "artifact_id": "b2-cover",
+   "explanation": "RS analysis estimates 0.4% of samples carry hidden bits (strongest channel 0.4%; threshold 8%).",
+   "flags": [],
+   "layer": "rs",
+   "payload_estimate": 0.0043,
+   "score": 0.0266
+  },
+  {
+   "artifact_id": "b2-cover",
+   "explanation": "Sample Pair Analysis estimates 0.2% of samples carry hidden bits (strongest channel 0.2%; threshold 8%).",
+   "flags": [],
+   "layer": "spa",
+   "payload_estimate": 0.0024,
+   "score": 0.0148
+  },
+  {
+   "artifact_id": "b2-cover",
+   "explanation": "no structural anomalies found",
+   "flags": [],
+   "layer": "structural",
+   "payload_estimate": null,
+   "score": 0.0
+  },
+  {
+   "artifact_id": "b2-large_text_chunk",
+   "explanation": "No pair equalisation (p=0.000 on first 5% of pixels).",
+   "flags": [],
+   "layer": "chi_square",
+   "payload_estimate": null,
+   "score": 0.0
+  },
+  {
+   "artifact_id": "b2-large_text_chunk",
+   "explanation": "RS analysis estimates 0.4% of samples carry hidden bits (strongest channel 0.4%; threshold 8%).",
+   "flags": [],
+   "layer": "rs",
+   "payload_estimate": 0.0043,
+   "score": 0.0266
+  },
+  {
+   "artifact_id": "b2-large_text_chunk",
+   "explanation": "Sample Pair Analysis estimates 0.2% of samples carry hidden bits (strongest channel 0.2%; threshold 8%).",
+   "flags": [],
+   "layer": "spa",
+   "payload_estimate": 0.0024,
+   "score": 0.0148
+  },
+  {
+   "artifact_id": "b2-large_text_chunk",
+   "explanation": "oversized tEXt chunk: 2740 bytes (over 2048)",
+   "flags": [
+    "large_text_chunk"
+   ],
+   "layer": "structural",
+   "payload_estimate": null,
+   "score": 1.0
+  },
+  {
+   "artifact_id": "b2-lsb_matching-0.1",
+   "explanation": "No pair equalisation (p=0.000 on first 5% of pixels).",
+   "flags": [],
+   "layer": "chi_square",
+   "payload_estimate": null,
+   "score": 0.0
+  },
+  {
+   "artifact_id": "b2-lsb_matching-0.1",
+   "explanation": "RS analysis estimates 10.3% of samples carry hidden bits (strongest channel 10.3%; threshold 8%).",
+   "flags": [
+    "lsb_payload_detected"
+   ],
+   "layer": "rs",
+   "payload_estimate": 0.103,
+   "score": 0.5273
+  },
+  {
+   "artifact_id": "b2-lsb_matching-0.1",
+   "explanation": "Sample Pair Analysis estimates 10.2% of samples carry hidden bits (strongest channel 10.2%; threshold 8%).",
+   "flags": [
+    "lsb_payload_detected"
+   ],
+   "layer": "spa",
+   "payload_estimate": 0.1019,
+   "score": 0.5261
+  },
+  {
+   "artifact_id": "b2-lsb_matching-0.1",
+   "explanation": "no structural anomalies found",
+   "flags": [],
+   "layer": "structural",
+   "payload_estimate": null,
+   "score": 0.0
+  },
+  {
+   "artifact_id": "b2-lsb_matching-0.2",
+   "explanation": "No pair equalisation (p=0.000 on first 5% of pixels).",
+   "flags": [],
+   "layer": "chi_square",
+   "payload_estimate": null,
+   "score": 0.0
+  },
+  {
+   "artifact_id": "b2-lsb_matching-0.2",
+   "explanation": "RS analysis estimates 20.1% of samples carry hidden bits (strongest channel 20.1%; threshold 8%).",
+   "flags": [
+    "lsb_payload_detected"
+   ],
+   "layer": "rs",
+   "payload_estimate": 0.2014,
+   "score": 0.6445
+  },
+  {
+   "artifact_id": "b2-lsb_matching-0.2",
+   "explanation": "Sample Pair Analysis estimates 20.0% of samples carry hidden bits (strongest channel 20.0%; threshold 8%).",
+   "flags": [
+    "lsb_payload_detected"
+   ],
+   "layer": "spa",
+   "payload_estimate": 0.1998,
+   "score": 0.6426
+  },
+  {
+   "artifact_id": "b2-lsb_matching-0.2",
+   "explanation": "no structural anomalies found",
+   "flags": [],
+   "layer": "structural",
+   "payload_estimate": null,
+   "score": 0.0
+  },
+  {
+   "artifact_id": "b2-lsb_matching-0.4",
+   "explanation": "No pair equalisation (p=0.000 on first 5% of pixels).",
+   "flags": [],
+   "layer": "chi_square",
+   "payload_estimate": null,
+   "score": 0.0
+  },
+  {
+   "artifact_id": "b2-lsb_matching-0.4",
+   "explanation": "RS analysis estimates 39.8% of samples carry hidden bits (strongest channel 39.8%; threshold 8%).",
+   "flags": [
+    "lsb_payload_detected"
+   ],
+   "layer": "rs",
+   "payload_estimate": 0.3981,
+   "score": 0.8787
+  },
+  {
+   "artifact_id": "b2-lsb_matching-0.4",
+   "explanation": "Sample Pair Analysis estimates 39.7% of samples carry hidden bits (strongest channel 39.7%; threshold 8%).",
+   "flags": [
+    "lsb_payload_detected"
+   ],
+   "layer": "spa",
+   "payload_estimate": 0.397,
+   "score": 0.8773
+  },
+  {
+   "artifact_id": "b2-lsb_matching-0.4",
+   "explanation": "no structural anomalies found",
+   "flags": [],
+   "layer": "structural",
+   "payload_estimate": null,
+   "score": 0.0
+  },
+  {
+   "artifact_id": "b2-lsb_replacement-0.1",
+   "explanation": "No pair equalisation (p=0.000 on first 5% of pixels).",
+   "flags": [],
+   "layer": "chi_square",
+   "payload_estimate": null,
+   "score": 0.0
+  },
+  {
+   "artifact_id": "b2-lsb_replacement-0.1",
+   "explanation": "RS analysis estimates 10.5% of samples carry hidden bits (strongest channel 10.5%; threshold 8%).",
+   "flags": [
+    "lsb_payload_detected"
+   ],
+   "layer": "rs",
+   "payload_estimate": 0.105,
+   "score": 0.5297
+  },
+  {
+   "artifact_id": "b2-lsb_replacement-0.1",
+   "explanation": "Sample Pair Analysis estimates 10.3% of samples carry hidden bits (strongest channel 10.3%; threshold 8%).",
+   "flags": [
+    "lsb_payload_detected"
+   ],
+   "layer": "spa",
+   "payload_estimate": 0.1031,
+   "score": 0.5275
+  },
+  {
+   "artifact_id": "b2-lsb_replacement-0.1",
+   "explanation": "no structural anomalies found",
+   "flags": [],
+   "layer": "structural",
+   "payload_estimate": null,
+   "score": 0.0
+  },
+  {
+   "artifact_id": "b2-lsb_replacement-0.2",
+   "explanation": "No pair equalisation (p=0.000 on first 5% of pixels).",
+   "flags": [],
+   "layer": "chi_square",
+   "payload_estimate": null,
+   "score": 0.0
+  },
+  {
+   "artifact_id": "b2-lsb_replacement-0.2",
+   "explanation": "RS analysis estimates 20.5% of samples carry hidden bits (strongest channel 20.5%; threshold 8%).",
+   "flags": [
+    "lsb_payload_detected"
+   ],
+   "layer": "rs",
+   "payload_estimate": 0.205,
+   "score": 0.6488
+  },
+  {
+   "artifact_id": "b2-lsb_replacement-0.2",
+   "explanation": "Sample Pair Analysis estimates 20.2% of samples carry hidden bits (strongest channel 20.2%; threshold 8%).",
+   "flags": [
+    "lsb_payload_detected"
+   ],
+   "layer": "spa",
+   "payload_estimate": 0.2024,
+   "score": 0.6457
+  },
+  {
+   "artifact_id": "b2-lsb_replacement-0.2",
+   "explanation": "no structural anomalies found",
+   "flags": [],
+   "layer": "structural",
+   "payload_estimate": null,
+   "score": 0.0
+  },
+  {
+   "artifact_id": "b2-lsb_replacement-0.4",
+   "explanation": "No pair equalisation (p=0.000 on first 5% of pixels).",
+   "flags": [],
+   "layer": "chi_square",
+   "payload_estimate": null,
+   "score": 0.0
+  },
+  {
+   "artifact_id": "b2-lsb_replacement-0.4",
+   "explanation": "RS analysis estimates 40.6% of samples carry hidden bits (strongest channel 40.6%; threshold 8%).",
+   "flags": [
+    "lsb_payload_detected"
+   ],
+   "layer": "rs",
+   "payload_estimate": 0.4055,
+   "score": 0.8875
+  },
+  {
+   "artifact_id": "b2-lsb_replacement-0.4",
+   "explanation": "Sample Pair Analysis estimates 40.2% of samples carry hidden bits (strongest channel 40.2%; threshold 8%).",
+   "flags": [
+    "lsb_payload_detected"
+   ],
+   "layer": "spa",
+   "payload_estimate": 0.4018,
+   "score": 0.8831
+  },
+  {
+   "artifact_id": "b2-lsb_replacement-0.4",
+   "explanation": "no structural anomalies found",
+   "flags": [],
+   "layer": "structural",
+   "payload_estimate": null,
+   "score": 0.0
+  },
+  {
+   "artifact_id": "b2-multibit_lsb-0.1",
+   "explanation": "No pair equalisation (p=0.000 on first 5% of pixels).",
+   "flags": [],
+   "layer": "chi_square",
+   "payload_estimate": null,
+   "score": 0.0
+  },
+  {
+   "artifact_id": "b2-multibit_lsb-0.1",
+   "explanation": "RS analysis estimates 6.9% of samples carry hidden bits (strongest channel 6.9%; threshold 8%).",
+   "flags": [],
+   "layer": "rs",
+   "payload_estimate": 0.0695,
+   "score": 0.4342
+  },
+  {
+   "artifact_id": "b2-multibit_lsb-0.1",
+   "explanation": "Sample Pair Analysis estimates 5.4% of samples carry hidden bits (strongest channel 5.4%; threshold 8%).",
+   "flags": [],
+   "layer": "spa",
+   "payload_estimate": 0.0541,
+   "score": 0.3379
+  },
+  {
+   "artifact_id": "b2-multibit_lsb-0.1",
+   "explanation": "no structural anomalies found",
+   "flags": [],
+   "layer": "structural",
+   "payload_estimate": null,
+   "score": 0.0
+  },
+  {
+   "artifact_id": "b2-multibit_lsb-0.2",
+   "explanation": "No pair equalisation (p=0.000 on first 5% of pixels).",
+   "flags": [],
+   "layer": "chi_square",
+   "payload_estimate": null,
+   "score": 0.0
+  },
+  {
+   "artifact_id": "b2-multibit_lsb-0.2",
+   "explanation": "RS analysis estimates 13.3% of samples carry hidden bits (strongest channel 13.3%; threshold 8%).",
+   "flags": [
+    "lsb_payload_detected"
+   ],
+   "layer": "rs",
+   "payload_estimate": 0.1328,
+   "score": 0.5628
+  },
+  {
+   "artifact_id": "b2-multibit_lsb-0.2",
+   "explanation": "Sample Pair Analysis estimates 10.6% of samples carry hidden bits (strongest channel 10.6%; threshold 8%).",
+   "flags": [
+    "lsb_payload_detected"
+   ],
+   "layer": "spa",
+   "payload_estimate": 0.1058,
+   "score": 0.5307
+  },
+  {
+   "artifact_id": "b2-multibit_lsb-0.2",
+   "explanation": "no structural anomalies found",
+   "flags": [],
+   "layer": "structural",
+   "payload_estimate": null,
+   "score": 0.0
+  },
+  {
+   "artifact_id": "b2-multibit_lsb-0.4",
+   "explanation": "No pair equalisation (p=0.000 on first 5% of pixels).",
+   "flags": [],
+   "layer": "chi_square",
+   "payload_estimate": null,
+   "score": 0.0
+  },
+  {
+   "artifact_id": "b2-multibit_lsb-0.4",
+   "explanation": "RS analysis estimates 26.0% of samples carry hidden bits (strongest channel 26.0%; threshold 8%).",
+   "flags": [
+    "lsb_payload_detected"
+   ],
+   "layer": "rs",
+   "payload_estimate": 0.2603,
+   "score": 0.7146
+  },
+  {
+   "artifact_id": "b2-multibit_lsb-0.4",
+   "explanation": "Sample Pair Analysis estimates 21.2% of samples carry hidden bits (strongest channel 21.2%; threshold 8%).",
+   "flags": [
+    "lsb_payload_detected"
+   ],
+   "layer": "spa",
+   "payload_estimate": 0.2122,
+   "score": 0.6573
+  },
+  {
+   "artifact_id": "b2-multibit_lsb-0.4",
+   "explanation": "no structural anomalies found",
+   "flags": [],
+   "layer": "structural",
+   "payload_estimate": null,
+   "score": 0.0
+  },
+  {
+   "artifact_id": "b2-post_iend",
+   "explanation": "No pair equalisation (p=0.000 on first 5% of pixels).",
+   "flags": [],
+   "layer": "chi_square",
+   "payload_estimate": null,
+   "score": 0.0
+  },
+  {
+   "artifact_id": "b2-post_iend",
+   "explanation": "RS analysis estimates 0.4% of samples carry hidden bits (strongest channel 0.4%; threshold 8%).",
+   "flags": [],
+   "layer": "rs",
+   "payload_estimate": 0.0043,
+   "score": 0.0266
+  },
+  {
+   "artifact_id": "b2-post_iend",
+   "explanation": "Sample Pair Analysis estimates 0.2% of samples carry hidden bits (strongest channel 0.2%; threshold 8%).",
+   "flags": [],
+   "layer": "spa",
+   "payload_estimate": 0.0024,
+   "score": 0.0148
+  },
+  {
+   "artifact_id": "b2-post_iend",
+   "explanation": "2,048 bytes found after IEND chunk",
+   "flags": [
+    "data_after_iend"
+   ],
+   "layer": "structural",
+   "payload_estimate": null,
+   "score": 1.0
+  },
+  {
+   "artifact_id": "b2-private_chunk",
+   "explanation": "No pair equalisation (p=0.000 on first 5% of pixels).",
+   "flags": [],
+   "layer": "chi_square",
+   "payload_estimate": null,
+   "score": 0.0
+  },
+  {
+   "artifact_id": "b2-private_chunk",
+   "explanation": "RS analysis estimates 0.4% of samples carry hidden bits (strongest channel 0.4%; threshold 8%).",
+   "flags": [],
+   "layer": "rs",
+   "payload_estimate": 0.0043,
+   "score": 0.0266
+  },
+  {
+   "artifact_id": "b2-private_chunk",
+   "explanation": "Sample Pair Analysis estimates 0.2% of samples carry hidden bits (strongest channel 0.2%; threshold 8%).",
+   "flags": [],
+   "layer": "spa",
+   "payload_estimate": 0.0024,
+   "score": 0.0148
+  },
+  {
+   "artifact_id": "b2-private_chunk",
+   "explanation": "private/ancillary chunk 'stEg' (2048 bytes) at byte 22100",
+   "flags": [
+    "private_chunk"
+   ],
+   "layer": "structural",
+   "payload_estimate": null,
+   "score": 1.0
+  },
+  {
+   "artifact_id": "capture-A-000001",
+   "explanation": "Pixel value pairs equalised (p=1.000 on first 5% of pixels); ~0% of image from the start affected.",
+   "flags": [
+    "lsb_pairs_equalised"
+   ],
+   "layer": "chi_square",
+   "payload_estimate": 0.0,
+   "score": 1.0
+  },
+  {
+   "artifact_id": "capture-A-000001",
+   "explanation": "RS analysis estimates 1.9% of samples carry hidden bits (strongest channel 10.3%; threshold 8%).",
+   "flags": [
+    "lsb_payload_detected"
+   ],
+   "layer": "rs",
+   "payload_estimate": 0.0188,
+   "score": 0.5274
+  },
+  {
+   "artifact_id": "capture-A-000001",
+   "explanation": "Sample Pair Analysis estimates 1.7% of samples carry hidden bits (strongest channel 3.4%; threshold 8%).",
+   "flags": [],
+   "layer": "spa",
+   "payload_estimate": 0.0167,
+   "score": 0.2102
+  },
+  {
+   "artifact_id": "capture-A-000001",
+   "explanation": "no structural anomalies found",
+   "flags": [],
+   "layer": "structural",
+   "payload_estimate": null,
+   "score": 0.0
+  },
+  {
+   "artifact_id": "capture-A-000002",
+   "explanation": "Pixel value pairs equalised (p=0.998 on first 5% of pixels); ~0% of image from the start affected.",
+   "flags": [
+    "lsb_pairs_equalised"
+   ],
+   "layer": "chi_square",
+   "payload_estimate": 0.0,
+   "score": 0.9835
+  },
+  {
+   "artifact_id": "capture-A-000002",
+   "explanation": "RS analysis estimates 44.0% of samples carry hidden bits (strongest channel 45.8%; threshold 8%).",
+   "flags": [
+    "lsb_payload_detected"
+   ],
+   "layer": "rs",
+   "payload_estimate": 0.4397,
+   "score": 0.9497
+  },
+  {
+   "artifact_id": "capture-A-000002",
+   "explanation": "Sample Pair Analysis estimates 43.4% of samples carry hidden bits (strongest channel 45.1%; threshold 8%).",
+   "flags": [
+    "lsb_payload_detected"
+   ],
+   "layer": "spa",
+   "payload_estimate": 0.434,
+   "score": 0.9413
+  },
+  {
+   "artifact_id": "capture-A-000002",
+   "explanation": "no structural anomalies found",
+   "flags": [],
+   "layer": "structural",
+   "payload_estimate": null,
+   "score": 0.0
+  },
+  {
+   "artifact_id": "capture-A-000003",
+   "explanation": "Pixel value pairs equalised (p=1.000 on first 5% of pixels); ~42% of image from the start affected. Overruled: RS/SPA estimate only 1.7%, typical of a naturally smooth histogram, not embedding.",
+   "flags": [
+    "lsb_pairs_equalised",
+    "overruled_by_rs_spa"
+   ],
+   "layer": "chi_square",
+   "payload_estimate": null,
+   "score": 0.25
+  },
+  {
+   "artifact_id": "capture-A-000003",
+   "explanation": "RS analysis estimates 0.0% of samples carry hidden bits (strongest channel 7.8%; threshold 8%).",
+   "flags": [],
+   "layer": "rs",
+   "payload_estimate": 0.0002,
+   "score": 0.4897
+  },
+  {
+   "artifact_id": "capture-A-000003",
+   "explanation": "Sample Pair Analysis estimates 3.4% of samples carry hidden bits (strongest channel 5.7%; threshold 8%).",
+   "flags": [],
+   "layer": "spa",
+   "payload_estimate": 0.0341,
+   "score": 0.359
+  },
+  {
+   "artifact_id": "capture-A-000003",
+   "explanation": "no structural anomalies found",
+   "flags": [],
+   "layer": "structural",
+   "payload_estimate": null,
+   "score": 0.0
+  },
+  {
+   "artifact_id": "capture-A-000004",
+   "explanation": "Pixel value pairs equalised (p=1.000 on first 5% of pixels); ~0% of image from the start affected.",
+   "flags": [
+    "lsb_pairs_equalised"
+   ],
+   "layer": "chi_square",
+   "payload_estimate": 0.0,
+   "score": 1.0
+  },
+  {
+   "artifact_id": "capture-A-000004",
+   "explanation": "RS analysis estimates 6.9% of samples carry hidden bits (strongest channel 8.8%; threshold 8%).",
+   "flags": [
+    "lsb_payload_detected"
+   ],
+   "layer": "rs",
+   "payload_estimate": 0.0695,
+   "score": 0.5099
+  },
+  {
+   "artifact_id": "capture-A-000004",
+   "explanation": "Sample Pair Analysis estimates 1.0% of samples carry hidden bits (strongest channel 3.0%; threshold 8%).",
+   "flags": [],
+   "layer": "spa",
+   "payload_estimate": 0.01,
+   "score": 0.1895
+  },
+  {
+   "artifact_id": "capture-A-000004",
+   "explanation": "2,048 bytes found after IEND chunk",
+   "flags": [
+    "data_after_iend"
+   ],
+   "layer": "structural",
+   "payload_estimate": null,
+   "score": 1.0
+  },
+  {
+   "artifact_id": "capture-A-000005",
+   "explanation": "Pixel value pairs equalised (p=0.999 on first 5% of pixels); ~0% of image from the start affected.",
+   "flags": [
+    "lsb_pairs_equalised"
+   ],
+   "layer": "chi_square",
+   "payload_estimate": 0.0,
+   "score": 0.9932
+  },
+  {
+   "artifact_id": "capture-A-000005",
+   "explanation": "RS analysis estimates 7.1% of samples carry hidden bits (strongest channel 13.5%; threshold 8%).",
+   "flags": [
+    "lsb_payload_detected"
+   ],
+   "layer": "rs",
+   "payload_estimate": 0.071,
+   "score": 0.5655
+  },
+  {
+   "artifact_id": "capture-A-000005",
+   "explanation": "Sample Pair Analysis estimates 4.8% of samples carry hidden bits (strongest channel 10.6%; threshold 8%).",
+   "flags": [
+    "lsb_payload_detected"
+   ],
+   "layer": "spa",
+   "payload_estimate": 0.0475,
+   "score": 0.5309
+  },
+  {
+   "artifact_id": "capture-A-000005",
+   "explanation": "no structural anomalies found",
+   "flags": [],
+   "layer": "structural",
+   "payload_estimate": null,
+   "score": 0.0
+  },
+  {
+   "artifact_id": "capture-A-000006",
+   "explanation": "Pixel value pairs equalised (p=1.000 on first 5% of pixels); ~0% of image from the start affected.",
+   "flags": [
+    "lsb_pairs_equalised"
+   ],
+   "layer": "chi_square",
+   "payload_estimate": 0.0,
+   "score": 1.0
+  },
+  {
+   "artifact_id": "capture-A-000006",
+   "explanation": "RS unreliable at near-100% payload; see SPA record.",
+   "flags": [
+    "unstable_near_full_payload"
+   ],
+   "layer": "rs",
+   "payload_estimate": null,
+   "score": 0.0
+  },
+  {
+   "artifact_id": "capture-A-000006",
+   "explanation": "Sample Pair Analysis estimates 79.5% of samples carry hidden bits (strongest channel 89.2%; threshold 8%).",
+   "flags": [
+    "lsb_payload_detected"
+   ],
+   "layer": "spa",
+   "payload_estimate": 0.7949,
+   "score": 1.0
+  },
+  {
+   "artifact_id": "capture-A-000006",
+   "explanation": "no structural anomalies found",
+   "flags": [],
+   "layer": "structural",
+   "payload_estimate": null,
+   "score": 0.0
+  },
+  {
+   "artifact_id": "capture-A-000007",
+   "explanation": "Pixel value pairs equalised (p=0.999 on first 5% of pixels); ~0% of image from the start affected.",
+   "flags": [
+    "lsb_pairs_equalised"
+   ],
+   "layer": "chi_square",
+   "payload_estimate": 0.0,
+   "score": 0.9905
+  },
+  {
+   "artifact_id": "capture-A-000007",
+   "explanation": "RS analysis estimates 0.6% of samples carry hidden bits (strongest channel 2.9%; threshold 8%).",
+   "flags": [],
+   "layer": "rs",
+   "payload_estimate": 0.0057,
+   "score": 0.1826
+  },
+  {
+   "artifact_id": "capture-A-000007",
+   "explanation": "Sample Pair Analysis estimates 1.5% of samples carry hidden bits (strongest channel 3.6%; threshold 8%).",
+   "flags": [],
+   "layer": "spa",
+   "payload_estimate": 0.0148,
+   "score": 0.2221
+  },
+  {
+   "artifact_id": "capture-A-000007",
+   "explanation": "no structural anomalies found",
+   "flags": [],
+   "layer": "structural",
+   "payload_estimate": null,
+   "score": 0.0
+  },
+  {
+   "artifact_id": "capture-A-000008",
+   "explanation": "Pixel value pairs equalised (p=0.997 on first 5% of pixels); ~0% of image from the start affected.",
+   "flags": [
+    "lsb_pairs_equalised"
+   ],
+   "layer": "chi_square",
+   "payload_estimate": 0.0,
+   "score": 0.9731
+  },
+  {
+   "artifact_id": "capture-A-000008",
+   "explanation": "RS analysis estimates 2.2% of samples carry hidden bits (strongest channel 6.5%; threshold 8%).",
+   "flags": [],
+   "layer": "rs",
+   "payload_estimate": 0.0221,
+   "score": 0.4041
+  },
+  {
+   "artifact_id": "capture-A-000008",
+   "explanation": "Sample Pair Analysis estimates 2.5% of samples carry hidden bits (strongest channel 4.0%; threshold 8%).",
+   "flags": [],
+   "layer": "spa",
+   "payload_estimate": 0.0251,
+   "score": 0.2503
+  },
+  {
+   "artifact_id": "capture-A-000008",
+   "explanation": "private/ancillary chunk 'stEg' (2048 bytes) at byte 24899",
+   "flags": [
+    "private_chunk"
+   ],
+   "layer": "structural",
+   "payload_estimate": null,
+   "score": 1.0
+  },
+  {
+   "artifact_id": "capture-A-000009",
+   "explanation": "Pixel value pairs equalised (p=1.000 on first 5% of pixels); ~42% of image from the start affected. Overruled: RS/SPA estimate only 5.7%, typical of a naturally smooth histogram, not embedding.",
+   "flags": [
+    "lsb_pairs_equalised",
+    "overruled_by_rs_spa"
+   ],
+   "layer": "chi_square",
+   "payload_estimate": null,
+   "score": 0.25
+  },
+  {
+   "artifact_id": "capture-A-000009",
+   "explanation": "RS analysis estimates 6.8% of samples carry hidden bits (strongest channel 9.2%; threshold 8%).",
+   "flags": [
+    "lsb_payload_detected"
+   ],
+   "layer": "rs",
+   "payload_estimate": 0.0679,
+   "score": 0.514
+  },
+  {
+   "artifact_id": "capture-A-000009",
+   "explanation": "Sample Pair Analysis estimates 4.7% of samples carry hidden bits (strongest channel 5.9%; threshold 8%).",
+   "flags": [],
+   "layer": "spa",
+   "payload_estimate": 0.0467,
+   "score": 0.3672
+  },
+  {
+   "artifact_id": "capture-A-000009",
+   "explanation": "no structural anomalies found",
+   "flags": [],
+   "layer": "structural",
+   "payload_estimate": null,
+   "score": 0.0
+  },
+  {
+   "artifact_id": "capture-A-000010",
+   "explanation": "Pixel value pairs equalised (p=0.999 on first 5% of pixels); ~0% of image from the start affected.",
+   "flags": [
+    "lsb_pairs_equalised"
+   ],
+   "layer": "chi_square",
+   "payload_estimate": 0.0,
+   "score": 0.9929
+  },
+  {
+   "artifact_id": "capture-A-000010",
+   "explanation": "RS analysis estimates 1.7% of samples carry hidden bits (strongest channel 6.2%; threshold 8%).",
+   "flags": [],
+   "layer": "rs",
+   "payload_estimate": 0.0171,
+   "score": 0.3848
+  },
+  {
+   "artifact_id": "capture-A-000010",
+   "explanation": "Sample Pair Analysis estimates 5.4% of samples carry hidden bits (strongest channel 7.3%; threshold 8%).",
+   "flags": [],
+   "layer": "spa",
+   "payload_estimate": 0.0545,
+   "score": 0.4577
+  },
+  {
+   "artifact_id": "capture-A-000010",
+   "explanation": "no structural anomalies found",
+   "flags": [],
+   "layer": "structural",
+   "payload_estimate": null,
+   "score": 0.0
+  }
+ ],
+ "triage": [
+  {
+   "artifact_id": "capture-A-000002",
+   "fired_layers": [
+    "chi_square",
+    "rs",
+    "spa"
+   ],
+   "held_layers": [],
+   "suspicion": 0.9918,
+   "tier": "high"
+  },
+  {
+   "artifact_id": "capture-A-000006",
+   "fired_layers": [
+    "chi_square",
+    "spa"
+   ],
+   "held_layers": [],
+   "suspicion": 0.97,
+   "tier": "high"
+  },
+  {
+   "artifact_id": "capture-A-000005",
+   "fired_layers": [
+    "chi_square",
+    "rs",
+    "spa"
+   ],
+   "held_layers": [],
+   "suspicion": 0.9415,
+   "tier": "high"
+  },
+  {
+   "artifact_id": "b1-lsb_replacement-0.4",
+   "fired_layers": [
+    "rs",
+    "spa"
+   ],
+   "held_layers": [],
+   "suspicion": 0.9392,
+   "tier": "high"
+  },
+  {
+   "artifact_id": "b2-lsb_replacement-0.4",
+   "fired_layers": [
+    "rs",
+    "spa"
+   ],
+   "held_layers": [],
+   "suspicion": 0.9387,
+   "tier": "high"
+  },
+  {
+   "artifact_id": "b1-lsb_matching-0.4",
+   "fired_layers": [
+    "rs",
+    "spa"
+   ],
+   "held_layers": [],
+   "suspicion": 0.9375,
+   "tier": "high"
+  },
+  {
+   "artifact_id": "b0-lsb_replacement-0.4",
+   "fired_layers": [
+    "rs",
+    "spa"
+   ],
+   "held_layers": [],
+   "suspicion": 0.9358,
+   "tier": "high"
+  },
+  {
+   "artifact_id": "b2-lsb_matching-0.4",
+   "fired_layers": [
+    "rs",
+    "spa"
+   ],
+   "held_layers": [],
+   "suspicion": 0.9356,
+   "tier": "high"
+  },
+  {
+   "artifact_id": "b0-lsb_matching-0.4",
+   "fired_layers": [
+    "rs",
+    "spa"
+   ],
+   "held_layers": [],
+   "suspicion": 0.9331,
+   "tier": "high"
+  },
+  {
+   "artifact_id": "b0-large_text_chunk",
+   "fired_layers": [
+    "structural"
+   ],
+   "held_layers": [],
+   "suspicion": 0.9,
+   "tier": "high"
+  },
+  {
+   "artifact_id": "b0-post_iend",
+   "fired_layers": [
+    "structural"
+   ],
+   "held_layers": [],
+   "suspicion": 0.9,
+   "tier": "high"
+  },
+  {
+   "artifact_id": "b0-private_chunk",
+   "fired_layers": [
+    "structural"
+   ],
+   "held_layers": [],
+   "suspicion": 0.9,
+   "tier": "high"
+  },
+  {
+   "artifact_id": "b1-large_text_chunk",
+   "fired_layers": [
+    "structural"
+   ],
+   "held_layers": [],
+   "suspicion": 0.9,
+   "tier": "high"
+  },
+  {
+   "artifact_id": "b1-post_iend",
+   "fired_layers": [
+    "structural"
+   ],
+   "held_layers": [],
+   "suspicion": 0.9,
+   "tier": "high"
+  },
+  {
+   "artifact_id": "b1-private_chunk",
+   "fired_layers": [
+    "structural"
+   ],
+   "held_layers": [],
+   "suspicion": 0.9,
+   "tier": "high"
+  },
+  {
+   "artifact_id": "b2-large_text_chunk",
+   "fired_layers": [
+    "structural"
+   ],
+   "held_layers": [],
+   "suspicion": 0.9,
+   "tier": "high"
+  },
+  {
+   "artifact_id": "b2-post_iend",
+   "fired_layers": [
+    "structural"
+   ],
+   "held_layers": [],
+   "suspicion": 0.9,
+   "tier": "high"
+  },
+  {
+   "artifact_id": "b2-private_chunk",
+   "fired_layers": [
+    "structural"
+   ],
+   "held_layers": [],
+   "suspicion": 0.9,
+   "tier": "high"
+  },
+  {
+   "artifact_id": "capture-A-000004",
+   "fired_layers": [
+    "chi_square",
+    "rs",
+    "structural"
+   ],
+   "held_layers": [],
+   "suspicion": 0.9,
+   "tier": "high"
+  },
+  {
+   "artifact_id": "capture-A-000008",
+   "fired_layers": [
+    "structural"
+   ],
+   "held_layers": [
+    "chi_square"
+   ],
+   "suspicion": 0.9,
+   "tier": "high"
+  },
+  {
+   "artifact_id": "capture-A-000001",
+   "fired_layers": [
+    "chi_square",
+    "rs"
+   ],
+   "held_layers": [],
+   "suspicion": 0.8897,
+   "tier": "high"
+  },
+  {
+   "artifact_id": "b2-multibit_lsb-0.4",
+   "fired_layers": [
+    "rs",
+    "spa"
+   ],
+   "held_layers": [],
+   "suspicion": 0.8268,
+   "tier": "high"
+  },
+  {
+   "artifact_id": "b1-multibit_lsb-0.4",
+   "fired_layers": [
+    "rs",
+    "spa"
+   ],
+   "held_layers": [],
+   "suspicion": 0.826,
+   "tier": "high"
+  },
+  {
+   "artifact_id": "b0-multibit_lsb-0.4",
+   "fired_layers": [
+    "rs",
+    "spa"
+   ],
+   "held_layers": [],
+   "suspicion": 0.8203,
+   "tier": "high"
+  },
+  {
+   "artifact_id": "b2-lsb_replacement-0.2",
+   "fired_layers": [
+    "rs",
+    "spa"
+   ],
+   "held_layers": [],
+   "suspicion": 0.7976,
+   "tier": "high"
+  },
+  {
+   "artifact_id": "b1-lsb_replacement-0.2",
+   "fired_layers": [
+    "rs",
+    "spa"
+   ],
+   "held_layers": [],
+   "suspicion": 0.7971,
+   "tier": "high"
+  },
+  {
+   "artifact_id": "b1-lsb_matching-0.2",
+   "fired_layers": [
+    "rs",
+    "spa"
+   ],
+   "held_layers": [],
+   "suspicion": 0.7954,
+   "tier": "high"
+  },
+  {
+   "artifact_id": "b2-lsb_matching-0.2",
+   "fired_layers": [
+    "rs",
+    "spa"
+   ],
+   "held_layers": [],
+   "suspicion": 0.7948,
+   "tier": "high"
+  },
+  {
+   "artifact_id": "b0-lsb_replacement-0.2",
+   "fired_layers": [
+    "rs",
+    "spa"
+   ],
+   "held_layers": [],
+   "suspicion": 0.7939,
+   "tier": "high"
+  },
+  {
+   "artifact_id": "b0-lsb_matching-0.2",
+   "fired_layers": [
+    "rs",
+    "spa"
+   ],
+   "held_layers": [],
+   "suspicion": 0.7917,
+   "tier": "high"
+  },
+  {
+   "artifact_id": "b2-multibit_lsb-0.2",
+   "fired_layers": [
+    "rs",
+    "spa"
+   ],
+   "held_layers": [],
+   "suspicion": 0.7137,
+   "tier": "high"
+  },
+  {
+   "artifact_id": "b1-multibit_lsb-0.2",
+   "fired_layers": [
+    "rs",
+    "spa"
+   ],
+   "held_layers": [],
+   "suspicion": 0.7128,
+   "tier": "high"
+  },
+  {
+   "artifact_id": "b0-multibit_lsb-0.2",
+   "fired_layers": [
+    "rs",
+    "spa"
+   ],
+   "held_layers": [],
+   "suspicion": 0.7068,
+   "tier": "high"
+  },
+  {
+   "artifact_id": "b2-lsb_replacement-0.1",
+   "fired_layers": [
+    "rs",
+    "spa"
+   ],
+   "held_layers": [],
+   "suspicion": 0.6967,
+   "tier": "medium"
+  },
+  {
+   "artifact_id": "b1-lsb_replacement-0.1",
+   "fired_layers": [
+    "rs",
+    "spa"
+   ],
+   "held_layers": [],
+   "suspicion": 0.6952,
+   "tier": "medium"
+  },
+  {
+   "artifact_id": "b2-lsb_matching-0.1",
+   "fired_layers": [
+    "rs",
+    "spa"
+   ],
+   "held_layers": [],
+   "suspicion": 0.695,
+   "tier": "medium"
+  },
+  {
+   "artifact_id": "b1-lsb_matching-0.1",
+   "fired_layers": [
+    "rs",
+    "spa"
+   ],
+   "held_layers": [],
+   "suspicion": 0.6943,
+   "tier": "medium"
+  },
+  {
+   "artifact_id": "b0-lsb_replacement-0.1",
+   "fired_layers": [
+    "rs",
+    "spa"
+   ],
+   "held_layers": [],
+   "suspicion": 0.6928,
+   "tier": "medium"
+  },
+  {
+   "artifact_id": "b0-lsb_matching-0.1",
+   "fired_layers": [
+    "rs",
+    "spa"
+   ],
+   "held_layers": [],
+   "suspicion": 0.6911,
+   "tier": "medium"
+  },
+  {
+   "artifact_id": "capture-A-000009",
+   "fired_layers": [
+    "rs"
+   ],
+   "held_layers": [],
+   "suspicion": 0.4369,
+   "tier": "medium"
+  },
+  {
+   "artifact_id": "capture-A-000003",
+   "fired_layers": [],
+   "held_layers": [],
+   "suspicion": 0.3297,
+   "tier": "low"
+  },
+  {
+   "artifact_id": "capture-A-000007",
+   "fired_layers": [],
+   "held_layers": [
+    "chi_square"
+   ],
+   "suspicion": 0.3105,
+   "tier": "low"
+  },
+  {
+   "artifact_id": "capture-A-000010",
+   "fired_layers": [],
+   "held_layers": [
+    "chi_square"
+   ],
+   "suspicion": 0.3105,
+   "tier": "low"
+  },
+  {
+   "artifact_id": "b2-multibit_lsb-0.1",
+   "fired_layers": [],
+   "held_layers": [],
+   "suspicion": 0.2923,
+   "tier": "low"
+  },
+  {
+   "artifact_id": "b1-multibit_lsb-0.1",
+   "fired_layers": [],
+   "held_layers": [],
+   "suspicion": 0.2811,
+   "tier": "low"
+  },
+  {
+   "artifact_id": "b0-multibit_lsb-0.1",
+   "fired_layers": [],
+   "held_layers": [],
+   "suspicion": 0.256,
+   "tier": "low"
+  },
+  {
+   "artifact_id": "b2-cover",
+   "fired_layers": [],
+   "held_layers": [],
+   "suspicion": 0.0179,
+   "tier": "low"
+  },
+  {
+   "artifact_id": "b1-cover",
+   "fired_layers": [],
+   "held_layers": [],
+   "suspicion": 0.0122,
+   "tier": "low"
+  },
+  {
+   "artifact_id": "b0-cover",
+   "fired_layers": [],
+   "held_layers": [],
+   "suspicion": 0.0092,
+   "tier": "low"
+  }
+ ]
+}

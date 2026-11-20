@@ -29,6 +29,8 @@ import json
 from pathlib import Path
 
 from netsteg.detection import classical, structural
+from netsteg.detection.pixels import FREE_PIXELS, MAX_PIXELS, png_pixels
+from netsteg.detection.tiles import tiled_detections
 from netsteg.extraction.artifacts import extract_pngs
 from netsteg.reporter import TriageReporter
 from netsteg.scoring.fusion import fuse, write_triage
@@ -72,8 +74,25 @@ def detect_one(path: str | Path, artifact_id: str, ml=None,
         except Exception as exc:
             errors.append(f"{artifact_id} {label}: {exc}")
 
+    pixel_groups = [g for g in groups if g == "classical" or (g == "ml" and ml is not None)]
+    try:
+        with open(path, "rb") as f:
+            pixels = png_pixels(f.read(26)) or 0
+    except OSError:
+        pixels = 0                                # unreadable: each layer reports it as before
+    tiled = bool(pixel_groups) and pixels > FREE_PIXELS
     if "structural" in groups:
         run(lambda: structural.validate_png(path, artifact_id), "structural")
+    if tiled:
+        # Large image: the pixel layers run on up to 16 512x512 tiles (never resized); see
+        # detection.tiles. Over Pillow's limit it cannot be decoded at all: the structural
+        # layer reports it as a pixel bomb, which counts as at least Medium.
+        if pixels > MAX_PIXELS:
+            errors.append(f"{artifact_id}: {pixels:,} pixels is over the {MAX_PIXELS:,}-pixel limit; "
+                          "pixel layers not run (structural finding: pixel bomb)")
+        else:
+            run(lambda: tiled_detections(path, artifact_id, pixel_groups, ml), "tiled pixel layers")
+        return records, errors
     if "classical" in groups:
         run(lambda: classical.detection_results(path, artifact_id), "classical")
     if ml is not None and "ml" in groups:
@@ -106,7 +125,9 @@ def report_details(artifacts, detections, triage, op_model=None, out_dir=None) -
             layer = d["layer"]
             layers.append({"layer": layer, "score": d.get("score"), "flags": d.get("flags") or [],
                            "explanation": d.get("explanation", ""),
-                           "threshold": None if layer == "structural" else thresholds.get(layer, fire_default),
+                           # a tiled (large-image) score is already on the fire-point scale
+                           "threshold": None if layer == "structural" else
+                           fire_default if "tile_median" in d else thresholds.get(layer, fire_default),
                            "fired": layer in fired.get(aid, set()),
                            "held": layer in held.get(aid, set())})
         v = a.get("validation") or {}

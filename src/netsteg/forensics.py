@@ -28,6 +28,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
+from netsteg.detection.pixels import check_file
 from netsteg.detection.structural import (BENIGN_PRIVATE_CHUNKS, C2PA_CHUNK, is_c2pa_manifest, KNOWN_CHUNKS, TEXT_CHUNK_WARN_SIZE,
                                           TEXT_CHUNKS)
 
@@ -181,6 +182,7 @@ def anatomy(data: bytes) -> dict:
 
 # ---------------------------------------------------------------- pixels
 def _channels(path) -> tuple[list[str], np.ndarray]:
+    check_file(path)                              # a pixel bomb is refused before it is decoded
     with Image.open(path) as im:
         if im.mode in ("L", "LA", "1", "I", "I;16"):
             return ["Grey"], np.asarray(im.convert("L"))[..., None]

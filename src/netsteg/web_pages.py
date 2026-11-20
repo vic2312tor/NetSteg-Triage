@@ -519,6 +519,7 @@ pre.hex .o { color:var(--muted); } pre.hex .a { color:var(--accent); }
 .reason.moderate .strength, .reason.held .strength { background:rgb(var(--med-rgb) / .14); color:var(--med-text); }
 .reason.supporting .strength { background:rgb(var(--accent-rgb) / .14); color:var(--accent); }
 .reason.none .strength { background:rgb(var(--low-rgb) / .12); color:var(--low-text); }
+.reason.info .strength { background:rgb(var(--accent-rgb) / .10); color:var(--accent); }
 .reason.none b, .reason.not-run b { font-weight:600; color:var(--text-2); }
 .calc { padding:.9rem 1rem; } .calc p { margin:.2rem 0 .7rem; } .tablewrap { overflow-x:auto; }
 .formula { background:var(--surface-2); border:1px solid var(--border); border-radius:6px; padding:.55rem .75rem; font-size:.85rem; overflow-x:auto; }
@@ -616,9 +617,9 @@ textarea { width:100%; min-height:64px; background:var(--surface-2); color:var(-
 
     <div class="box"><h3><span>Why: the evidence, strongest first</span></h3>
       <ol class="reasons">
-      {% for order in ['decisive', 'strong', 'moderate', 'supporting', 'held', 'none', 'not-run'] %}{% for f in V.findings if f.strength == order %}
+      {% for order in ['decisive', 'strong', 'moderate', 'supporting', 'held', 'info', 'none', 'not-run'] %}{% for f in V.findings if f.strength == order %}
         <li class="reason {{ f.strength }}">
-          <span class="strength">{{ {'decisive': 'Decisive', 'strong': 'Strong', 'moderate': 'Moderate', 'supporting': 'Supporting', 'held': 'Held', 'none': 'Nothing found', 'not-run': 'Not run'}[f.strength] }}</span>
+          <span class="strength">{{ {'decisive': 'Decisive', 'strong': 'Strong', 'moderate': 'Moderate', 'supporting': 'Supporting', 'held': 'Held', 'info': 'How it was analysed', 'none': 'Nothing found', 'not-run': 'Not run'}[f.strength] }}</span>
           <div><b>{{ f.title }}</b>{% if f.body %}<p>{{ f.body }}</p>{% endif %}</div>
         </li>
       {% endfor %}{% endfor %}
