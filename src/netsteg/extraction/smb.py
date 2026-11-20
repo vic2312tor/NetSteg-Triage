@@ -16,12 +16,20 @@ offset, with a 64-byte SMB2 header in front of every slice. To recover a file th
 A file is "complete" when its slices cover it from byte 0 with no hole (and, for
 reads, reach the size the server reported). Anything less is "truncated".
 
+Offsets and lengths are hostile input. Slices are placed by interval, so memory
+follows the bytes carried, never the offsets claimed (a slice "at" 2^62 used to
+size a buffer). A field that points outside its own message (READ DataLength,
+WRITE DataOffset, a chained NextCommand) or an offset past 2^63 - 1 is recorded as
+"malformed SMB2 message (possible evasion)" and that slice is not used; a message
+cut short by the end of the capture is not evasion and still gives what it carries.
+
 Not handled: encrypted SMB3 sessions (transform header) and compressed messages
 are noted on the artifacts of that session, never guessed at; the legacy SMB1
 dialect is skipped.
 """
 from __future__ import annotations
 
+import bisect
 import struct
 from dataclasses import dataclass, field
 
@@ -40,6 +48,10 @@ STATUS_PENDING = 0x00000103
 STATUS_BUFFER_OVERFLOW = 0x80000005
 RELATED_FILE_ID = b"\xff" * 16          # "the file opened earlier in this chained request"
 HEADER_LEN = 64
+READ_DATA_MIN = HEADER_LEN + 16          # READ response data starts after its 16-byte structure
+WRITE_DATA_MIN = HEADER_LEN + 48         # WRITE request data starts after its 48-byte structure
+MAX_FILE_END = (1 << 63) - 1             # largest file offset a client or server can use
+MESSAGE_FINDING = "malformed SMB2 message (possible evasion)"
 
 
 @dataclass
@@ -65,6 +77,7 @@ class _Message:
     message_id: int
     body: bytes               # the command structure, without the 64-byte header
     raw: bytes                # header + body: offsets inside SMB2 structures count from here
+    cut: bool = False         # the capture ends inside this message's transport frame
 
 
 @dataclass
@@ -85,8 +98,11 @@ def looks_like_smb(s: Stream) -> bool:
     return False
 
 
-def _messages(data: bytes) -> tuple[list[_Message], set]:
-    """Split one direction of a session into SMB2 messages. Returns (messages, notes)."""
+def _messages(data: bytes, report=lambda detail: None) -> tuple[list[_Message], set]:
+    """Split one direction of a session into SMB2 messages. Returns (messages, notes).
+
+    ``report(detail)`` is called for a chain link (NextCommand) that points outside its frame.
+    """
     out, notes, pos = [], set(), 0
     while pos + 4 <= len(data):
         if data[pos] != 0:                              # not a session message: lost framing
@@ -95,7 +111,8 @@ def _messages(data: bytes) -> tuple[list[_Message], set]:
         length = int.from_bytes(data[pos + 1: pos + 4], "big")
         packet = data[pos + 4: pos + 4 + length]
         pos += 4 + length
-        if len(packet) < length:
+        cut = len(packet) < length
+        if cut:
             notes.add("capture ends inside an SMB message")
         magic = packet[:4]
         if magic == ENCRYPTED_MAGIC:
@@ -113,9 +130,14 @@ def _messages(data: bytes) -> tuple[list[_Message], set]:
             head = packet[off: off + HEADER_LEN]
             status, command = struct.unpack_from("<IH", head, 8)
             flags, next_command, message_id = struct.unpack_from("<IIQ", head, 16)
+            if next_command and not cut and (next_command < HEADER_LEN or next_command % 8
+                                              or off + next_command + HEADER_LEN > len(packet)):
+                report(f"NextCommand {next_command} of message {message_id} does not point to another "
+                       f"message inside its {len(packet)}-byte frame; the rest of the chain is skipped")
+                break
             end = off + next_command if next_command else len(packet)
             raw = packet[off:end]
-            out.append(_Message(command, status, flags, message_id, raw[HEADER_LEN:], raw))
+            out.append(_Message(command, status, flags, message_id, raw[HEADER_LEN:], raw, cut))
             if not next_command:
                 break
             off += next_command
@@ -132,43 +154,73 @@ def _create_name(m: _Message) -> str | None:
 
 
 def _assemble(chunks: list) -> tuple[bytes, bool, int]:
-    """Place slices by offset, first-seen bytes win. Returns (bytes from 0, has_hole, highest_end)."""
+    """Place slices by offset, first-seen bytes win. Returns (bytes from 0, has_hole, highest_end).
+
+    Works on intervals, not on a buffer as long as the highest offset: a slice that
+    claims to sit at 2^62 costs what it carries, not 4 EB.
+    """
     if not chunks:
         return b"", False, 0
     end = max(off + len(d) for off, d in chunks)
-    buf, have = bytearray(end), bytearray(end)
+    starts: list[int] = []                              # covered ranges [starts[i], ends[i]), sorted, disjoint
+    ends: list[int] = []
+    pieces = []
     for off, d in chunks:                               # arrival order: keep what we saw first
-        for i in range(len(d)):
-            if not have[off + i]:
-                buf[off + i] = d[i]
-                have[off + i] = 1
-    first_hole = have.find(0)
-    if first_hole < 0:
-        return bytes(buf), False, end
-    return bytes(buf[:first_hole]), True, end
-
-
-def _fast_assemble(chunks: list) -> tuple[bytes, bool, int]:
-    """Same result as _assemble, without a per-byte loop when slices do not overlap."""
-    ordered = sorted(chunks, key=lambda c: c[0])
+        lo, hi = off, off + len(d)
+        if lo >= hi:
+            continue
+        i, pos = bisect.bisect_right(ends, lo), lo
+        while pos < hi:                                 # the parts of [lo, hi) not yet covered
+            if i < len(starts) and starts[i] <= pos:
+                pos = ends[i]
+                i += 1
+                continue
+            stop = min(hi, starts[i]) if i < len(starts) else hi
+            pieces.append((pos, d[pos - off:stop - off]))
+            pos = stop
+        j, k = bisect.bisect_left(ends, lo), bisect.bisect_right(starts, hi)
+        starts[j:k] = [min(lo, starts[j]) if j < k else lo]
+        ends[j:k] = [max(hi, ends[k - 1]) if j < k else hi]
     pos, parts = 0, []
-    for off, d in ordered:
-        if off < pos:                                   # overlap: fall back to the careful path
-            return _assemble(chunks)
-        if off > pos:
+    for off, d in sorted(pieces, key=lambda p: p[0]):
+        if off != pos:
             break
         parts.append(d)
         pos += len(d)
-    end = max(off + len(d) for off, d in chunks)
     return b"".join(parts), pos < end, end
 
 
-def extract_smb(s: Stream) -> list[SmbObject]:
-    """Return every file read from or written to a share in this SMB2/3 session."""
+def extract_smb(s: Stream, findings: list | None = None) -> list[SmbObject]:
+    """Return every file read from or written to a share in this SMB2/3 session.
+
+    Malformed offsets and lengths are appended to ``findings`` and their slices skipped.
+    """
     if not looks_like_smb(s):
         return []
-    requests, req_notes = _messages(s.c2s.data)
-    responses, resp_notes = _messages(s.s2c.data)
+
+    def report(direction: str, detail: str) -> None:
+        if findings is not None:
+            f = {"stream_id": s.stream_id, "protocol": "smb", "direction": direction,
+                 "note": f"{MESSAGE_FINDING}: {detail}"}
+            if f not in findings:
+                findings.append(f)
+
+    def usable(m: _Message, direction: str, what: str, data_off: int, length: int, minimum: int,
+               offset: int) -> bool:
+        """Whether a READ/WRITE slice can be trusted; reports why not."""
+        if length and not m.cut and (data_off < minimum or data_off + length > len(m.raw)):
+            field_name = "DataLength" if what == "READ response" else "DataOffset"
+            report(direction, f"{what} {m.message_id}: {field_name} gives bytes {data_off}-{data_off + length} "
+                              f"of a {len(m.raw)}-byte message; slice not used")
+            return False
+        if offset + length > MAX_FILE_END:
+            report(direction, f"{what} {m.message_id}: file offset {offset} + {length} is past the largest "
+                              "possible file; slice not used")
+            return False
+        return True
+
+    requests, req_notes = _messages(s.c2s.data, lambda d: report("c2s", d))
+    responses, resp_notes = _messages(s.s2c.data, lambda d: report("s2c", d))
     notes = sorted(req_notes | resp_notes)
     if not s.c2s.complete or not s.s2c.complete:
         notes.append("TCP stream has missing bytes; SMB messages after the gap were not parsed")
@@ -192,7 +244,8 @@ def extract_smb(s: Stream) -> list[SmbObject]:
             pending_reads[m.message_id] = (m.body[16:32], offset)
         elif m.command == CMD_WRITE and len(m.body) >= 32:
             data_off, length, offset = struct.unpack_from("<HIQ", m.body, 2)
-            writes.append((m.message_id, m.body[16:32], offset, m.raw[data_off: data_off + length]))
+            if usable(m, "c2s", "WRITE request", data_off, length, WRITE_DATA_MIN, offset):
+                writes.append((m.message_id, m.body[16:32], offset, m.raw[data_off: data_off + length]))
         elif m.command == CMD_CLOSE and len(m.body) >= 24:
             closes[m.message_id] = m.body[8:24]
         if m.command in (CMD_READ, CMD_WRITE, CMD_CLOSE) and last_create is not None:
@@ -241,6 +294,8 @@ def extract_smb(s: Stream) -> list[SmbObject]:
                 data_off = m.body[2]
                 length, = struct.unpack_from("<I", m.body, 4)
                 fid, off = pending_reads[mid]
+                if not usable(m, "s2c", "READ response", data_off, length, READ_DATA_MIN, off):
+                    continue
                 h = handle_for(mid, fid)
                 if h is not None:
                     h.read.append((off, m.raw[data_off: data_off + length]))
@@ -250,7 +305,7 @@ def extract_smb(s: Stream) -> list[SmbObject]:
         for operation, chunks in (("read", h.read), ("write", h.written)):
             if not chunks:
                 continue
-            body, hole, end = _fast_assemble(chunks)
+            body, hole, end = _assemble(chunks)
             why = list(notes)
             status = "complete"
             if hole or len(body) < end:

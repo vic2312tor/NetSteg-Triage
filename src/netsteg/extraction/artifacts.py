@@ -130,7 +130,7 @@ def extract_pngs(pcap: str | Path, out_dir: str | Path, pcap_sha256: str | None 
                       "stream_gaps": obj.stream_gaps, "stream_conflicts": obj.stream_conflicts})
             records.append(r)
         if "smb" in protocols:
-            for obj in extract_smb(s):
+            for obj in extract_smb(s, notes):
                 if not is_png(obj.body):
                     continue
                 aid, path = save(obj.body)
