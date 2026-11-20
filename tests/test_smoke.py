@@ -3,11 +3,36 @@ from netsteg.cli import main
 from netsteg.extraction.png import PNG_SIGNATURE, is_png, sha256_hex
 
 
-def test_version():
+def test_version_agrees_everywhere(capsys):
+    """pyproject, netsteg.__version__, `netsteg --version`, the portal footer, releases.py,
+    the top CHANGELOG entry and the README badge all name the same version."""
     import re
     from pathlib import Path
-    pyproject = (Path(__file__).resolve().parents[1] / "pyproject.toml").read_text()
-    assert re.search(r'^version = "([^"]+)"', pyproject, re.M).group(1) == __version__   # one version everywhere
+
+    import pytest
+
+    from netsteg import releases
+    from netsteg import web_pages as wp
+
+    root = Path(__file__).resolve().parents[1]
+    pyproject = re.search(r'^version = "([^"]+)"', (root / "pyproject.toml").read_text(), re.M).group(1)
+    assert pyproject == __version__
+
+    with pytest.raises(SystemExit):
+        main(["--version"])
+    assert capsys.readouterr().out.strip() == f"netsteg {__version__}"
+
+    footer = wp.render(wp._FOOTER, version=__version__)
+    assert f"NetSteg-Triage · v{__version__}</span>" in footer
+
+    entry = releases.RELEASES[0]
+    assert entry["version"] == __version__ and releases.current() is entry
+    assert entry["status"] == "released" and entry["tag"] == f"v{__version__}"
+    assert releases.latest_release() is entry
+
+    changelog = re.search(r"^## (\S+)", (root / "CHANGELOG.md").read_text(), re.M).group(1)
+    assert changelog == __version__
+    assert f"badge/version-{__version__}-" in (root / "README.md").read_text()
 
 
 def test_png_signature():

@@ -16,12 +16,13 @@ from netsteg import __version__
 REPO = "vic2312tor/NetSteg-Triage"
 
 RELEASES = [
-    {"version": "1.0.0", "tag": None, "date": "2026-11-30", "status": "planned", "name": "Capstone submission",
+    {"version": "1.0.0", "tag": "v1.0.0", "date": "2026-11-20", "status": "released", "name": "Capstone submission",
      "highlights": ["Final evaluation on BOSSbase and RAISE for RQ1–RQ5, with confidence intervals",
                     "Single-layer vs fused comparison at 1% false alarms (RQ3)",
                     "Review-effort simulation at 1:100 and 1:1,000 prevalence (RQ5)",
-                    "Final report, slides and a reproducible results bundle",
-                    "Hardened against hostile captures, files and web pages (findings and fixes in SECURITY.md)"]},
+                    "Scan JPEG, BMP, GIF, TIFF and WebP as well as PNG",
+                    "Hardened against hostile captures, files and web pages (findings and fixes in SECURITY.md)",
+                    "MIT licence"]},
     {"version": "0.10.0", "tag": "v0.10.0", "date": "2026-11-15", "status": "released", "name": "Investigation suite",
      "highlights": ["Verdict tab: one explained decision from all layers, with MITRE ATT&CK mapping",
                     "Visual and Payload tabs: file anatomy, bit planes, carved hidden files with hex view and download",
