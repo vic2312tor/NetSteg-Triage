@@ -4,9 +4,9 @@ About 1 MB of gzip or deflate expands to 1 GiB of zeros. ``gzip.decompress`` and
 ``zlib.decompress`` have no output limit, so extraction tried to hold the whole
 expansion (twice, while joining): over the memory ceiling on Linux, gigabytes
 anywhere else. A body may now expand to at most 100 times its compressed size
-(1 MB minimum, 64 MB maximum); past that it is kept as received (compressed),
-marked corrupt, and the stream carries the finding
-"decompression bomb (possible evasion)".
+(1 MB minimum, 64 MB maximum); past that, decompression stops at the cap, the part
+already decoded is kept (marked corrupt, "decompression stopped at N MB"), and the
+stream carries the finding "decompression bomb (possible evasion)".
 
 The bombs are built in the test, about 1 MB each, and never committed.
 """
@@ -95,3 +95,82 @@ def test_ordinary_compressible_text_is_not_a_bomb(tmp_path):
     text = json.dumps([{"id": i, "status": "ok", "tags": ["a", "b"]} for i in range(60000)]).encode()
     res = run(tmp_path, GET, response(gzip.compress(text), "gzip"))
     assert not any(FINDING in n["note"] for n in res["notes"]), res["notes"]
+
+
+# --- Inflate up to the cap and keep what came out (prompt 6, bug A) ---------------------
+#
+# Before: a body over the limit was kept *compressed*, so an image placed at the start of a
+# bomb (PNG, then a gigabyte of zeros) was never seen by anything; stacked codings
+# ("gzip, gzip") and a gzip transfer coding were not decoded at all. Now every coding is
+# reversed in order, each layer inflated up to the same cap, and a body that reaches the cap
+# keeps what decoded so far with the note "decompression stopped at N MB".
+
+HIDDEN = png(9, 7)
+STOPPED = "decompression stopped at"
+
+
+def stream_gzip(prefix: bytes, zeros: int = GIB, wbits: int = 31) -> bytes:
+    co = zlib.compressobj(9, zlib.DEFLATED, wbits)
+    block = bytes(1 << 20)
+    return co.compress(prefix) + b"".join(co.compress(block) for _ in range(zeros >> 20)) + co.flush()
+
+
+@pytest.fixture(scope="module")
+def png_then_bomb():
+    return stream_gzip(HIDDEN)
+
+
+def http_records(res):
+    return [r for r in res["records"] if r["discovered_by"] == "http"]
+
+
+def assert_stopped_and_hidden_found(res, tmp_path):
+    # The artifact is the decoded part: the PNG followed by zeros up to the cap (data after
+    # IEND, which the structural layer flags), saved as received and marked corrupt.
+    assert_bomb_reported(res, "gzip")
+    stopped = [r for r in http_records(res) if STOPPED in (r["note"] or "")]
+    assert stopped and all(r["status"] == "corrupt" for r in stopped), res["records"]
+    heads = [p.read_bytes()[:len(HIDDEN)] for p in (tmp_path / "out" / "artifacts").glob("A-*.png")]
+    assert HIDDEN in heads, "the PNG at the start of the bomb was not recovered"
+
+
+def test_image_before_a_gzip_bomb_is_recovered(tmp_path, png_then_bomb):
+    assert_stopped_and_hidden_found(run(tmp_path, GET, response(png_then_bomb, "gzip")), tmp_path)
+
+
+def test_image_before_a_bomb_in_chunked_gzip_response(tmp_path, png_then_bomb):
+    body = png_then_bomb
+    chunks = b"".join(b"%x\r\n" % len(body[i:i + 65536]) + body[i:i + 65536] + b"\r\n"
+                      for i in range(0, len(body), 65536))
+    s2c = (b"HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nContent-Encoding: gzip\r\n"
+           b"Transfer-Encoding: chunked\r\n\r\n" + chunks + b"0\r\n\r\n")
+    assert_stopped_and_hidden_found(run(tmp_path, GET, s2c), tmp_path)
+
+
+def test_stacked_gzip_codings_are_all_reversed(tmp_path):
+    # "gzip, gzip": applied in that order, so removed in reverse. Was "unsupported content coding".
+    res = run(tmp_path, GET, response(gzip.compress(gzip.compress(HIDDEN)), "gzip, gzip"))
+    assert hashlib.sha256(HIDDEN).hexdigest() in {r["sha256"] for r in http_records(res)}, res["records"]
+
+
+def test_gzip_transfer_coding_is_reversed(tmp_path):
+    # Transfer-Encoding: gzip, chunked is legal HTTP/1.1; the gzip layer was left on.
+    body = gzip.compress(HIDDEN)
+    s2c = (b"HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nTransfer-Encoding: gzip, chunked\r\n\r\n"
+           + b"%x\r\n" % len(body) + body + b"\r\n0\r\n\r\n")
+    res = run(tmp_path, GET, s2c)
+    assert hashlib.sha256(HIDDEN).hexdigest() in {r["sha256"] for r in http_records(res)}, res["records"]
+
+
+def test_bomb_inside_stacked_gzip_stops_at_the_cap(tmp_path, png_then_bomb):
+    # The outer layer is small and honest-looking; the inner one is the bomb. Each layer is capped.
+    res = run(tmp_path, GET, response(gzip.compress(png_then_bomb), "gzip, gzip"))
+    assert_stopped_and_hidden_found(res, tmp_path)
+
+
+def test_too_many_stacked_codings_are_refused(tmp_path):
+    body = HIDDEN
+    for _ in range(6):
+        body = gzip.compress(body)
+    res = run(tmp_path, GET, response(body, ", ".join(["gzip"] * 6)))
+    assert any("too many content codings" in (r["note"] or "") for r in http_records(res)), res["records"]
