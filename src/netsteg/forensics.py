@@ -28,9 +28,11 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from netsteg.detection.pixels import check_file
-from netsteg.detection.structural import (BENIGN_PRIVATE_CHUNKS, C2PA_CHUNK, is_c2pa_manifest, KNOWN_CHUNKS, TEXT_CHUNK_WARN_SIZE,
-                                          TEXT_CHUNKS)
+from netsteg.detection.pixels import check_file, pixel_bomb
+from netsteg.detection.c2pa_box import image_trailing, signature_status, THUMBNAIL_NOTE_RATIO
+from netsteg.detection.structural import (BENIGN_PRIVATE_CHUNKS, C2PA_CHUNK, c2pa_manifest, idat_scan, KNOWN_CHUNKS,
+                                          text_chunk_text, TEXT_CHUNK_WARN_SIZE, TEXT_CHUNKS,
+                                          TEXT_INFLATE_CAP)
 
 PNG_SIG = b"\x89PNG\r\n\x1a\n"
 CRITICAL = {"IHDR", "PLTE", "IDAT", "IEND"}
@@ -157,8 +159,8 @@ def anatomy(data: bytes) -> dict:
             kind, note = "standard", "standard metadata"
         elif ctype in BENIGN_PRIVATE_CHUNKS and length <= BENIGN_PRIVATE_CHUNKS[ctype]:
             kind, note = "vendor", "known vendor chunk (harmless)"
-        elif ctype == C2PA_CHUNK and is_c2pa_manifest(data[off + 8:off + 8 + length]):
-            kind, note = "vendor", "C2PA Content Credentials (signed provenance manifest)"
+        elif ctype == C2PA_CHUNK:
+            kind, note = _c2pa_note(data, data[off + 8:off + 8 + length])
         else:
             kind, note = "suspicious", "non-standard chunk"
         if not crc_ok:
@@ -178,6 +180,68 @@ def anatomy(data: bytes) -> dict:
             merged.append(dict(c))
     return {"ok": True, "size": len(data), "trailing": trailing, "trailing_offset": len(data) - trailing,
             "chunks": merged}
+
+
+def _c2pa_note(data: bytes, body: bytes) -> tuple[str, str]:
+    """Anatomy kind and note for a caBX chunk: C2PA with its signature state, or suspicious."""
+    manifest, why = c2pa_manifest(body)
+    if manifest is None:
+        return "suspicious", f"caBX chunk that is not a well-formed C2PA manifest ({why})"
+    state, detail = signature_status(data)
+    note = f"C2PA Content Credentials (signed provenance manifest); signature {state} ({detail})"
+    thumbs = manifest["thumbnails"]
+    if thumbs:
+        note += "; thumbnail " + ", ".join(f"{t['label']} {size_text(t['size'])}" for t in thumbs)
+        pixels = _idat_bytes(data)
+        big = [t for t in thumbs if t["size"] > THUMBNAIL_NOTE_RATIO * pixels]
+        if big:                          # a note for the analyst only: no flag, no score
+            note += (f"; unusually large: {', '.join(t['label'] for t in big)} is bigger than the image's own "
+                     f"compressed pixel data ({size_text(pixels)})")
+    return "vendor", note
+
+
+def _idat_bytes(data: bytes) -> int:
+    """Total size of the IDAT chunks: the image's compressed pixel data."""
+    total, off = 0, len(PNG_SIG)
+    while off + 12 <= len(data):
+        (length,) = struct.unpack(">I", data[off:off + 4])
+        if data[off + 4:off + 8] == b"IDAT":
+            total += length
+        elif data[off + 4:off + 8] == b"IEND":
+            break
+        off += 12 + length
+    return total
+
+
+def _idat_after_stream(data: bytes) -> bytes:
+    """Bytes after the end of the zlib stream in IDAT (empty for a pixel bomb or a broken file)."""
+    if not data.startswith(PNG_SIG) or data[12:16] != b"IHDR" or pixel_bomb(data[:26], len(data)):
+        return b""
+    idats, off = [], len(PNG_SIG)
+    while off + 12 <= len(data):
+        (length,) = struct.unpack(">I", data[off:off + 4])
+        ctype = data[off + 4:off + 8]
+        if ctype == b"IDAT":
+            idats.append(data[off + 8:off + 8 + length])
+        if ctype == b"IEND":
+            break
+        off += 12 + length
+    scan = idat_scan(data[16:29], idats) if idats else None
+    return scan["after"] if scan and not scan["error"] else b""
+
+
+def _thumbnail_payloads(data: bytes, start: int, length: int) -> list[dict]:
+    """Bytes after the end marker of each thumbnail in a well-formed C2PA manifest."""
+    body = data[start:start + length]
+    manifest, _ = c2pa_manifest(body)
+    out = []
+    for t in (manifest or {}).get("thumbnails", []):
+        blob = body[t["offset"]:t["offset"] + t["size"]]
+        n = image_trailing(blob) or 0
+        if n:
+            out.append({"source": f"Bytes after C2PA thumbnail '{t['label']}'", "offset": start + t["offset"] + t["size"] - n,
+                        "size": n, "flagged": True, "bytes": blob[-n:]})
+    return out
 
 
 # ---------------------------------------------------------------- pixels
@@ -246,7 +310,13 @@ def payloads(data: bytes, path=None) -> list[dict]:
         blob = data[a["trailing_offset"]:]
         out.append({"source": "Bytes after IEND", "offset": a["trailing_offset"], "size": len(blob),
                     "flagged": True, "bytes": blob})
+    after = _idat_after_stream(data)
+    if after:
+        out.append({"source": "Bytes after the compressed image (IDAT)", "offset": None, "size": len(after),
+                    "flagged": True, "bytes": after})
     for c in a.get("chunks", []):
+        if c["type"] == C2PA_CHUNK and c["kind"] == "vendor":
+            out += _thumbnail_payloads(data, c["offset"] + 8, c["length"])
         if c["kind"] != "suspicious" and c["type"] not in TEXT_CHUNKS:
             continue
         if c["type"] in CRITICAL:
@@ -254,23 +324,8 @@ def payloads(data: bytes, path=None) -> list[dict]:
         body = data[c["offset"] + 8:c["offset"] + 8 + c["length"]]
         label = f"'{c['type']}' chunk"
         if c["type"] in ("tEXt", "zTXt", "iTXt"):
-            key, _, rest = body.partition(b"\x00")
+            key, body, _more, _stored = text_chunk_text(c["type"], body, TEXT_INFLATE_CAP)
             label = f"'{c['type']}' text chunk, key '{key.decode('latin-1')[:40]}'"
-            if c["type"] == "zTXt" and rest[:1] == b"\x00":
-                try:
-                    rest = zlib.decompress(rest[1:])
-                except zlib.error:
-                    pass
-            elif c["type"] == "iTXt":
-                parts = rest.split(b"\x00", 4)
-                if len(parts) == 5:
-                    flag, rest = parts[0][:1], parts[4]
-                    if flag == b"\x01":
-                        try:
-                            rest = zlib.decompress(rest)
-                        except zlib.error:
-                            pass
-            body = rest
         out.append({"source": label, "offset": c["offset"], "size": len(body),
                     "flagged": c["kind"] == "suspicious", "bytes": body})
     if path is not None:

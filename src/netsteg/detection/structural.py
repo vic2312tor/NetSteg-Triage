@@ -43,6 +43,8 @@ import struct
 import zlib
 from typing import List, Dict, Any, Optional
 
+from netsteg.detection.c2pa_box import BadC2pa, C2PA_MAX_SIZE, image_trailing, parse as parse_c2pa  # noqa: F401
+
 # The 8 bytes every PNG file must start with.
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 
@@ -72,29 +74,107 @@ BENIGN_PRIVATE_CHUNKS = {
 }
 
 # C2PA Content Credentials ("caBX"): a signed provenance manifest that cameras, phones,
-# Adobe tools and AI image services now embed. It is a JUMBF box labelled "c2pa"; one
-# with that structure and a plausible size is not flagged. Anything else named caBX is.
+# Adobe tools and AI image services now embed. Only a chunk that parses completely as one
+# C2PA manifest store (detection.c2pa_box: box sizes adding up exactly, the claim, its
+# signature and well-formed assertions, nothing to spare) is not flagged. Anything else
+# named caBX is a private chunk. Thumbnails inside the manifest are checked as images.
 C2PA_CHUNK = "caBX"
-C2PA_MAX_SIZE = 128 * 1024
+
+
+def c2pa_manifest(body: bytes) -> tuple[Optional[dict], str]:
+    """(parsed manifest, "") for a well-formed caBX body, else (None, why it was rejected)."""
+    try:
+        return parse_c2pa(body), ""
+    except BadC2pa as exc:
+        return None, str(exc)
 
 
 def is_c2pa_manifest(body: bytes) -> bool:
-    """True if a caBX chunk body is a JUMBF superbox whose description box is labelled c2pa."""
-    return (len(body) <= C2PA_MAX_SIZE and body[4:8] == b"jumb" and body[12:16] == b"jumd"
-            and b"c2pa" in body[16:40])
+    """True if a caBX chunk body is exactly one well-formed C2PA manifest store."""
+    return c2pa_manifest(body)[0] is not None
 
 
 TEXT_CHUNKS = {"tEXt", "zTXt", "iTXt"}
+
+# Text in total, across every tEXt, zTXt and iTXt chunk, counted as stored (chunk length,
+# the same basis as TEXT_CHUNK_WARN_SIZE): forty small chunks hold as much as one large
+# one. Stored, not decompressed, because ImageMagick keeps EXIF as a hex "Raw profile type
+# exif" zTXt chunk that doubles when inflated. Measured on 2,086 files (screenshot-set,
+# demo-sweep, the demo capture, 2,000 clean covers): the largest clean total was 472 bytes.
+TEXT_TOTAL_LIMIT = 8192
+# Compressed text is still inflated, to catch a decompression bomb, but never past this
+# much per file: text inflating beyond it is reported as a bomb.
+TEXT_INFLATE_CAP = 8 * 1024 * 1024
+
+
+def inflate_capped(data: bytes, cap: int) -> tuple[bytes, bool]:
+    """(up to ``cap`` bytes of zlib-inflated ``data``, True if there was more). Raises zlib.error."""
+    d = zlib.decompressobj()
+    out = d.decompress(data, cap + 1)
+    return out[:cap], len(out) > cap or bool(d.unconsumed_tail)
+
+
+def text_chunk_text(chunk_type: str, body: bytes, cap: int) -> tuple[bytes, bytes, bool, int]:
+    """(keyword, text, truncated, stored length) of a tEXt/zTXt/iTXt chunk.
+
+    Compressed text is inflated to at most ``cap`` bytes; damaged compressed text is
+    returned as stored. iTXt is: keyword NUL, compression flag, compression method,
+    language NUL, translated keyword NUL, text.
+    """
+    key, _sep, rest = body.partition(b"\x00")
+    stored = rest
+    try:
+        if chunk_type == "zTXt" and rest[:1] == b"\x00":
+            stored = rest[1:]
+            text, more = inflate_capped(stored, cap)
+            return key, text, more, len(stored)
+        if chunk_type == "iTXt" and len(rest) >= 2:
+            fields = rest[2:].split(b"\x00", 2)
+            if len(fields) == 3:
+                stored = fields[2]
+                if rest[:2] == b"\x01\x00":
+                    text, more = inflate_capped(stored, cap)
+                    return key, text, more, len(stored)
+    except zlib.error:
+        pass
+    return key, stored, False, len(stored)
+
+
+def text_size(chunk_type: str, body: bytes, cap: int) -> int:
+    """Bytes a text chunk holds with compressed text counted inflated (text at most cap, + 1 if more)."""
+    _key, text, more, stored = text_chunk_text(chunk_type, body, cap)
+    return len(body) - stored + len(text) + more
+
+
+def text_totals(data: bytes) -> dict:
+    """Text chunks of a PNG: count, stored bytes, and inflated bytes (capped at TEXT_INFLATE_CAP + 1)."""
+    out, off = {"chunks": 0, "stored": 0, "inflated": 0}, len(PNG_SIGNATURE)
+    while off + 12 <= len(data):
+        (length,) = struct.unpack(">I", data[off:off + 4])
+        ctype = data[off + 4:off + 8].decode("ascii", "replace")
+        if ctype in TEXT_CHUNKS:
+            out["chunks"] += 1
+            out["stored"] += length
+            if out["inflated"] <= TEXT_INFLATE_CAP:
+                out["inflated"] += text_size(ctype, data[off + 8:off + 8 + length], TEXT_INFLATE_CAP - out["inflated"])
+        if ctype == "IEND":
+            break
+        off += 12 + length
+    return out
 
 # Flag strings this layer can emit (see NOTE in the module docstring).
 FLAG_DATA_AFTER_IEND = "data_after_iend"
 FLAG_PRIVATE_CHUNK = "private_chunk"
 FLAG_UNKNOWN_CHUNK = "unknown_chunk"
 FLAG_LARGE_TEXT_CHUNK = "large_text_chunk"
+FLAG_LARGE_TEXT_TOTAL = "large_text_total"
 FLAG_CRC_ERROR = "crc_error"
 FLAG_BAD_SIGNATURE = "bad_signature"
 FLAG_MALFORMED = "malformed"
 FLAG_PIXEL_BOMB = "pixel_bomb"
+FLAG_THUMBNAIL_TRAILING = "thumbnail_trailing_data"
+FLAG_IDAT_TRAILING = "idat_trailing_data"
+IDAT_FINDING = "data after the end of the compressed image"
 # A pixel bomb alone is a warning, not proof of hidden data: fusion counts a structural
 # score from its fire point up to (not including) 1.0 as at least Medium.
 PIXEL_BOMB_SCORE = 0.6
@@ -134,6 +214,8 @@ def validate_png(path: str, artifact_id: Optional[str] = None) -> Dict[str, Any]
     seen_iend = False
     seen_ihdr = False
     idat_count = 0
+    idats: List[bytes] = []
+    text_stored = text_inflated = text_chunks = 0
 
     # 2. Walk the chunks.
     while offset < len(data):
@@ -173,14 +255,22 @@ def validate_png(path: str, artifact_id: Optional[str] = None) -> Dict[str, Any]
 
         if chunk_type == "IDAT":
             idat_count += 1
+            idats.append(chunk_data)
 
         if chunk_type in TEXT_CHUNKS and length > TEXT_CHUNK_WARN_SIZE:
             add(FLAG_LARGE_TEXT_CHUNK,
                 f"oversized {chunk_type} chunk: {length} bytes "
                 f"(over {TEXT_CHUNK_WARN_SIZE})")
+        if chunk_type in TEXT_CHUNKS:
+            text_chunks += 1
+            text_stored += length
+            if text_inflated <= TEXT_INFLATE_CAP:
+                text_inflated += text_size(chunk_type, chunk_data, TEXT_INFLATE_CAP - text_inflated)
 
         benign_cap = BENIGN_PRIVATE_CHUNKS.get(chunk_type)
-        c2pa = chunk_type == C2PA_CHUNK and is_c2pa_manifest(chunk_data)
+        c2pa, c2pa_why = c2pa_manifest(chunk_data) if chunk_type == C2PA_CHUNK else (None, "")
+        if c2pa:
+            _check_thumbnails(c2pa, chunk_data, add)
         if chunk_type not in KNOWN_CHUNKS and not c2pa and not (benign_cap is not None and length <= benign_cap):
             # Private / ancillary chunks have a lowercase first letter.
             if benign_cap is not None:
@@ -189,7 +279,8 @@ def validate_png(path: str, artifact_id: Optional[str] = None) -> Dict[str, Any]
                     f"{benign_cap} bytes (at byte {offset})")
             elif chunk_type[:1].islower():
                 add(FLAG_PRIVATE_CHUNK,
-                    f"private/ancillary chunk '{chunk_type}' ({length} bytes) at byte {offset}")
+                    f"private/ancillary chunk '{chunk_type}' ({length} bytes) at byte {offset}"
+                    + (f": not a well-formed C2PA manifest ({c2pa_why})" if c2pa_why else ""))
             else:
                 add(FLAG_UNKNOWN_CHUNK,
                     f"unknown chunk '{chunk_type}' ({length} bytes) at byte {offset}")
@@ -214,12 +305,121 @@ def validate_png(path: str, artifact_id: Optional[str] = None) -> Dict[str, Any]
     if not seen_iend:
         add(FLAG_MALFORMED, "no IEND chunk found (file may be truncated)")
 
+    if text_stored > TEXT_TOTAL_LIMIT:
+        add(FLAG_LARGE_TEXT_TOTAL,
+            f"text chunks hold {text_stored:,} bytes in total as stored, across {text_chunks} chunk(s) "
+            f"(over {TEXT_TOTAL_LIMIT:,})")
+    if text_inflated > TEXT_INFLATE_CAP:
+        add(FLAG_LARGE_TEXT_TOTAL,
+            f"compressed text decompresses to more than {TEXT_INFLATE_CAP:,} bytes (decompression bomb)")
+
     # 4. Pixel bomb: far more pixels than the file can honestly hold (read from IHDR only).
     from netsteg.detection.pixels import FINDING as PIXEL_BOMB, pixel_bomb
     reason = pixel_bomb(data[:26], len(data))
     if reason:
         add(FLAG_PIXEL_BOMB, f"{PIXEL_BOMB}: {reason}")
+    # 5. Image data: exactly what the header needs, nothing after the zlib stream (a bomb is
+    #    already reported and would take too long to inflate).
+    elif seen_ihdr and idats and data[12:16] == b"IHDR":
+        flag_detail = idat_extent(data[16:29], idats)
+        if flag_detail:
+            add(*flag_detail)
     return _result(path, artifact_id, findings)
+
+
+# Adam7 passes: (first column, first row, column step, row step).
+_ADAM7 = ((0, 0, 8, 8), (4, 0, 8, 8), (0, 4, 4, 8), (2, 0, 4, 4), (0, 2, 2, 4), (1, 0, 2, 2), (0, 1, 1, 2))
+_DEPTHS = {0: (1, 2, 4, 8, 16), 2: (8, 16), 3: (1, 2, 4, 8), 4: (8, 16), 6: (8, 16)}
+_STEP = 1 << 20                     # inflate at most 1 MB at a time; the output is counted, never kept
+
+
+def expected_image_bytes(ihdr: bytes) -> Optional[int]:
+    """Decompressed size the IHDR implies: rows x (row bytes + filter byte), per Adam7 pass if interlaced.
+
+    None if the header is not one the PNG spec allows (the decoder reports that).
+    """
+    if len(ihdr) < 13:
+        return None
+    w, h, depth, colour, _comp, _filt, interlace = struct.unpack(">IIBBBBB", ihdr[:13])
+    if depth not in _DEPTHS.get(colour, ()) or interlace > 1 or not w or not h:
+        return None
+    bits = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}[colour] * depth
+
+    def size(pw: int, ph: int) -> int:
+        return ph * ((pw * bits + 7) // 8 + 1) if pw and ph else 0
+    if not interlace:
+        return size(w, h)
+    return sum(size(max(0, (w - x0 + dx - 1) // dx), max(0, (h - y0 + dy - 1) // dy)) for x0, y0, dx, dy in _ADAM7)
+
+
+def idat_scan(ihdr: bytes, idats: List[bytes]) -> Optional[dict]:
+    """Inflate the IDAT data within budget: expected and produced sizes, the bytes after the stream.
+
+    Inflates in 1 MB steps, counting and discarding the output, and stops one byte past
+    the expected size, so a zlib bomb costs at most the image's own size in time and
+    1 MB of memory. None if the header is not a valid PNG header.
+    """
+    expected = expected_image_bytes(ihdr)
+    if expected is None:
+        return None
+    d = zlib.decompressobj()
+    out = {"expected": expected, "produced": 0, "after": b"", "error": None, "complete": False}
+    after: List[bytes] = []
+    try:
+        for body in idats:
+            if d.eof:
+                after.append(body)
+                continue
+            buf = body
+            while buf and not d.eof and out["produced"] <= expected:
+                out["produced"] += len(d.decompress(buf, min(_STEP, expected + 1 - out["produced"])))
+                buf = d.unconsumed_tail
+            if out["produced"] > expected:
+                break
+            if d.eof:
+                after.append(d.unused_data)
+    except zlib.error as exc:
+        out["error"] = str(exc)
+    out["after"] = b"".join(after)
+    out["complete"] = d.eof
+    return out
+
+
+def idat_extent(ihdr: bytes, idats: List[bytes]) -> Optional[tuple]:
+    """(flag, detail) if the IDAT data is not exactly one zlib stream of the expected size, else None."""
+    scan = idat_scan(ihdr, idats)
+    if scan is None:
+        return None
+    expected, produced = scan["expected"], scan["produced"]
+    if scan["error"]:
+        return FLAG_MALFORMED, f"image data (IDAT) is not a valid zlib stream ({scan['error']})"
+    if produced > expected:
+        return (FLAG_IDAT_TRAILING, f"{IDAT_FINDING}: the image data decompresses to more than the "
+                                    f"{expected:,} bytes its {_header_text(ihdr)} needs")
+    if scan["after"]:
+        return FLAG_IDAT_TRAILING, f"{IDAT_FINDING}: {len(scan['after']):,} bytes after the zlib stream in IDAT"
+    if not scan["complete"] or produced < expected:
+        return FLAG_MALFORMED, (f"image data (IDAT) ends early: {produced:,} of the {expected:,} bytes its "
+                                f"{_header_text(ihdr)} needs")
+    return None
+
+
+def _header_text(ihdr: bytes) -> str:
+    w, h, depth, colour, _c, _f, interlace = struct.unpack(">IIBBBBB", ihdr[:13])
+    return (f"{w}x{h} header (bit depth {depth}, colour type {colour}"
+            + (", interlaced" if interlace else "") + ")")
+
+
+def _check_thumbnails(manifest: dict, body: bytes, add) -> None:
+    """C2PA thumbnails are images too: bytes after their own end marker are hidden data."""
+    for t in manifest["thumbnails"]:
+        blob = body[t["offset"]:t["offset"] + t["size"]]
+        trailing = image_trailing(blob)
+        if trailing:
+            add(FLAG_THUMBNAIL_TRAILING,
+                f"C2PA thumbnail '{t['label']}' ({t['size']:,} bytes) has {trailing:,} bytes after its end marker")
+        elif trailing is None and t["media_type"] in ("image/png", "image/jpeg"):
+            add(FLAG_MALFORMED, f"C2PA thumbnail '{t['label']}' is not a readable {t['media_type']} image")
 
 
 def _result(path: str, artifact_id: Optional[str], findings: List[tuple]) -> Dict[str, Any]:

@@ -237,6 +237,28 @@ at 8/9.
 So a chi-square or ML hit now counts only when RS or SPA has also fired. Otherwise the
 layer is shown as **Held** in the report, with its score, so the analyst still sees it.
 
+## What NetSteg cannot see (20 Nov 2026)
+
+Plain facts about what is outside NetSteg's reach, with our own measured numbers where we have them.
+"Not measured" means we have no number, not that the rate is zero. Nothing here is a promise about
+future versions.
+
+| Out of reach | What happens | Our number |
+|---|---|---|
+| **JPEG coefficient-domain tools** (steghide, F5, OutGuess) | JPEG gets the structural check only (data after the end marker). No layer reads DCT coefficients, so data these tools hide inside the JPEG is not detected. | Not measured |
+| **Adaptive embedding** (HUGO, WOW, S-UNIWARD) at low rates | These change pixel values by ±1, in textured regions chosen to be hard to model. The chi-square, RS and SPA layers look for the pairs fingerprint of LSB *replacement*, which ±1 changes do not leave. | Not measured. The nearest measured case, LSB matching (random ±1, not adaptive), is flagged in 1% / 2% / 6% of BOSSbase images at 0.1 / 0.2 / 0.4 bpp |
+| **LSB matching** (±1) | Blind spot of the shipped layers (above). An experimental LSB-matching specialist (SPAM-686 features, branch `exp/lsbm-specialist`, `results/lsbm-specialist/`) is **not in fusion** and does not affect any tier. | Shipped: 1 / 2 / 6% at 0.1 / 0.2 / 0.4 bpp. Specialist alone, at 1% false alarms on BOSSbase: 9.0 / 31.0 / 62.7%; clean RAISE false alarms 2.7% with BOSSbase thresholds |
+| **LSB replacement at 0.1 bpp** | Below the RS/SPA fire points on smooth photos. | 4% on BOSSbase, 9% on RAISE (BOSSbase thresholds), 1% on RAISE with RAISE thresholds |
+| **Large camera photos** (over 1 MP) | Analysed in 16 tiles of 512×512; a payload in one region is often outside every tile. | 8.7% of one-region 0.4 bpp payloads, 6.7% of whole-image 0.2 bpp payloads, on 150 RAISE originals |
+| **Encrypted traffic** (HTTPS/TLS, QUIC, FTPS, encrypted SMB3) | Files inside encrypted sessions cannot be read, so they are never carved or scored. FTP stops reading a session after `AUTH TLS`; encrypted SMB3 messages are skipped. QUIC runs over UDP, and only TCP is reassembled. | Not applicable: no file is recovered |
+| **HTTP/2** | Only HTTP/1.x is parsed. HTTP/2 almost always runs inside TLS (above); in cleartext HTTP/2 the frame headers split a body, so the signature carver recovers a PNG only if no frame header falls inside it. | Not measured |
+| **Anything our parsers do not extract** | Files are recovered from HTTP/1.x, FTP, SMB2 and SMTP, plus a PNG signature carver over every TCP stream. Other protocols (DNS, ICMP, any UDP, other TCP protocols) are not decoded, and data hidden in the traffic itself (timing, header fields, tunnels) is not examined. | Not applicable |
+| **Other image formats** | BMP, lossless WebP and TIFF get every layer; JPEG, lossy WebP and GIF get the structural check only. | Not measured |
+| **C2PA signatures** | Checked only when the optional `c2pa-python` package is installed; otherwise the file page says "signature not checked". A manifest is accepted on its structure: data hidden in a field that is itself valid CBOR (a byte string inside an assertion) passes. The signature check only shows whether the manifest changed after signing, and anyone can sign a manifest with their own certificate ("signer not on a trust list"). A caBX chunk over 128 KB is always flagged. | A simulated 1024 px JPEG thumbnail of the screenshots in `screenshot-set/` reaches 139 KB, so a real manifest with such a thumbnail would be flagged |
+
+Carving limits are in *Carving under impairment* above: one lost packet in a file's stream breaks that file
+(90% byte-exact at 0.1% loss).
+
 ## Tried and not adopted
 
 | Idea | Outcome |

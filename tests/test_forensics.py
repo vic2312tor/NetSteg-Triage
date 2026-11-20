@@ -147,10 +147,17 @@ def test_c2pa_content_credentials_are_not_flagged_but_a_fake_cabx_is(tmp_path):
     buf = io.BytesIO()
     Image.new("RGB", (64, 64), (90, 120, 150)).save(buf, "PNG")
     png = buf.getvalue()
-    jumbf = (b"\x00\x00\x01\x00jumb" + b"\x00\x00\x00\x1ejumd" + b"c2pa\x00\x11\x00\x10\x80\x00\x00\xaa\x00\x38\x9b\x71\x03c2pa\x00")
-    jumbf += b"\x00" * (256 - len(jumbf))
-    real = _with_chunk(png, b"caBX", jumbf)
+    # A manifest signed by c2pa-python (tests/data, tools/make_c2pa_fixture.py); a copied header padded with zeros,
+    # which the old check accepted, is now a fake (see tests/adversarial/test_c2pa_strict.py).
+    import struct
+    from pathlib import Path
+    shot = (Path(__file__).parent / "data" / "c2pa_fixture.png").read_bytes()
+    assert shot[37:41] == b"caBX"
+    (n,) = struct.unpack(">I", shot[33:37])
+    real = _with_chunk(png, b"caBX", shot[41:41 + n])
+    padded = shot[41:41 + 40] + b"\x00" * 216
     fake = _with_chunk(png, b"caBX", b"SECRET" * 100)
+    assert "private_chunk" in structural(_with_chunk(png, b"caBX", padded))["flags"]
     assert not structural(real)["flags"]
     assert "private_chunk" in structural(fake)["flags"]
     assert any(c["type"] == "caBX" and c["kind"] == "vendor" for c in anatomy(real)["chunks"])

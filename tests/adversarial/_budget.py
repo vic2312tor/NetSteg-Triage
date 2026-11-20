@@ -47,8 +47,13 @@ def run_in_budget(code: str, timeout: float = TIMEOUT_S, memory_mb: int = MEMORY
     prog = "import json, sys\n" + textwrap.dedent(code) + "\nprint('\\n' + json.dumps(result))\n"
     env = {**os.environ, "OPENBLAS_NUM_THREADS": "1", "OMP_NUM_THREADS": "1", "MKL_NUM_THREADS": "1"}
     linux = sys.platform.startswith("linux")
-    with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
-        p = subprocess.Popen([sys.executable, "-c", prog], stdout=out, stderr=err, env=env,
+    # The script goes in a file, not on the command line: Linux caps one argument at 128 KB
+    # (MAX_ARG_STRLEN), and tests embed their hostile bytes in the script.
+    with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
+        script = os.path.join(tmp, "budgeted_child.py")
+        with open(script, "w", encoding="utf-8") as f:
+            f.write(prog)
+        p = subprocess.Popen([sys.executable, script], stdout=out, stderr=err, env=env,
                              preexec_fn=_backstop if linux else None)
         deadline = time.monotonic() + timeout
         while True:

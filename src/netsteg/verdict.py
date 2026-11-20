@@ -125,6 +125,32 @@ def build(a: dict, triage: dict, detections: dict, thresholds: dict | None = Non
             payload_bytes = (payload_bytes or 0) + sum(s for _, s in chunks)
             steps.append("Dump the flagged chunk's bytes (a PNG chunk viewer such as `pngcheck -v`, or a hex editor at "
                          "the offset in Details) and check whether they decode as base64, compressed or encrypted data.")
+        if "thumbnail_trailing_data" in flags:
+            m = re.search(r"has ([\d,]+) bytes after its end marker", expl)
+            n = int(m.group(1).replace(",", "")) if m else 0
+            findings.append({"layer": "structural", "strength": "decisive", "title": "Data hidden after a C2PA thumbnail",
+                             "body": f"The file's Content Credentials (C2PA) carry a thumbnail image followed by "
+                                     f"{_bytes(n)} after its own end marker. Viewers show the thumbnail and ignore what "
+                                     "follows, so the manifest is being used as a hiding place."})
+            techniques.append("Data appended after a thumbnail inside the C2PA manifest")
+            payload_bytes = (payload_bytes or 0) + n
+            steps.append("Extract the manifest's thumbnail (`c2patool file.png --detailed`, or the caBX chunk in Details) "
+                         "and identify the bytes after its end marker with `file`.")
+        if "idat_trailing_data" in flags:
+            m = re.search(r"([\d,]+) bytes after the zlib stream", expl)
+            n = int(m.group(1).replace(",", "")) if m else 0
+            findings.append({"layer": "structural", "strength": "decisive",
+                             "title": "Data hidden inside the compressed image data",
+                             "body": ("The pixel data (IDAT) carries " + (f"{_bytes(n)} after the end of its compressed "
+                                      "stream" if n else "more rows than the image's height") + ". Decoders stop at "
+                                      "the end of the stream and draw only the rows the header declares, so these bytes "
+                                      "never show, yet they travel with the file.")})
+            techniques.append("Data hidden in the image data (IDAT) beyond the compressed image")
+            if n:
+                payload_bytes = (payload_bytes or 0) + n
+            steps.append("Inflate the IDAT data (`python -c \"import zlib,sys; d=zlib.decompressobj(); "
+                         "d.decompress(open(sys.argv[1],'rb').read()); print(len(d.unused_data))\"` on the "
+                         "concatenated IDAT bodies) and identify what follows the stream with `file`.")
         if "large_text_chunk" in flags:
             m = re.search(r"(\d+) bytes", expl)
             n = int(m.group(1)) if m else 0
@@ -135,6 +161,19 @@ def build(a: dict, triage: dict, detections: dict, thresholds: dict | None = Non
             payload_bytes = (payload_bytes or 0) + n
             steps.append("Read the text chunks (`exiftool -a -G1 file.png` or `pngcheck -t`) and try decoding the long "
                          "value as base64.")
+        if "large_text_total" in flags:
+            m = re.search(r"([\d,]+) bytes in total as stored, across (\d+) chunk", expl)
+            n = int(m.group(1).replace(",", "")) if m else 0
+            body = (f"The text chunks hold {_bytes(n)} in total, across {m.group(2)} chunks. Each one alone may look "
+                    "ordinary, but metadata this large in total usually carries an encoded payload split into pieces."
+                    if m else "Compressed text in the file expands to more than 8 MB: a decompression bomb, or "
+                    "a payload far larger than any real caption or metadata.")
+            findings.append({"layer": "structural", "strength": "decisive", "title": "Too much text metadata in total",
+                             "body": body})
+            techniques.append("Data split across several text metadata chunks")
+            payload_bytes = (payload_bytes or 0) + n
+            steps.append("List every text chunk (`exiftool -a -G1 file.png` or `pngcheck -t`), join the values in "
+                         "order and try decoding them as base64.")
         if "crc_error" in flags or "malformed" in flags:
             findings.append({"layer": "structural", "strength": "strong", "title": "Damaged or altered file structure",
                              "body": f"{expl}. Checksums that do not match mean chunks were changed after the file was "
