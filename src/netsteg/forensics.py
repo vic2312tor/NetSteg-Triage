@@ -31,7 +31,8 @@ from PIL import Image
 from netsteg.detection.pixels import check_file, pixel_bomb
 from netsteg.detection.c2pa_box import image_trailing, signature_status, THUMBNAIL_NOTE_RATIO
 from netsteg.detection.structural import (BENIGN_PRIVATE_CHUNKS, C2PA_CHUNK, c2pa_manifest, idat_scan, KNOWN_CHUNKS,
-                                          TEXT_CHUNK_WARN_SIZE, TEXT_CHUNKS)
+                                          text_chunk_text, TEXT_CHUNK_WARN_SIZE, TEXT_CHUNKS,
+                                          TEXT_INFLATE_CAP)
 
 PNG_SIG = b"\x89PNG\r\n\x1a\n"
 CRITICAL = {"IHDR", "PLTE", "IDAT", "IEND"}
@@ -323,23 +324,8 @@ def payloads(data: bytes, path=None) -> list[dict]:
         body = data[c["offset"] + 8:c["offset"] + 8 + c["length"]]
         label = f"'{c['type']}' chunk"
         if c["type"] in ("tEXt", "zTXt", "iTXt"):
-            key, _, rest = body.partition(b"\x00")
+            key, body, _more, _stored = text_chunk_text(c["type"], body, TEXT_INFLATE_CAP)
             label = f"'{c['type']}' text chunk, key '{key.decode('latin-1')[:40]}'"
-            if c["type"] == "zTXt" and rest[:1] == b"\x00":
-                try:
-                    rest = zlib.decompress(rest[1:])
-                except zlib.error:
-                    pass
-            elif c["type"] == "iTXt":
-                parts = rest.split(b"\x00", 4)
-                if len(parts) == 5:
-                    flag, rest = parts[0][:1], parts[4]
-                    if flag == b"\x01":
-                        try:
-                            rest = zlib.decompress(rest)
-                        except zlib.error:
-                            pass
-            body = rest
         out.append({"source": label, "offset": c["offset"], "size": len(body),
                     "flagged": c["kind"] == "suspicious", "bytes": body})
     if path is not None:

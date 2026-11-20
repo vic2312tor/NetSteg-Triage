@@ -96,12 +96,78 @@ def is_c2pa_manifest(body: bytes) -> bool:
 
 TEXT_CHUNKS = {"tEXt", "zTXt", "iTXt"}
 
+# Text in total, across every tEXt, zTXt and iTXt chunk, counted as stored (chunk length,
+# the same basis as TEXT_CHUNK_WARN_SIZE): forty small chunks hold as much as one large
+# one. Stored, not decompressed, because ImageMagick keeps EXIF as a hex "Raw profile type
+# exif" zTXt chunk that doubles when inflated. Measured on 2,086 files (screenshot-set,
+# demo-sweep, the demo capture, 2,000 clean covers): the largest clean total was 472 bytes.
+TEXT_TOTAL_LIMIT = 8192
+# Compressed text is still inflated, to catch a decompression bomb, but never past this
+# much per file: text inflating beyond it is reported as a bomb.
+TEXT_INFLATE_CAP = 8 * 1024 * 1024
+
+
+def inflate_capped(data: bytes, cap: int) -> tuple[bytes, bool]:
+    """(up to ``cap`` bytes of zlib-inflated ``data``, True if there was more). Raises zlib.error."""
+    d = zlib.decompressobj()
+    out = d.decompress(data, cap + 1)
+    return out[:cap], len(out) > cap or bool(d.unconsumed_tail)
+
+
+def text_chunk_text(chunk_type: str, body: bytes, cap: int) -> tuple[bytes, bytes, bool, int]:
+    """(keyword, text, truncated, stored length) of a tEXt/zTXt/iTXt chunk.
+
+    Compressed text is inflated to at most ``cap`` bytes; damaged compressed text is
+    returned as stored. iTXt is: keyword NUL, compression flag, compression method,
+    language NUL, translated keyword NUL, text.
+    """
+    key, _sep, rest = body.partition(b"\x00")
+    stored = rest
+    try:
+        if chunk_type == "zTXt" and rest[:1] == b"\x00":
+            stored = rest[1:]
+            text, more = inflate_capped(stored, cap)
+            return key, text, more, len(stored)
+        if chunk_type == "iTXt" and len(rest) >= 2:
+            fields = rest[2:].split(b"\x00", 2)
+            if len(fields) == 3:
+                stored = fields[2]
+                if rest[:2] == b"\x01\x00":
+                    text, more = inflate_capped(stored, cap)
+                    return key, text, more, len(stored)
+    except zlib.error:
+        pass
+    return key, stored, False, len(stored)
+
+
+def text_size(chunk_type: str, body: bytes, cap: int) -> int:
+    """Bytes a text chunk holds with compressed text counted inflated (text at most cap, + 1 if more)."""
+    _key, text, more, stored = text_chunk_text(chunk_type, body, cap)
+    return len(body) - stored + len(text) + more
+
+
+def text_totals(data: bytes) -> dict:
+    """Text chunks of a PNG: count, stored bytes, and inflated bytes (capped at TEXT_INFLATE_CAP + 1)."""
+    out, off = {"chunks": 0, "stored": 0, "inflated": 0}, len(PNG_SIGNATURE)
+    while off + 12 <= len(data):
+        (length,) = struct.unpack(">I", data[off:off + 4])
+        ctype = data[off + 4:off + 8].decode("ascii", "replace")
+        if ctype in TEXT_CHUNKS:
+            out["chunks"] += 1
+            out["stored"] += length
+            if out["inflated"] <= TEXT_INFLATE_CAP:
+                out["inflated"] += text_size(ctype, data[off + 8:off + 8 + length], TEXT_INFLATE_CAP - out["inflated"])
+        if ctype == "IEND":
+            break
+        off += 12 + length
+    return out
 
 # Flag strings this layer can emit (see NOTE in the module docstring).
 FLAG_DATA_AFTER_IEND = "data_after_iend"
 FLAG_PRIVATE_CHUNK = "private_chunk"
 FLAG_UNKNOWN_CHUNK = "unknown_chunk"
 FLAG_LARGE_TEXT_CHUNK = "large_text_chunk"
+FLAG_LARGE_TEXT_TOTAL = "large_text_total"
 FLAG_CRC_ERROR = "crc_error"
 FLAG_BAD_SIGNATURE = "bad_signature"
 FLAG_MALFORMED = "malformed"
@@ -149,6 +215,7 @@ def validate_png(path: str, artifact_id: Optional[str] = None) -> Dict[str, Any]
     seen_ihdr = False
     idat_count = 0
     idats: List[bytes] = []
+    text_stored = text_inflated = text_chunks = 0
 
     # 2. Walk the chunks.
     while offset < len(data):
@@ -194,6 +261,11 @@ def validate_png(path: str, artifact_id: Optional[str] = None) -> Dict[str, Any]
             add(FLAG_LARGE_TEXT_CHUNK,
                 f"oversized {chunk_type} chunk: {length} bytes "
                 f"(over {TEXT_CHUNK_WARN_SIZE})")
+        if chunk_type in TEXT_CHUNKS:
+            text_chunks += 1
+            text_stored += length
+            if text_inflated <= TEXT_INFLATE_CAP:
+                text_inflated += text_size(chunk_type, chunk_data, TEXT_INFLATE_CAP - text_inflated)
 
         benign_cap = BENIGN_PRIVATE_CHUNKS.get(chunk_type)
         c2pa, c2pa_why = c2pa_manifest(chunk_data) if chunk_type == C2PA_CHUNK else (None, "")
@@ -232,6 +304,14 @@ def validate_png(path: str, artifact_id: Optional[str] = None) -> Dict[str, Any]
         add(FLAG_MALFORMED, "no IDAT (image data) chunk found")
     if not seen_iend:
         add(FLAG_MALFORMED, "no IEND chunk found (file may be truncated)")
+
+    if text_stored > TEXT_TOTAL_LIMIT:
+        add(FLAG_LARGE_TEXT_TOTAL,
+            f"text chunks hold {text_stored:,} bytes in total as stored, across {text_chunks} chunk(s) "
+            f"(over {TEXT_TOTAL_LIMIT:,})")
+    if text_inflated > TEXT_INFLATE_CAP:
+        add(FLAG_LARGE_TEXT_TOTAL,
+            f"compressed text decompresses to more than {TEXT_INFLATE_CAP:,} bytes (decompression bomb)")
 
     # 4. Pixel bomb: far more pixels than the file can honestly hold (read from IHDR only).
     from netsteg.detection.pixels import FINDING as PIXEL_BOMB, pixel_bomb

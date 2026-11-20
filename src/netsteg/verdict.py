@@ -161,6 +161,19 @@ def build(a: dict, triage: dict, detections: dict, thresholds: dict | None = Non
             payload_bytes = (payload_bytes or 0) + n
             steps.append("Read the text chunks (`exiftool -a -G1 file.png` or `pngcheck -t`) and try decoding the long "
                          "value as base64.")
+        if "large_text_total" in flags:
+            m = re.search(r"([\d,]+) bytes in total as stored, across (\d+) chunk", expl)
+            n = int(m.group(1).replace(",", "")) if m else 0
+            body = (f"The text chunks hold {_bytes(n)} in total, across {m.group(2)} chunks. Each one alone may look "
+                    "ordinary, but metadata this large in total usually carries an encoded payload split into pieces."
+                    if m else "Compressed text in the file expands to more than 8 MB: a decompression bomb, or "
+                    "a payload far larger than any real caption or metadata.")
+            findings.append({"layer": "structural", "strength": "decisive", "title": "Too much text metadata in total",
+                             "body": body})
+            techniques.append("Data split across several text metadata chunks")
+            payload_bytes = (payload_bytes or 0) + n
+            steps.append("List every text chunk (`exiftool -a -G1 file.png` or `pngcheck -t`), join the values in "
+                         "order and try decoding them as base64.")
         if "crc_error" in flags or "malformed" in flags:
             findings.append({"layer": "structural", "strength": "strong", "title": "Damaged or altered file structure",
                              "body": f"{expl}. Checksums that do not match mean chunks were changed after the file was "
