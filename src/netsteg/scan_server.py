@@ -742,6 +742,26 @@ def make_handler(session: ScanSession, users=None, sessions=None, allow_signup: 
         def log_message(self, fmt, *args):      # keep the terminal quiet
             pass
 
+        # -- every request: refuse names other than this computer's own (DNS rebinding)
+        def parse_request(self):
+            if not super().parse_request():
+                return False
+            if not self._host_ok():
+                self.close_connection = True
+                self._json(421, {"error": "misdirected request: open the portal at "
+                                          f"http://127.0.0.1:{self.server.server_address[1]}/"})
+                return False
+            return True
+
+        def _host_ok(self) -> bool:
+            # A page on evil.example can re-point its own name at 127.0.0.1 (DNS rebinding); the browser
+            # then treats the portal as evil.example's, but still sends "Host: evil.example".
+            port = self.server.server_address[1]
+            hosts = self.headers.get_all("Host") or []
+            names = ("127.0.0.1", "localhost", "[::1]")
+            ok = {f"{n}:{port}" for n in names} | (set(names) if port == 80 else set())
+            return len(hosts) == 1 and hosts[0].strip().lower() in ok
+
         # -- helpers
         def _send(self, code, body: bytes, ctype: str, headers=None):
             self.send_response(code)
