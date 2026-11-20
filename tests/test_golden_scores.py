@@ -11,6 +11,7 @@ less score exactly as before. Refresh deliberately with ``make golden`` and revi
 ``git diff tests/golden``.
 """
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -23,6 +24,13 @@ from netsteg.scoring.fusion import fuse
 from netsteg.structural_variants import make_variant
 
 GOLDEN = Path(__file__).parent / "golden" / "scores.json"
+# PNG encoders differ by platform (Pillow's zlib on Linux vs macOS), so the same pixels give
+# different file sizes and chunk offsets. Offsets in explanations are not detection results.
+_OFFSET = re.compile(r"(at byte|at offset|after byte) \d+")
+
+
+def _comparable(d: dict) -> dict:
+    return {**d, "explanation": _OFFSET.sub(r"\1 N", d.get("explanation") or "")}
 
 
 def benchmark_set(folder: Path) -> list[tuple[str, Path]]:
@@ -61,6 +69,7 @@ def test_scores_match_the_frozen_values(small_capture, tmp_path, update_golden):
         pytest.skip("golden values rewritten; review git diff tests/golden")
     want = json.loads(GOLDEN.read_text())
     assert len(got["detections"]) == len(want["detections"]) > 100
-    for g, w in zip(got["detections"], want["detections"]):
-        assert g == w, g["artifact_id"]
+    diffs = [(g["artifact_id"], g["layer"], {k: (g.get(k), w.get(k)) for k in set(g) | set(w) if g.get(k) != w.get(k)})
+             for g, w in zip(map(_comparable, got["detections"]), map(_comparable, want["detections"])) if g != w]
+    assert not diffs, f"{len(diffs)} detection records changed: {diffs[:8]}"
     assert got["triage"] == want["triage"]

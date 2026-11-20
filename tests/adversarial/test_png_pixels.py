@@ -89,9 +89,11 @@ def test_lsb_payload_in_one_region_of_a_flat_canvas_is_flagged(tmp_path):
     res = triage(tmp_path, black_canvas_with_payload(stego))
     assert res["tier"] in ("medium", "high"), res
     assert {"rs", "spa"} & set(res["fired"]), "the pixel layers (on tiles) did not fire"
-    rs = res["layers"]["rs"]
-    assert len(rs["tiles"]) == 16 and "16 tiles of 512x512" in rs["explanation"] and "tile_outlier" in rs["flags"]
-    tx, ty = rs["tile"]["x"], rs["tile"]["y"]
+    # Which of RS and SPA crosses depends on the 8 random tiles, seeded by the file's bytes
+    # (Pillow's PNG encoder differs by platform); at least one must fire on the outlier.
+    hit = next(res["layers"][k] for k in ("rs", "spa") if "tile_outlier" in res["layers"][k]["flags"])
+    assert len(hit["tiles"]) == 16 and "16 tiles of 512x512" in hit["explanation"]
+    tx, ty = hit["tile"]["x"], hit["tile"]["y"]
     assert tx < 1700 + 512 and tx + 512 > 1700 and ty < 2300 + 512 and ty + 512 > 2300, "not the payload's tile"
 
 
