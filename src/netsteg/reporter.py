@@ -590,6 +590,7 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
         <div class="sweep-bar"><i id="sweepBar"></i></div>
         <div class="sweep-stats"><span id="sweepText"></span><button class="btn ghost" type="button" id="sweepCancel">Cancel</button></div>
         <div class="sweep-cur mono" id="sweepCur"></div>
+        <details class="sweep-skipped" id="sweepSkipped" hidden><summary></summary><ul class="mono"></ul></details>
       </div>
     </div>
     <div id="upStatus"></div>
@@ -1106,8 +1107,17 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
         document.getElementById('sweepBar').parentNode.classList.toggle('done', !st.running);
         var t = document.getElementById('sweepText'); t.textContent = '';
         t.appendChild(document.createTextNode((st.running ? 'Sweeping ' : (st.cancelled ? 'Cancelled: ' : 'Done: ')) + st.root + ' (' + st.scan_type + ') · ' +
-          fmt(st.pngs_found) + ' PNGs found · ' + fmt(st.scanned) + ' scanned · ' + fmt(st.skipped_small) + ' too small · ' + (st.skipped_generated ? fmt(st.skipped_generated) + ' NetSteg demo/experiment folders skipped · ' : '')));
+          fmt(st.pngs_found) + ' PNGs found · ' + fmt(st.scanned) + ' scanned · ' + fmt(st.skipped_small) + ' too small · ' + (st.skipped_generated ? fmt(st.skipped_generated) + ' NetSteg demo/experiment folders skipped · ' : '') +
+          (st.skipped_special ? fmt(st.skipped_special) + ' not read (special files, links out of the folder) · ' : '')));
         var hb = el('b', 'h', fmt(high) + ' high'); t.appendChild(hb);
+        var sk = document.getElementById('sweepSkipped'), list = st.skipped || [];
+        sk.hidden = !list.length;
+        if (list.length) {
+          sk.querySelector('summary').textContent = 'Skipped, not read: ' + fmt(st.skipped_special) +
+            (st.skipped_special > list.length ? ' (first ' + fmt(list.length) + ' listed)' : '');
+          var ul = sk.querySelector('ul'); ul.textContent = '';
+          list.forEach(function (x) { ul.appendChild(el('li', null, x.path + ' (' + x.reason + ')')); });
+        }
         document.getElementById('sweepCur').textContent = st.running ? st.current : (st.finished ? 'Finished ' + st.finished.replace('T', ' ') + ' UTC' : '');
         document.getElementById('sweepCancel').hidden = !st.running;
         document.getElementById('sweepGo').disabled = !!st.running;
