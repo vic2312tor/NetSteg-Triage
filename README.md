@@ -181,11 +181,11 @@ Other commands: `netsteg triage <pcap>` runs the pipeline without the portal; `n
 | | Member | Workstream | Owns |
 |:-:|---|---|---|
 | 🟢 | **Victor Manyenga** | WS1 · Network forensics and extraction | [`extraction/`](src/netsteg/extraction) |
-| 🟣 | **Natasha Ruziwa** | WS2 · Dataset and laboratory | [`lab/`](src/netsteg/lab) |
+| 🟣 | **Natasha Ruziwa** | WS2 · Dataset and laboratory | [`dataset/`](src/netsteg/dataset) · [`lab/`](lab) |
 | 🟠 | **Owen Chokoza** | WS3 · Structural and classical detection | [`detection/structural.py`](src/netsteg/detection/structural.py) · [`classical.py`](src/netsteg/detection/classical.py) |
 | 🔴 | **Shiella Muvengwi** | WS4 · Modelling and score fusion | [`detection/ml.py`](src/netsteg/detection/ml.py) · [`scoring/`](src/netsteg/scoring) |
 | 🔵 | **Audrey Gideon** | WS5 · Evaluation and validation | [`evaluation/`](src/netsteg/evaluation) |
-| 🟦 | **Bridget Tapera** | WS6 · Integration, QA and reporting | [`cli.py`](src/netsteg/cli.py) · [`reporting/`](src/netsteg/reporting) · CI |
+| 🟦 | **Bridget Tapera** | WS6 · Integration, QA and reporting | [`cli.py`](src/netsteg/cli.py) · [`reporter.py`](src/netsteg/reporter.py) · CI |
 
 <details>
 <summary><b>📁 Repository layout</b></summary>
@@ -196,13 +196,14 @@ src/netsteg/
   detection/       structural.py · classical.py · ml.py
   scoring/         operating points, fusion (rule 2b), tiers
   demo/            `netsteg demo`: capture builder + end-to-end run
-  lab/             dataset and stego generation
+  dataset/         cover import, stego generation, splits
   evaluation/      metrics and confidence intervals
-  reporting/       HTML/CSV triage report
+  reporter.py      HTML/CSV triage report
   scan_server.py   the scan portal · auth.py accounts, MFA, audit chain
   experiment.py    BOSSbase / RAISE evaluation · carving_eval.py RQ1
   cli.py           the `netsteg` command
 docs/              user_guide.md · accuracy.md · demo.md · dataset_acquisition.md · interfaces.md
+  project/         charter, project plan, proposal and planning prompt
 tests/             pytest suite, run by CI on every pull request
 data/              local only: covers, stego, captures (never committed)
 ```

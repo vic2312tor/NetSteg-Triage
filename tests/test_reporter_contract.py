@@ -1,5 +1,5 @@
 """
-WS6 Test Suite: Verifies Contract 4 compliance and TriageReporter outputs.
+TriageReporter: Contract 4 compliance and the HTML/CSV outputs.
 """
 
 from pathlib import Path
