@@ -5,7 +5,7 @@
 * Signing in gives a random session token in an HttpOnly, SameSite=Strict cookie.
   Sessions live in memory and expire after ``SESSION_HOURS`` or on sign-out, so a
   restart signs everyone out.
-* Wrong passwords and codes are limited per user name and per client address with exponential
+* Wrong passwords and codes are limited per user name (and per client address, except loopback) with exponential
   backoff (1 s, 2 s, 4 s ... up to 5 minutes): early attempts are refused with 429 and Retry-After,
   never by sleeping in the server. Five wrong codes send you back to the password step.
 * Roles: "admin" (the first account) and "analyst". Only an admin may clear the case or sweep folders.
@@ -271,8 +271,9 @@ class Throttle:
     ask :meth:`wait` first and refuse with 429 + Retry-After while it is positive: nothing sleeps, so a
     guesser holds no server thread, and a refused attempt costs no password hash. Unknown user names are
     counted exactly like real ones, so a lockout says nothing about whether a name exists. A key with no
-    failure for ``FORGET`` seconds starts again from 1 s. At most ``MAX_KEYS`` keys are kept (oldest
-    dropped), and since each failure also locks the sender's address, filling the table takes days.
+    failure for ``FORGET`` seconds starts again from 1 s. At most ``MAX_KEYS`` keys are kept; when full,
+    the key dropped is an unlocked one with the fewest failures (then the oldest), so spraying throwaway
+    names cannot push out a name that is under attack.
     """
     BASE, CAP, FORGET, MAX_KEYS = 1.0, 300.0, 3600.0, 10_000
 
@@ -302,7 +303,8 @@ class Throttle:
                 self._k[k] = v                          # re-inserted: dict order is oldest failure first
                 lock = max(lock, d)
             while len(self._k) > self.MAX_KEYS:
-                self._k.pop(next(iter(self._k)))
+                drop = min(self._k, key=lambda x: (self._k[x][1] > now, self._k[x][0], self._k[x][2]))
+                self._k.pop(drop)
         return math.ceil(lock)
 
     def clear(self, *keys: str) -> None:

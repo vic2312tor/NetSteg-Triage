@@ -732,6 +732,16 @@ def static_file(root: Path, raw_path: str) -> Path | None:
     return target
 
 
+def _is_loopback(addr: str) -> bool:
+    """127.0.0.0/8, ::1 and ::ffff:127.x.x.x."""
+    import ipaddress
+    try:
+        ip = ipaddress.ip_address(addr.split("%", 1)[0])
+    except ValueError:
+        return False
+    return ip.is_loopback or bool(getattr(ip, "ipv4_mapped", None) and ip.ipv4_mapped.is_loopback)
+
+
 def content_security_policy(nonce: str | None) -> str:
     """Scripts only with this response's nonce; nothing may frame the portal or post it elsewhere.
     Inline style attributes stay allowed (the pages use many; styles cannot run code). connect-src is
@@ -839,8 +849,12 @@ def make_handler(session: ScanSession, users=None, sessions=None, allow_signup: 
             return not login_required() or users.is_admin(user)
 
         def _keys(self, name: str | None) -> tuple:
-            """Throttle keys: the user name (lower-cased; unknown names count the same) and the address."""
-            return (f"user:{(name or '').strip().lower()[:64]}", f"addr:{self.client_address[0]}")
+            """Throttle keys: the user name (lower-cased; unknown names count the same), plus the client
+            address unless it is loopback. Every browser on this computer arrives from 127.0.0.1 or ::1, so
+            an address counter there would be one global lockout: one storm against any name would lock
+            out every analyst. The per-user counter still applies."""
+            keys = (f"user:{(name or '').strip().lower()[:64]}",)
+            return keys if _is_loopback(self.client_address[0]) else keys + (f"addr:{self.client_address[0]}",)
 
         def _too_many(self, wait: int, page=None):
             return self._login_page(f"Too many attempts. Wait {wait} second{'s' if wait != 1 else ''} and try again.",
@@ -1181,14 +1195,14 @@ def make_handler(session: ScanSession, users=None, sessions=None, allow_signup: 
                 form = parse_qs(raw.decode("utf-8", "replace"))
                 name = (form.get("user") or [""])[0].strip()
                 pw, pw2 = (form.get("password") or [""])[0], (form.get("password2") or [""])[0]
-                addr_key = self._keys(None)[1]
-                wait = sessions.throttle.wait(addr_key)
+                keys = self._keys(name)
+                wait = sessions.throttle.wait(*keys)
                 if wait:
                     return self._too_many(wait, auth.SIGNUP_PAGE)
                 if pw != pw2:
                     return self._login_page("The two passwords do not match.", auth.SIGNUP_PAGE)
                 if name in users.users:          # a probe for names: slowed like a wrong password
-                    sessions.throttle.fail(addr_key)
+                    sessions.throttle.fail(*keys)
                     return self._login_page("That user name is taken. Choose another or sign in.", auth.SIGNUP_PAGE)
                 try:
                     users.add(name, pw, role="analyst")

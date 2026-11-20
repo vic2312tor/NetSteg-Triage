@@ -111,9 +111,14 @@ def test_limit_is_per_user_and_per_address(tmp_path, users):
         s.throttle.fail("user:mallory")
     s.throttle.clear("user:mallory")
     assert s.throttle.wait("user:mallory") == 0
+    for _ in range(8):                                                  # a name under attack: locked 128 s
+        s.throttle.fail("user:target")
+        clock.advance(0.5)
     for i in range(20_000):                                             # memory stays bounded
         s.throttle.fail(f"user:u{i}")
+        clock.advance(0.001)
     assert len(s.throttle._k) <= auth.Throttle.MAX_KEYS
+    assert s.throttle.wait("user:target") > 100                         # spraying names did not evict it
 
 
 def test_unknown_user_and_wrong_password_look_the_same(tmp_path, users):
@@ -133,7 +138,7 @@ def test_unknown_user_and_wrong_password_look_the_same(tmp_path, users):
         for name in ("victor", "nobody-here"):
             Web(port).post("/login", user=name, password="wrong-guess")
             code, _, body, hdr = Web(port).post("/login", user=name, password="wrong-guess")
-            out[name] = (code, re.sub(r'nonce="[^"]+"|\d+', "N", body), "Retry-After" in hdr)   # the wait grows per address
+            out[name] = (code, re.sub(r'nonce="[^"]+"|\d+', "N", body), "Retry-After" in hdr)
             clock.advance(100)
         assert out["victor"] == out["nobody-here"] and out["victor"][0] == 429
     names = [x.get("attempted_user") for x in audit(tmp_path) if x["action"] == "sign_in_failed"]
@@ -204,3 +209,22 @@ def test_429_is_cheap_no_password_hash(tmp_path, users, monkeypatch):
         monkeypatch.setattr(auth, "_hash", lambda *a, **k: calls.append(1) or real(*a, **k))
         r = raw_request(port, "POST", "/login", body=b"user=victor&password=again")
         assert r.status == 429 and not calls
+
+
+def test_wrong_password_storm_against_one_user_does_not_block_another(tmp_path, users):
+    """Every browser on this computer is 127.0.0.1: an address counter there would lock out everyone."""
+    users.add("owen", PW, role="analyst")
+    with portal(tmp_path / "s", users) as (port, _s, _h):
+        codes = [Web(port).post("/login", user="victor", password=f"guess-{i}")[0] for i in range(20)]
+        assert codes.count(401) >= 1 and codes.count(429) >= 15        # victor is backed off
+        code, url, body, _ = Web(port).post("/login", user="owen", password=PW)
+        assert code == 200 and not url.endswith("/login"), (code, url)   # owen signs in at once
+        assert Web(port).post("/login", user="victor", password=PW)[0] == 429   # victor still waits
+
+
+@pytest.mark.parametrize("addr,loop", [("127.0.0.1", True), ("127.8.9.10", True), ("::1", True),
+                                       ("::ffff:127.0.0.1", True), ("10.0.0.5", False), ("::ffff:10.0.0.5", False),
+                                       ("fe80::1%lo0", False), ("not-an-ip", False)])
+def test_loopback_detection(addr, loop):
+    from netsteg.scan_server import _is_loopback
+    assert _is_loopback(addr) is loop
