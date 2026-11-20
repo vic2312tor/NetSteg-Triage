@@ -175,12 +175,14 @@ def build(a: dict, triage: dict, detections: dict, thresholds: dict | None = Non
                                  f"{size} tiles (never resized). "
                                  + (f"Highest texture: {where(energy)}. " if energy and rand else
                                     f"Every tile: {where(energy)}. ")
-                                 + (f"Chosen at random (seeded by the file's SHA-256): {where(rand)}. " if rand else "")
+                                 + (f"Chosen at random, seeded by a hash of the decoded pixels ({tiled.get('tile_seed', '?')}), "
+                                    f"so the same picture always gets the same tiles however the file is encoded: "
+                                    f"{where(rand)}. " if rand else "")
                                  + "Each layer fires when its median tile is high (data across the image) or its "
                                    "strongest tile stands well above the median (data in one region). "
                                  + " ".join(j + "." for j in judged)})
-        caveats.append("On large camera photos the pixel layers are tuned to flag few clean images (3% of honest RAISE "
-                       "photos in testing), which leaves them weak: in testing they caught 13% of payloads confined to one 512×512 region and 7% "
+        caveats.append("On large camera photos the pixel layers are tuned to flag few clean images (4% of honest RAISE "
+                       "photos in testing), which leaves them weak: in testing they caught 9% of payloads confined to one 512×512 region and 7% "
                        "of 0.2 bpp payloads spread over the image. A Low result on a large photo rules out little.")
         if rand:
             caveats.append(f"Only {len(tiles)} tiles of this large image were analysed; a payload confined to a flat "

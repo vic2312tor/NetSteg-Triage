@@ -64,7 +64,7 @@ def test_verdict_names_the_tiles_how_they_were_judged_and_the_pixel_bomb():
     assert "the strongest tile stands out" in info["body"]
     bomb = next(f for f in v["findings"] if f["title"] == "Far more pixels than the file holds")
     assert bomb["strength"] == "moderate" and "4000x4000" in bomb["body"]
-    assert any("13% of payloads" in c for c in v["caveats"]) and any("tiles of this large" in c for c in v["caveats"])
+    assert any("9% of payloads" in c for c in v["caveats"]) and any("tiles of this large" in c for c in v["caveats"])
 
 
 def test_tile_score_fires_on_either_statistic_and_never_at_a_threshold_of_one():
@@ -95,3 +95,38 @@ def test_cell_energy_counts_horizontal_and_vertical_differences():
     ea, eb = _cell_energy(Image.fromarray(a)), _cell_energy(Image.fromarray(b))
     assert ea[0, 1] > 100 and ea[0, 0] == ea[0, 2] == 0
     assert eb[1, 0] > 100 and eb[0, 0] == eb[2, 0] == 0
+
+
+def test_random_tiles_follow_the_pixels_not_the_file_encoding(tmp_path):
+    import io
+    from netsteg.detection.tiles import pixel_digest
+    rng = np.random.default_rng(5)
+    a = rng.integers(0, 255, (2100, 2300, 3), dtype=np.uint8)
+    files = []
+    for level in (1, 9):                           # same pixels, different PNG bytes
+        b = io.BytesIO()
+        Image.fromarray(a).save(b, "PNG", compress_level=level)
+        files.append(b.getvalue())
+    assert files[0] != files[1]
+    ims = [Image.open(io.BytesIO(f)) for f in files]
+    assert pixel_digest(ims[0]) == pixel_digest(ims[1])
+    seed = int(pixel_digest(ims[0])[:16], 16)
+    assert choose_tiles(ims[0], seed) == choose_tiles(ims[1], seed)
+    b = a.copy()
+    b[0, 0, 0] ^= 1                                # one bit of one pixel: a different image
+    assert pixel_digest(Image.fromarray(b)) != pixel_digest(ims[0])
+    p = Image.fromarray(a[..., 0]).convert("P")
+    q = p.copy()
+    q.putpalette([255 - v for v in p.getpalette()])   # same indices, different colours
+    assert pixel_digest(p) != pixel_digest(q)
+
+
+def test_verdict_says_how_the_random_tiles_were_seeded():
+    tiles = [{"x": 0, "y": 0, "w": 512, "h": 512, "why": "energy", "score": 0.1},
+             {"x": 512, "y": 0, "w": 512, "h": 512, "why": "random", "score": 0.1}]
+    rec = {"score": 0.1, "flags": ["tiled"], "tiles": tiles, "tile": tiles[0], "tile_median": 0.1,
+           "tile_outlier": 0.0, "tile_thresholds": {"median": 0.9, "outlier": 0.5}, "tile_seed": "abc123"}
+    v = build({"width": 3000, "height": 3000}, {"tier": "low", "suspicion": 0.1, "fired_layers": []},
+              {"rs": {"layer": "rs", **rec}, "spa": {"layer": "spa", **rec}})
+    body = next(f for f in v["findings"] if f["layer"] == "tiles")["body"]
+    assert "hash of the decoded pixels (abc123)" in body and "however the file is encoded" in body

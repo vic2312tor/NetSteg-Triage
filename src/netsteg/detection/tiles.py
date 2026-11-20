@@ -7,9 +7,11 @@ run on up to 16 tiles of 512x512 (never resized). The tiles are
 
 * the 8 with the highest residual energy (mean absolute difference between
   neighbouring pixels: where texture, and noise-like embedding, is), and
-* 8 more drawn at random from the rest, seeded by the file's SHA-256, so the
-  same file always gets the same tiles and a payload in a flat region still has
-  a chance to be looked at.
+* 8 more drawn at random from the rest, seeded by a SHA-256 of the decoded pixels
+  (with the image mode, size and palette), so the same image always gets the same
+  tiles, however it was encoded and on every platform, and a payload in a flat
+  region still has a chance to be looked at. (Seeding from the file bytes made the
+  tiles depend on the PNG encoder: Pillow writes different bytes on Linux and macOS.)
 
 Candidate tiles start every 128 px, not every 512: on a fixed 512 grid a payload
 region placed across four tiles fills at most a quarter of each, and measured on a
@@ -32,11 +34,12 @@ reports two statistics of its tile scores:
 
 A layer fires when either passes its threshold (``TILE_THRESHOLDS``, fitted at 0.25%
 each on 150 clean RAISE photos, aiming at about 1% of clean large photos). Measured
-end to end on the other 150, 3.3% were flagged (5 photos; 95% CI about 1-8%): 150
+end to end on the other 150, 4.0% were flagged (6 photos; 95% CI 1.5-8.5%): 150
 photos cannot pin a 0.25% quantile, so refit on 400 or more clean large photos
-before trusting the rate. The cost is sensitivity on camera photos: 13% of 0.4 bpp
-payloads confined to one 512x512 region and 7% of 0.2 bpp whole-image payloads were
-caught (on RAISE, even 512 crops fall to 4% at 0.2 bpp once recalibrated: RQ4). A
+before trusting the rate. The cost is sensitivity on camera photos: 8.7% of 0.4 bpp
+payloads confined to one 512x512 region and 6.7% of 0.2 bpp whole-image payloads
+were caught (on RAISE, even 512 crops fall to 4% at 0.2 bpp once recalibrated: RQ4).
+See "Large images (over 1 MP)" in docs/accuracy.md. A
 payload region on a flat or uniform image stands far above the median and fires.
 ``netsteg thresholds`` refits these when its calibration run has large clean images.
 
@@ -111,6 +114,17 @@ def _cell_energy(im: Image.Image) -> np.ndarray:
     return E
 
 
+def pixel_digest(im: Image.Image) -> str:
+    """SHA-256 of the decoded image: mode, size, palette, then the pixels a band at a time."""
+    h = hashlib.sha256(f"{im.mode} {im.width}x{im.height}\n".encode())
+    palette = im.getpalette() if im.mode == "P" else None
+    if palette:
+        h.update(bytes(palette))
+    for y in range(0, im.height, STEP):
+        h.update(im.crop((0, y, im.width, min(im.height, y + STEP))).tobytes())
+    return h.hexdigest()
+
+
 def choose_tiles(im: Image.Image, seed: int) -> list[dict]:
     """The tiles to analyse: ``{"x", "y", "w", "h", "why", "energy"}``, top-energy first.
 
@@ -154,12 +168,11 @@ def tiled_detections(path: str | Path, artifact_id: str, groups, ml=None) -> lis
     """
     from netsteg.detection import classical
 
-    data = Path(path).read_bytes()
-    seed = int(hashlib.sha256(data).hexdigest()[:16], 16)
     per_layer: dict[str, list[tuple[dict, dict]]] = {}
     with Image.open(path) as im:
         im.load()
-        tiles = choose_tiles(im, seed)
+        digest = pixel_digest(im)
+        tiles = choose_tiles(im, int(digest[:16], 16))
         with tempfile.TemporaryDirectory(prefix="netsteg-tiles-") as tmp:
             for t in tiles:
                 tile_path = Path(tmp) / f"{artifact_id}-{t['x']}-{t['y']}.png"
@@ -195,5 +208,6 @@ def tiled_detections(path: str | Path, artifact_id: str, groups, ml=None) -> lis
                       for t, r in pairs],
             "tile_median": round(median, 6), "tile_outlier": round(outlier, 6), "tile_max": round(float(scores.max()), 6),
             "tile_thresholds": spec, "tile_calibration": TILE_CALIBRATION,
+            "tile_seed": digest[:16],
         })
     return out
