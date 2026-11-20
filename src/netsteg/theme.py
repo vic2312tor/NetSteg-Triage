@@ -9,6 +9,20 @@ no flash. With no choice saved, the operating system's light/dark setting decide
 from __future__ import annotations
 
 import re
+import secrets
+
+# Content-Security-Policy nonces. Every inline <script> NetSteg writes carries nonce="NONCE_MARK"; the portal
+# swaps the mark for a fresh random nonce in each HTML response and names that nonce in the CSP header, so
+# only NetSteg's own scripts run. The mark is random per process, so text from evidence (file names, URIs)
+# cannot know it in advance; and evidence text is HTML-escaped anyway. A report saved to disk drops the mark.
+NONCE_MARK = "nsn-" + secrets.token_hex(16)
+NONCE_ATTR = f' nonce="{NONCE_MARK}"'
+_SCRIPT_TAG = re.compile(r"<script(?=[\s>])(?![^>]*\bnonce=)", re.I)
+
+
+def nonced(html: str) -> str:
+    """Give every <script> tag in trusted template text the nonce mark."""
+    return _SCRIPT_TAG.sub("<script" + NONCE_ATTR, html)
 
 # docs/assets/logo.svg, inlined (gradient ids prefixed so several copies can share a page).
 LOGO_SVG = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-label="NetSteg-Triage logo">
@@ -213,6 +227,15 @@ MENU_JS = """<script>
   menus.forEach(function (m) { m.addEventListener('toggle', function () {
     if (m.open) menus.forEach(function (o) { if (o !== m) o.open = false; });
   }); });
+  // Buttons that once had onclick="" (inline handlers are blocked by the Content-Security-Policy):
+  // data-print prints the page, data-click="id" clicks the element with that id.
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest && e.target.closest('[data-print],[data-click]');
+    if (!b) return;
+    if (b.hasAttribute('data-print')) { window.print(); return; }
+    var t = document.getElementById(b.getAttribute('data-click'));
+    if (t) t.click();
+  });
 })();
 </script>"""
 
@@ -385,3 +408,5 @@ ASSISTANT_WIDGET = r"""
 })();
 </script>
 """
+
+THEME_HEAD, THEME_SWITCH, MENU_JS, ASSISTANT_WIDGET = (nonced(x) for x in (THEME_HEAD, THEME_SWITCH, MENU_JS, ASSISTANT_WIDGET))

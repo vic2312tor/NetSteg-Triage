@@ -13,7 +13,8 @@ from pathlib import Path
 
 from jinja2 import ChainableUndefined, Environment
 
-from netsteg.theme import APP_MENU, ASSISTANT_WIDGET, MENU_CSS, MENU_JS, THEME_CSS, THEME_HEAD, THEME_SWITCH, USER_MENU, icon, logo
+from netsteg.theme import (APP_MENU, ASSISTANT_WIDGET, MENU_CSS, MENU_JS, THEME_CSS, THEME_HEAD, THEME_SWITCH, USER_MENU, icon,
+                           logo, nonced)
 
 LAYER_INFO = {
     "structural": ("Structural", "Layer 1", "PNG structure: data after IEND, private or oversized chunks, CRC errors"),
@@ -97,7 +98,7 @@ _FOOTER = """
   <div class="fwrap">
     <div class="fbrand">{{ logo|safe }}<b>NETSTEG</b>
       <p>Find the hidden payload before it finds you. Layered steganalysis of images and network captures, run entirely on this computer.</p></div>
-    <div class="fcol"><h4>Product</h4><a href="/">Scan a file</a><a href="/?tab=search">Search by hash</a><a href="/?tab=folder">Sweep a folder</a><a href="/dashboard">All results</a><a href="/network">Network view</a><a href="/case">Case report</a><a href="/evaluation">Evaluation</a><a href="/downloads">Download and versions</a></div>
+    <div class="fcol"><h4>Product</h4><a href="/">Scan a file</a><a href="/?tab=search">Search by hash</a>{% if is_admin %}<a href="/?tab=folder">Sweep a folder</a>{% endif %}<a href="/dashboard">All results</a><a href="/network">Network view</a><a href="/case">Case report</a><a href="/evaluation">Evaluation</a><a href="/downloads">Download and versions</a></div>
     <div class="fcol"><h4>Help</h4><a href="/support">Support</a><a href="/support#start">Getting started</a><a href="/support#faq">FAQ</a><a href="{{ repo }}/issues/new" target="_blank" rel="noopener">Report a problem</a></div>
     <div class="fcol"><h4>Project</h4><a href="{{ repo }}" target="_blank" rel="noopener">Source on GitHub</a><span>M.S. Cybersecurity Capstone</span><span>Group 6 · Fall 2026</span></div>
   </div>
@@ -201,7 +202,7 @@ HOME = """<!DOCTYPE html>
   <div class="tabs" role="tablist">
     <button role="tab" data-tab="file" class="on">FILE</button>
     <button role="tab" data-tab="search">SEARCH</button>
-    <button role="tab" data-tab="folder">FOLDER</button>
+    {% if is_admin %}<button role="tab" data-tab="folder">FOLDER</button>{% endif %}
   </div>
 
   <section class="panel" data-panel="file">
@@ -230,7 +231,7 @@ HOME = """<!DOCTYPE html>
     <p class="note">Search everything already scanned in this session. An exact hash opens that file's report.</p>
   </section>
 
-  <section class="panel" data-panel="folder" hidden>
+{% if is_admin %}  <section class="panel" data-panel="folder" hidden>
     <div class="folder">
       <input id="folderPath" value="{{ home }}" spellcheck="false" aria-label="Folder">
       <button class="btn primary" id="sweepGo" type="button">Sweep folder</button>
@@ -239,7 +240,7 @@ HOME = """<!DOCTYPE html>
     <div class="status" id="sweepStatus"></div>
     <p class="note">Scans every image (PNG, JPEG, BMP, GIF, TIFF, WebP) under the folder with the selected scan type, in the background. Hidden, system
        and app folders and images under 64×64 are skipped unless included.</p>
-  </section>
+  </section>{% endif %}
   </div>
 
   <p class="note">Files are analysed <b>on this computer only</b> and are never uploaded anywhere. Each scan is copied
@@ -359,7 +360,8 @@ HOME = """<!DOCTYPE html>
       } else location.href = '/dashboard';
     });
   }
-  document.getElementById('sweepGo').addEventListener('click', function () {
+  var go = document.getElementById('sweepGo');     // only administrators get the Folder tab
+  if (go) go.addEventListener('click', function () {
     fetch('/api/sweep', { method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ path: document.getElementById('folderPath').value, scan_type: type,
                              include_system: document.getElementById('sweepSys').checked }) })
@@ -649,7 +651,7 @@ textarea { width:100%; min-height:64px; background:var(--surface-2); color:var(-
 
   <section class="pane" data-pane="detection" hidden>
     {% if upgrades %}<div class="partial"><span>{{ (a.scan_type or '')|capitalize }} scan: {{ notrun|length }} layer(s) did not run, so a clean result
-      here is not a clean bill of health.</span><button class="btn" type="button" onclick="document.getElementById('rescan').click()">Run them now</button></div>{% endif %}
+      here is not a clean bill of health.</span><button class="btn" type="button" data-click="rescan">Run them now</button></div>{% endif %}
     <div class="box">
       <h3><span>Detection layers</span><span>{{ fired }} flagged{% if n_held %} · {{ n_held }} held{% endif %} · {{ ran - fired - n_held }} clean · {{ notrun|length }} not run</span></h3>
       <div class="engines">
@@ -980,7 +982,7 @@ table.trail th { color:var(--muted); font-size:.68rem; letter-spacing:.07em; tex
 """ + _TOPBAR + """
 <main class="wrap">
   <div class="toolbar"><p>A summary of this session for the case file. It records what was found, what was decided, and by whom.</p>
-    <button class="btn" type="button" onclick="window.print()">Print or save as PDF</button></div>
+    <button class="btn" type="button" data-print>Print or save as PDF</button></div>
   <article class="doc">
     <header class="dochead">
       <div class="t">{{ logo|safe }}<div><h1>Steganalysis case report</h1><div class="sub">NetSteg-Triage v{{ version }} · {{ describe }}</div></div></div>
@@ -1381,7 +1383,7 @@ table.act td:first-child { color:var(--muted); white-space:nowrap; width:1%; }
           <h3 style="margin:0 0 .2rem;font-size:.95rem">Your recovery codes</h3>
           <p class="apps">Each code works once, if you lose your phone. Store them somewhere safe (a password manager, or printed). They will not be shown again.</p>
           <div class="codes" id="codes">{% for c in codes %}<code>{{ c }}</code>{% endfor %}</div>
-          <div class="row"><button class="btn" type="button" id="copyCodes">Copy codes</button><button class="btn" type="button" onclick="window.print()">Print</button>
+          <div class="row"><button class="btn" type="button" id="copyCodes">Copy codes</button><button class="btn" type="button" data-print>Print</button>
             <a class="btn" download="netsteg-recovery-codes.txt" id="dlCodes" href="#">Download .txt</a></div>
         {% elif setup %}
           <div class="steps">
@@ -1564,8 +1566,10 @@ netsteg scan<button type="button">Copy</button></pre></div></li>
   <div class="upd">
     <div><h3>Update an installed copy</h3><pre class="cmd">git pull
 pip install -e ".[demo]"<button type="button">Copy</button></pre><p class="note">Or switch to a specific version: <span class="mono">git checkout v0.9-demo</span>. Restart <span class="mono">netsteg scan</span> afterwards.</p></div>
-    <div><h3>Is there a newer version?</h3><p class="note">Asks GitHub for the list of tags. This is the only button on this page that contacts the internet (api.github.com).</p>
-      <button class="btn" id="chkBtn" type="button">Check GitHub now</button><div id="chk" class="note"></div></div>
+    <div><h3>Is there a newer version?</h3><p class="note">The list above is built into this copy (v{{ version }}); this page
+      never contacts the internet by itself. The button opens GitHub's list of versions in a new browser tab: compare it with
+      {% if known_tags %}{{ known_tags|join(', ') }}{% else %}the versions above{% endif %}.</p>
+      <a class="btn" id="chkBtn" href="{{ repo }}/tags" target="_blank" rel="noopener noreferrer">Check GitHub for updates</a></div>
   </div>
 
   <h2>Requirements</h2>
@@ -1595,21 +1599,6 @@ pip install -e ".[demo]"<button type="button">Copy</button></pre><p class="note"
   });
   var guess = /Win/.test(navigator.platform) ? 'win' : /Linux/.test(navigator.platform) ? 'linux' : 'mac';
   var gb = document.querySelector('.os .tabs [data-os="' + guess + '"]'); if (gb) gb.click();
-  var have = {{ known_tags|tojson }}, cur = {{ version|tojson }};
-  document.getElementById('chkBtn').addEventListener('click', function () {
-    var out = document.getElementById('chk'); out.textContent = 'Checking…';
-    fetch('https://api.github.com/repos/{{ repo_slug }}/tags', { headers: { Accept: 'application/vnd.github+json' } })
-      .then(function (r) { if (r.status === 404) throw new Error('private'); if (!r.ok) throw new Error('http ' + r.status); return r.json(); })
-      .then(function (tags) {
-        var names = tags.map(function (t) { return t.name; }), fresh = names.filter(function (n) { return have.indexOf(n) < 0; });
-        out.innerHTML = fresh.length ? '<b>New on GitHub:</b> ' + fresh.map(function (n) { return n.replace(/[<>&]/g, ''); }).join(', ') + '. Run git pull to update.'
-          : 'You are up to date: no tags newer than the ones listed here (' + names.join(', ') + ').';
-      })
-      .catch(function (e) {
-        out.innerHTML = e.message === 'private' ? 'GitHub did not answer because the repository is private. <a href="{{ repo }}/tags" target="_blank" rel="noopener">Open the tags page</a> while signed in.'
-          : 'Could not reach GitHub (' + e.message + '). You may be offline.';
-      });
-  });
 })();
 </script>
 </body></html>"""
@@ -1763,4 +1752,5 @@ def render(template: str, **ctx) -> str:
     ctx.setdefault("can_setup", False)
     ctx.setdefault("user_mfa", False)
     ctx.setdefault("active", "")
-    return _ENV.from_string(template).render(**ctx)
+    ctx.setdefault("is_admin", True)             # the portal passes False for analysts when accounts exist
+    return _ENV.from_string(nonced(template)).render(**ctx)

@@ -11,7 +11,8 @@ from jinja2 import Environment, StrictUndefined
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Union
 
-from netsteg.theme import APP_MENU, ASSISTANT_WIDGET, MENU_CSS, MENU_JS, THEME_CSS, THEME_HEAD, THEME_SWITCH, USER_MENU
+from netsteg.theme import (APP_MENU, ASSISTANT_WIDGET, MENU_CSS, MENU_JS, NONCE_ATTR, THEME_CSS, THEME_HEAD, THEME_SWITCH,
+                           USER_MENU, nonced)
 from netsteg.theme import logo as theme_logo
 
 
@@ -226,7 +227,7 @@ class TriageReporter:
         # Autoescape every value from capture metadata and report records; data for the
         # script goes through |tojson, which escapes <, > and & inside <script>.
         env = Environment(autoescape=True, undefined=StrictUndefined)
-        template = env.from_string(_HTML_TEMPLATE)
+        template = env.from_string(nonced(_HTML_TEMPLATE))
         menus = {"app_menu": "", "user_menu": "", "menu_js": ""}
         if upload:      # served by `netsteg scan`: same header menus as the other pages; the user is filled in by script
             from markupsafe import Markup
@@ -243,6 +244,8 @@ class TriageReporter:
                                upload=upload, storage_key="netsteg:" + (pcap_name or title),
                                theme_css=THEME_CSS, theme_head=THEME_HEAD if upload else THEME_HEAD.split("<link")[0],
                                theme_switch=THEME_SWITCH, logo=theme_logo(28), menu_css=MENU_CSS if upload else "", **menus)
+        if not upload:      # opened straight from disk: no server, so no nonce to fill in
+            html = html.replace(NONCE_ATTR, "")
         out.write_text(html, encoding="utf-8")
         return out
 
@@ -439,7 +442,7 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
     .audit-head h2 { margin: 0; font-size: 1rem; }
     .act { font-size: .7rem; font-weight: 700; padding: .15rem .5rem; border-radius: 5px; background: var(--chip); color: var(--text-2); text-transform: uppercase; letter-spacing: .04em; }
     .act.scan { background: rgb(var(--accent-rgb) / .12); color: var(--accent); } .act.decision { background: rgba(167,139,250,.15); color: #c4b5fd; }
-    .act.sign_in_failed, .act.reset { background: rgb(var(--high-rgb) / .14); color: var(--high-text); }
+    .act.sign_in_failed, .act.reset, .act.denied, .act.mfa_failed, .act.account_check_failed { background: rgb(var(--high-rgb) / .14); color: var(--high-text); }
     .act.sign_in, .act.account_created { background: rgb(var(--low-rgb) / .12); color: var(--low-text); }
     td.wrap-cell { white-space: normal; color: var(--text-2); font-size: .8rem; }
 
@@ -984,6 +987,9 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
             var m = who.querySelector('a[href="/account#mfa"]');
             if (m && st.mfa) m.querySelector('span').innerHTML = '<b>Two-factor sign-in</b><em class="pill ok">On</em>';
             who.hidden = false;
+          }
+          if (st.login && st.admin === false) {     // clearing the case and sweeping folders are for administrators
+            ['clearAll', 'sweepBox'].forEach(function (id) { var e = document.getElementById(id); if (e) e.hidden = true; });
           }
           if (window.__netstegSweep) window.__netstegSweep(st);
           else if (!st.login && st.can_setup) document.getElementById('setupLink').hidden = false;

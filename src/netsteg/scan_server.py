@@ -18,9 +18,10 @@ from __future__ import annotations
 import json
 import mimetypes
 import os
+import re
+import secrets
 import shutil
 import threading
-import time
 import webbrowser
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -28,6 +29,11 @@ from pathlib import Path
 from urllib.parse import unquote, urlparse
 
 MAX_BYTES = 200 * 1024 * 1024
+SMALL_BODY = 64 * 1024            # every POST except /api/scan (forms and JSON)
+REQUEST_TIMEOUT = 30              # seconds a client may stall mid-request before its thread is freed
+# Changing the case or reading the disk: administrators only once accounts exist.
+ADMIN_ONLY = {"/api/reset": "clear the case", "/api/sweep": "sweep folders on this computer",
+              "/api/sweep/cancel": "stop a folder sweep"}
 PNG_SIG = b"\x89PNG\r\n\x1a\n"
 SWEEP_SUFFIXES = (".png", ".jpg", ".jpeg", ".bmp", ".gif", ".tif", ".tiff", ".webp")
 
@@ -702,7 +708,51 @@ class ScanSession:
         return out
 
 
-def make_handler(session: ScanSession, users=None, sessions=None, allow_signup: bool = True, ai=None):
+_ROOT_FILES = ("report.csv", "triage.jsonl")
+
+
+def static_file(root: Path, raw_path: str) -> Path | None:
+    """The session file a raw request path names, or None.
+
+    Only ``report.csv`` and ``triage.jsonl`` directly in the session folder, and files under
+    ``artifacts/``. The path is checked as sent, before any decoding: a ``.``/``..``/empty segment, any
+    percent-encoding (so %2e%2e, %2f, %5c and double encoding) or a backslash is refused outright, and the
+    resolved file (symlinks followed) must still be inside the session folder."""
+    if not raw_path.startswith("/") or "%" in raw_path or "\\" in raw_path or "\x00" in raw_path:
+        return None
+    parts = raw_path[1:].split("/")
+    if any(p in ("", ".", "..") for p in parts):
+        return None
+    base = Path(root).resolve()
+    target = base.joinpath(*parts).resolve()
+    if len(parts) == 1 and parts[0] in _ROOT_FILES:
+        return target if target.parent == base and target.name in _ROOT_FILES else None
+    if parts[0] != "artifacts" or len(parts) < 2 or (base / "artifacts").resolve() not in target.parents:
+        return None
+    return target
+
+
+def _is_loopback(addr: str) -> bool:
+    """127.0.0.0/8, ::1 and ::ffff:127.x.x.x."""
+    import ipaddress
+    try:
+        ip = ipaddress.ip_address(addr.split("%", 1)[0])
+    except ValueError:
+        return False
+    return ip.is_loopback or bool(getattr(ip, "ipv4_mapped", None) and ip.ipv4_mapped.is_loopback)
+
+
+def content_security_policy(nonce: str | None) -> str:
+    """Scripts only with this response's nonce; nothing may frame the portal or post it elsewhere.
+    Inline style attributes stay allowed (the pages use many; styles cannot run code). connect-src is
+    'self' only: no page may send anything off this computer (GitHub links open in a new tab instead)."""
+    script = f"'nonce-{nonce}'" if nonce else "'none'"
+    return ("default-src 'self'; script-src " + script + "; style-src 'self' 'unsafe-inline'; "
+            "img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; "
+            "frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+
+
+def make_handler(session: ScanSession, users=None, sessions=None, allow_signup: bool = False, ai=None):
     """Request handler. With ``users`` (a non-empty UserStore) every page and API
     call needs a signed-in analyst; without it the page is open on this machine."""
     from netsteg import auth
@@ -714,22 +764,101 @@ def make_handler(session: ScanSession, users=None, sessions=None, allow_signup: 
 
     class Handler(BaseHTTPRequestHandler):
         server_version = "NetStegScan/1"
+        timeout = REQUEST_TIMEOUT                # socket timeout: a stalled client cannot hold a thread
+        _nonce = None
 
         def log_message(self, fmt, *args):      # keep the terminal quiet
             pass
 
-        # -- helpers
-        def _send(self, code, body: bytes, ctype: str, headers=None):
-            self.send_response(code)
-            self.send_header("Content-Type", ctype)
-            self.send_header("Content-Length", str(len(body)))
+        # -- every request: refuse names other than this computer's own (DNS rebinding)
+        def parse_request(self):
+            self._nonce = None
+            if not super().parse_request():
+                return False
+            if not self._host_ok():
+                self.close_connection = True
+                self._json(421, {"error": "misdirected request: open the portal at "
+                                          f"http://127.0.0.1:{self.server.server_address[1]}/"})
+                return False
+            return True
+
+        def _host_ok(self) -> bool:
+            # A page on evil.example can re-point its own name at 127.0.0.1 (DNS rebinding); the browser
+            # then treats the portal as evil.example's, but still sends "Host: evil.example".
+            port = self.server.server_address[1]
+            hosts = self.headers.get_all("Host") or []
+            names = ("127.0.0.1", "localhost", "[::1]")
+            ok = {f"{n}:{port}" for n in names} | (set(names) if port == 80 else set())
+            return len(hosts) == 1 and hosts[0].strip().lower() in ok
+
+        # -- every response: security headers (also on errors sent by the base class)
+        def end_headers(self):
+            self.send_header("Content-Security-Policy", content_security_policy(self._nonce))
+            self.send_header("Referrer-Policy", "no-referrer")
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Frame-Options", "DENY")
             self.send_header("X-Content-Type-Options", "nosniff")
+            super().end_headers()
+
+        # -- helpers
+        def _send(self, code, body: bytes, ctype: str, headers=None):
+            if ctype.startswith("text/html"):    # fresh nonce for NetSteg's own inline scripts
+                from netsteg.theme import NONCE_MARK
+                self._nonce = secrets.token_urlsafe(18)
+                body = body.replace(NONCE_MARK.encode(), self._nonce.encode())
+            self.send_response(code)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
             for k, v in (headers or {}).items():
                 self.send_header(k, v)
             self.end_headers()
             self.wfile.write(body)
+
+        def _body(self, limit: int) -> bytes | None:
+            """The request body, exactly Content-Length bytes. Answers 400 (missing digits, negative,
+            several lengths, chunked, or fewer bytes than announced), 413 (over ``limit``) or 408 (client
+            stalled past the socket timeout) itself and returns None."""
+            lengths = self.headers.get_all("Content-Length") or []
+            if self.headers.get("Transfer-Encoding") or len(lengths) > 1 or \
+                    (lengths and not re.fullmatch(r"[0-9]{1,15}", lengths[0].strip())):
+                self.close_connection = True
+                self._json(400, {"error": "bad Content-Length"})
+                return None
+            n = int(lengths[0]) if lengths else 0
+            if n > limit:
+                self.close_connection = True
+                self._json(413, {"error": f"file larger than {MAX_BYTES // 2**20} MB" if limit == MAX_BYTES
+                                 else f"request larger than {limit // 1024} KB"})
+                return None
+            try:
+                data = self.rfile.read(n) if n else b""
+            except OSError:                     # includes the socket timeout
+                self.close_connection = True
+                try:
+                    self._json(408, {"error": "request body not received in time"})
+                except OSError:
+                    pass
+                return None
+            if len(data) != n:
+                self.close_connection = True
+                self._json(400, {"error": "request body shorter than Content-Length"})
+                return None
+            return data
+
+        def _is_admin(self, user) -> bool:
+            return not login_required() or users.is_admin(user)
+
+        def _keys(self, name: str | None) -> tuple:
+            """Throttle keys: the user name (lower-cased; unknown names count the same), plus the client
+            address unless it is loopback. Every browser on this computer arrives from 127.0.0.1 or ::1, so
+            an address counter there would be one global lockout: one storm against any name would lock
+            out every analyst. The per-user counter still applies."""
+            keys = (f"user:{(name or '').strip().lower()[:64]}",)
+            return keys if _is_loopback(self.client_address[0]) else keys + (f"addr:{self.client_address[0]}",)
+
+        def _too_many(self, wait: int, page=None):
+            return self._login_page(f"Too many attempts. Wait {wait} second{'s' if wait != 1 else ''} and try again.",
+                                    page, status=429, headers={"Retry-After": str(wait)})
 
         def _json(self, code, obj, headers=None):
             self._send(code, json.dumps(obj).encode(), "application/json", headers)
@@ -748,7 +877,7 @@ def make_handler(session: ScanSession, users=None, sessions=None, allow_signup: 
         def _token(self):
             return self._cookie("netsteg_session")
 
-        def _account(self, user, msg="", err="", codes=None, enrol=None, status=200):
+        def _account(self, user, msg="", err="", codes=None, enrol=None, status=200, headers=None):
             from netsteg import __version__
             from netsteg import web_pages as wp
             p = session.root / "audit.jsonl"
@@ -769,27 +898,36 @@ def make_handler(session: ScanSession, users=None, sessions=None, allow_signup: 
                          "grouped": " ".join(enrol[i:i + 4] for i in range(0, len(enrol), 4))}
             body = wp.render(wp.ACCOUNT, active="account", user=user, can_setup=False, me=users.get(user), user_mfa=users.has_mfa(user),
                              msg=msg, err=err, codes=codes, setup=setup, activity=mine, version=__version__,
-                             describe=session.describe(), n_users=len(users.users))
-            return self._send(status, body.encode(), "text/html; charset=utf-8")
+                             describe=session.describe(), n_users=len(users.users), is_admin=self._is_admin(user))
+            return self._send(status, body.encode(), "text/html; charset=utf-8", headers)
 
-        def _account_post(self, path, n):
+        def _account_post(self, path, body):
             from urllib.parse import parse_qs
             ok, user = self._user()
             if not ok:
                 return self._redirect("/login")
-            form = {k: v[0] for k, v in parse_qs(self.rfile.read(min(n, 4096)).decode("utf-8", "replace")).items()}
-            addr = self.client_address[0]
+            form = {k: v[0] for k, v in parse_qs(body.decode("utf-8", "replace")).items()}
+            keys = self._keys(user)
+            if path in ("/account/password", "/account/mfa/enable", "/account/mfa/recovery", "/account/mfa/disable"):
+                wait = sessions.throttle.wait(*keys)       # these check a password or a code
+                if wait:
+                    return self._account(user, err=f"Too many attempts. Wait {wait} second{'s' if wait != 1 else ''} "
+                                                   "and try again.", status=429, headers={"Retry-After": str(wait)})
+
+            def failed():
+                lock = sessions.throttle.fail(*keys)
+                auth.audit(session.root, user, "account_check_failed", request=path, locked_for=lock)
+
             if path == "/account/password":
-                time.sleep(sessions.failure_delay(addr))
                 if form.get("new") != form.get("new2"):
                     return self._account(user, err="The two new passwords do not match.", status=400)
                 if users.has_mfa(user) and users.mfa_check(user, form.get("code", "")) is None:
-                    sessions.failed(addr)
+                    failed()
                     return self._account(user, err="Enter a valid authentication code to change your password.", status=400)
                 try:
                     users.set_password(user, form.get("current", ""), form.get("new", ""))
                 except ValueError as exc:
-                    sessions.failed(addr)
+                    failed()
                     return self._account(user, err=str(exc).capitalize() + ".", status=400)
                 ended = sessions.end_user(user, keep=self._token())
                 auth.audit(session.root, user, "password_changed", other_sessions_ended=ended)
@@ -801,7 +939,7 @@ def make_handler(session: ScanSession, users=None, sessions=None, allow_signup: 
             if path == "/account/mfa/enable":
                 codes = users.mfa_enable(user, form.get("code", ""))
                 if codes is None:
-                    sessions.failed(addr)
+                    failed()
                     pend = users.mfa_pending(user)
                     return self._account(user, err="That code did not match. Make sure you scanned the code below and enter the newest 6 digits.",
                                          enrol=pend, status=400)
@@ -810,14 +948,13 @@ def make_handler(session: ScanSession, users=None, sessions=None, allow_signup: 
             if path == "/account/mfa/recovery":
                 codes = users.mfa_regenerate(user, form.get("code", ""))
                 if codes is None:
-                    sessions.failed(addr)
+                    failed()
                     return self._account(user, err="That code is not valid.", status=400)
                 auth.audit(session.root, user, "mfa_recovery_regenerated")
                 return self._account(user, msg="New recovery codes made. The old ones no longer work.", codes=codes)
             if path == "/account/mfa/disable":
-                time.sleep(sessions.failure_delay(addr))
                 if not users.check(user, form.get("password", "")) or users.mfa_check(user, form.get("code", "")) is None:
-                    sessions.failed(addr)
+                    failed()
                     return self._account(user, err="To turn off two-factor sign-in, enter your password and a valid code.", status=400)
                 users.mfa_disable(user)
                 auth.audit(session.root, user, "mfa_disabled")
@@ -832,15 +969,25 @@ def make_handler(session: ScanSession, users=None, sessions=None, allow_signup: 
             return u is not None, u
 
         def _local_origin(self) -> bool:
-            # Refuse requests a web page on another site could make on this machine.
-            origin = self.headers.get("Origin")
-            return origin is None or urlparse(origin).hostname in ("127.0.0.1", "localhost")
+            # Refuse requests a web page on another site (or another port on this machine) could make.
+            # With Referrer-Policy: no-referrer, browsers send "Origin: null" even on the portal's own
+            # POSTs, so "null" is accepted only with Sec-Fetch-Site: same-origin, a header pages cannot
+            # set (a sandboxed iframe on another site also sends "null", but with cross-site).
+            origin, site = self.headers.get("Origin"), self.headers.get("Sec-Fetch-Site")
+            if site is not None and site not in ("same-origin", "none"):
+                return False
+            if origin is None:
+                return True
+            if origin == "null":
+                return site == "same-origin"
+            port = self.server.server_address[1]
+            return origin.lower() in {f"http://{h}:{port}" for h in ("127.0.0.1", "localhost", "[::1]")}
 
-        def _login_page(self, error="", page=None):
+        def _login_page(self, error="", page=None, status=None, headers=None):
             import html
             default = auth.LOGIN_PAGE if allow_signup else auth.LOGIN_PAGE_NO_SIGNUP
             body = (page or default).replace("__ERROR__", html.escape(error)).encode()
-            self._send(200 if not error else 401, body, "text/html; charset=utf-8")
+            self._send(status or (200 if not error else 401), body, "text/html; charset=utf-8", headers)
 
         def _start_session(self, name, action, **fields):
             token = sessions.create(name)
@@ -882,6 +1029,7 @@ def make_handler(session: ScanSession, users=None, sessions=None, allow_signup: 
                                   f"Files scanned: {len(session.artifacts)}", f"Sign-in: {'on' if login_required() else 'off'}"
                                   + (", sign-up allowed" if login_required() and allow_signup else "")])
                 return self._send(200, wp.render(wp.SUPPORT, active="support", user=user if ok else None,
+                                                 is_admin=bool(ok and self._is_admin(user)),
                                                  user_mfa=bool(ok and user and users is not None and users.has_mfa(user)),
                                                  can_setup=users is not None and not login_required(),
                                                  repo=wp.REPO_URL, sysinfo=info, version=__version__,
@@ -897,6 +1045,8 @@ def make_handler(session: ScanSession, users=None, sessions=None, allow_signup: 
                 return self._json(200, {"ai": ai.info() if ai is not None else None})
             if path == "/api/state":
                 return self._json(200, {"user": user, "login": login_required(), "can_setup": users is not None,
+                                        "role": users.role(user) if login_required() else None,
+                                        "admin": self._is_admin(user),
                                         "mfa": bool(users is not None and user and users.has_mfa(user)),
                                         "scan_types": session.available_types(),
                                         "home": str(Path.home()), "sweep": session.sweep_state,
@@ -905,7 +1055,8 @@ def make_handler(session: ScanSession, users=None, sessions=None, allow_signup: 
                 return self._json(200, {**session.sweep_state, "counts": session.counts})
             from netsteg import web_pages as wp
             page_ctx = {"user": user, "can_setup": users is not None and not login_required(),
-                        "user_mfa": bool(users is not None and user and users.has_mfa(user))}
+                        "user_mfa": bool(users is not None and user and users.has_mfa(user)),
+                        "is_admin": self._is_admin(user)}
             html_type = "text/html; charset=utf-8"
             if path in ("/", "/index.html"):
                 return self._send(200, wp.render(wp.HOME, active="home", home=str(Path.home()),
@@ -972,7 +1123,7 @@ def make_handler(session: ScanSession, users=None, sessions=None, allow_signup: 
                 rows = [{**r, "urls": rel.archive_urls(r["tag"]) if r["tag"] else None} for r in rel.RELEASES]
                 latest = next(({**r, "urls": rel.archive_urls(r["tag"])} for r in rel.RELEASES if r["status"] == "released"), None)
                 return self._send(200, wp.render(wp.DOWNLOADS, active="downloads", releases=rows, latest=latest, src=src,
-                                                 known_tags=[r["tag"] for r in rel.RELEASES if r["tag"]], repo_slug=rel.REPO,
+                                                 known_tags=[r["tag"] for r in rel.RELEASES if r["tag"]],
                                                  **page_ctx).encode(), html_type)
             if path == "/downloads/source.zip":
                 from netsteg import __version__
@@ -1011,10 +1162,9 @@ def make_handler(session: ScanSession, users=None, sessions=None, allow_signup: 
                 return self._json(200, {"entries": rows[-1000:][::-1]})
             if path in ("/dashboard", "/report.html"):
                 target = session.root / "report.html"
-            else:
-                target = (session.root / path.lstrip("/")).resolve()
-                allowed = (session.root / "artifacts").resolve()
-                if allowed not in target.parents and target.name not in ("report.csv", "triage.jsonl"):
+            else:                                  # checked as sent: urlparse/unquote would hide "..", %2e%2e, %2f
+                target = static_file(session.root, self.path.split("?", 1)[0].split("#", 1)[0])
+                if target is None:
                     return self._json(404, {"error": "not found"})
             if not target.is_file():
                 return self._json(404, {"error": "not found"})
@@ -1025,13 +1175,13 @@ def make_handler(session: ScanSession, users=None, sessions=None, allow_signup: 
             if not self._local_origin():
                 return self._json(403, {"error": "cross-site request refused"})
             path = urlparse(self.path).path
-            n = int(self.headers.get("Content-Length") or 0)
-            if n > MAX_BYTES:
-                return self._json(413, {"error": f"file larger than {MAX_BYTES // 2**20} MB"})
+            raw = self._body(MAX_BYTES if path == "/api/scan" else SMALL_BODY)
+            if raw is None:                       # 400 / 408 / 413 already sent
+                return None
+            from urllib.parse import parse_qs
 
             if path == "/setup" and users is not None and not login_required():
-                from urllib.parse import parse_qs
-                form = parse_qs(self.rfile.read(min(n, 4096)).decode("utf-8", "replace"))
+                form = parse_qs(raw.decode("utf-8", "replace"))
                 name = (form.get("user") or [""])[0].strip()
                 pw, pw2 = (form.get("password") or [""])[0], (form.get("password2") or [""])[0]
                 if pw != pw2:
@@ -1042,16 +1192,17 @@ def make_handler(session: ScanSession, users=None, sessions=None, allow_signup: 
                     return self._login_page(str(exc).capitalize() + ".", auth.SETUP_PAGE)
                 return self._start_session(name, "account_created")
             if path == "/signup" and users is not None and allow_signup and login_required():
-                from urllib.parse import parse_qs
-                form = parse_qs(self.rfile.read(min(n, 4096)).decode("utf-8", "replace"))
+                form = parse_qs(raw.decode("utf-8", "replace"))
                 name = (form.get("user") or [""])[0].strip()
                 pw, pw2 = (form.get("password") or [""])[0], (form.get("password2") or [""])[0]
-                addr = self.client_address[0]
-                time.sleep(sessions.failure_delay(addr))
+                keys = self._keys(name)
+                wait = sessions.throttle.wait(*keys)
+                if wait:
+                    return self._too_many(wait, auth.SIGNUP_PAGE)
                 if pw != pw2:
                     return self._login_page("The two passwords do not match.", auth.SIGNUP_PAGE)
-                if name in users.users:
-                    sessions.failed(addr)
+                if name in users.users:          # a probe for names: slowed like a wrong password
+                    sessions.throttle.fail(*keys)
                     return self._login_page("That user name is taken. Choose another or sign in.", auth.SIGNUP_PAGE)
                 try:
                     users.add(name, pw, role="analyst")
@@ -1059,41 +1210,49 @@ def make_handler(session: ScanSession, users=None, sessions=None, allow_signup: 
                     return self._login_page(str(exc).capitalize() + ".", auth.SIGNUP_PAGE)
                 return self._start_session(name, "account_created")
             if path == "/login" and login_required():
-                from urllib.parse import parse_qs
-                form = parse_qs(self.rfile.read(min(n, 4096)).decode("utf-8", "replace"))
+                form = parse_qs(raw.decode("utf-8", "replace"))
                 name, pw = (form.get("user") or [""])[0].strip(), (form.get("password") or [""])[0]
-                addr = self.client_address[0]
-                time.sleep(sessions.failure_delay(addr))
-                if users.check(name, pw):
+                keys = self._keys(name)
+                wait = sessions.throttle.wait(*keys)      # before the password hash: a refusal costs nothing
+                if wait:
+                    return self._too_many(wait)
+                if users.check(name, pw):             # unknown names pay for the same hash (no timing hint)
                     if users.has_mfa(name):
                         tok = sessions.create_pending(name)
                         auth.audit(session.root, name, "sign_in_password_ok", mfa="required")
                         return self._redirect("/login/mfa", {"Set-Cookie": f"netsteg_mfa={tok}; HttpOnly; SameSite=Strict; Path=/; Max-Age=300"})
+                    sessions.throttle.clear(keys[0])
                     return self._start_session(name, "sign_in")
-                sessions.failed(addr)
-                auth.audit(session.root, None, "sign_in_failed", attempted_user=name[:64])
+                lock = sessions.throttle.fail(*keys)
+                auth.audit(session.root, None, "sign_in_failed", attempted_user=name[:64], locked_for=lock)
                 return self._login_page("Wrong user name or password.")
             if path == "/login/mfa" and login_required():
-                from urllib.parse import parse_qs
-                form = parse_qs(self.rfile.read(min(n, 4096)).decode("utf-8", "replace"))
-                addr = self.client_address[0]
-                time.sleep(sessions.failure_delay(addr))
+                form = parse_qs(raw.decode("utf-8", "replace"))
                 tok = self._cookie("netsteg_mfa")
                 name = sessions.pending_user(tok)
                 if name is None:
                     return self._login_page("That sign-in took too long. Enter your password again.")
-                how = users.mfa_check(name, (form.get("code") or [""])[0])
+                keys = self._keys(name)
+                wait = sessions.throttle.wait(*keys)
+                if wait:
+                    return self._too_many(wait, auth.MFA_PAGE)
+                how = users.mfa_check(name, (form.get("code") or [""])[0])     # one-time or recovery code
                 if how is None:
-                    sessions.failed(addr)
-                    auth.audit(session.root, name, "mfa_failed")
+                    lock = sessions.throttle.fail(*keys)
+                    tries = sessions.pending_failed(tok)
+                    auth.audit(session.root, name, "mfa_failed", attempt=tries, locked_for=lock)
+                    if tries >= auth.MFA_TRIES:
+                        return self._login_page(f"{auth.MFA_TRIES} wrong codes. Enter your password again.", status=401,
+                                                headers={"Set-Cookie": "netsteg_mfa=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0"})
                     return self._login_page("That code is not valid. Check the time on your phone and try the newest code.", auth.MFA_PAGE)
                 sessions.pending_user(tok, consume=True)
+                sessions.throttle.clear(keys[0])
                 if how == "recovery":
                     left = users.get(name)["recovery_left"]
                     return self._start_session(name, "sign_in", mfa="recovery_code", recovery_left=left)
                 return self._start_session(name, "sign_in", mfa="totp")
             if path.startswith("/account/") and login_required():
-                return self._account_post(path, n)
+                return self._account_post(path, raw)
             if path == "/logout":
                 _, user = self._user()
                 sessions.end(self._token())
@@ -1105,10 +1264,14 @@ def make_handler(session: ScanSession, users=None, sessions=None, allow_signup: 
             ok, user = self._user()
             if not ok:
                 return self._json(401, {"error": "sign in first"})
+            if path in ADMIN_ONLY and not self._is_admin(user):
+                auth.audit(session.root, user, "denied", request=path, role=users.role(user))
+                return self._json(403, {"error": f"Only an administrator can {ADMIN_ONLY[path]}. An administrator can "
+                                                 f"give you the role with: netsteg users role {user} admin"})
             if path == "/api/assistant":
                 from netsteg.assistant import Assistant
                 try:
-                    body = json.loads(self.rfile.read(min(n, 8192)) or b"{}")
+                    body = json.loads(raw or b"{}")
                 except json.JSONDecodeError:
                     return self._json(400, {"error": "bad request"})
                 sha = str(body.get("sha") or "")[:64] or None
@@ -1127,7 +1290,7 @@ def make_handler(session: ScanSession, users=None, sessions=None, allow_signup: 
                 return self._json(200, {"message": "cleared"})
             if path == "/api/sweep":
                 try:
-                    body = json.loads(self.rfile.read(min(n, 65536)) or b"{}")
+                    body = json.loads(raw or b"{}")
                     st = session.sweep_start(str(body.get("path") or "~"),
                                              str(body.get("scan_type") or "standard").lower(), user,
                                              bool(body.get("include_system")), int(body.get("min_side", 64)))
@@ -1139,7 +1302,7 @@ def make_handler(session: ScanSession, users=None, sessions=None, allow_signup: 
                 return self._json(200, {"message": "cancelling"})
             if path == "/api/rescan":
                 try:
-                    body = json.loads(self.rfile.read(min(n, 65536)) or b"{}")
+                    body = json.loads(raw or b"{}")
                     msg = session.rescan(str(body.get("id", "")), str(body.get("scan_type", "deep")).lower(), user)
                 except (ValueError, json.JSONDecodeError, OSError) as exc:
                     return self._json(400, {"error": str(exc)})
@@ -1147,7 +1310,7 @@ def make_handler(session: ScanSession, users=None, sessions=None, allow_signup: 
                 return self._json(200, {"message": msg})
             if path == "/api/decision":
                 try:
-                    body = json.loads(self.rfile.read(min(n, 65536)) or b"{}")
+                    body = json.loads(raw or b"{}")
                     rec = session.decide(str(body.get("id", "")), str(body.get("decision", "")),
                                          str(body.get("note", "")), user)
                 except (ValueError, json.JSONDecodeError) as exc:
@@ -1157,9 +1320,9 @@ def make_handler(session: ScanSession, users=None, sessions=None, allow_signup: 
                 return self._json(200, rec)
             if path != "/api/scan":
                 return self._json(404, {"error": "not found"})
-            if n <= 0:
+            if not raw:
                 return self._json(400, {"error": "empty file"})
-            data = self.rfile.read(n)
+            data = raw
             name = Path(unquote(self.headers.get("X-Filename") or "upload")).name[:200] or "upload"
             try:
                 msg = session.scan(name, data, user, (self.headers.get("X-Scan-Type") or "standard").lower())
@@ -1187,7 +1350,7 @@ def default_model_files(work_dirs=("demo_run",)) -> tuple[str | None, str | None
 
 
 def serve(work="scan_session", model=None, thresholds=None, port=8765, open_browser=True,
-          allow_signup: bool = True, ai=None) -> None:
+          allow_signup: bool = False, ai=None) -> None:
     from netsteg.auth import UserStore
 
     if model is None and thresholds is None:
@@ -1200,7 +1363,9 @@ def serve(work="scan_session", model=None, thresholds=None, port=8765, open_brow
     print(f"  {session.describe()}")
     if users:
         print(f"  Sign-in required ({len(users.users)} account(s)). Manage with `netsteg users`."
-              + (" New analysts can create an account on the sign-in page." if allow_signup else ""))
+              + (" New analysts can create an account on the sign-in page (--allow-signup)." if allow_signup else
+                 f" Self sign-up is off: add analysts with `netsteg users add <name> --work {work}`"
+                 " (or start with --allow-signup)."))
     else:
         print("  Sign-in is not set up yet: click \"Set up sign-in\" on the page "
               f"(or run: netsteg users add <name> --work {work})")
