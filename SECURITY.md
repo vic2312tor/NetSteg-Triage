@@ -46,7 +46,8 @@ portal tells those apart from a sandboxed frame on another site. Older browsers 
 
 - Anyone who can run programs as you on this computer can read the case folder and `users.json` directly;
   the portal does not protect against local malware or other users with access to your account.
-- The audit log is tamper-evident (hash-chained), not tamper-proof: an edit is detected, not prevented.
+- The audit log is tamper-evident, not tamper-proof: an edit is detected, not prevented. See below for
+  what that does and does not cover.
 - The optional AI mode of the assistant sends evidence text to the provider you choose (`--ai`); it is off
   by default, and `--ai-redact` masks IP addresses and file names.
 - In AI mode, evidence text goes to the model inside one delimited data block (a random tag on both ends;
@@ -55,6 +56,34 @@ portal tells those apart from a sandboxed frame on another site. Older browsers 
   sway what the model *writes*, so read AI answers as a summary, not a verdict. **AI output never feeds
   scoring**: the tier, score, fired layers and decisions come only from the detection layers and the
   analyst, and the model's answer is only displayed, as escaped text (no HTML from the model is rendered).
+
+## Audit log integrity
+
+Every sign-in, scan, decision and download is a line in `audit.jsonl` in the case folder. Each line carries
+an **HMAC-SHA256** of itself and the line before, made with a per-install key that is kept **outside the case
+folder**: `~/.netsteg/audit.key` (or `$NETSTEG_HOME/audit.key`), 32 random bytes from
+`secrets.token_bytes`, file mode 0600 in a 0700 folder. The key is never written to the case, logged, shown
+or exported. `netsteg audit verify <case>` checks the chain: `OK` (exit 0), the first broken entry (exit 1),
+or *older unkeyed chain* (exit 2) for a case written before keyed chaining, which links up but proves nothing
+on its own. Entries written before keying and followed by keyed ones are protected by them.
+
+What this stops: someone who can edit the case folder (a copied or shared case, a backup, another account
+with access to that folder) cannot change, insert or reorder an entry and recompute the links, because they
+do not have the key.
+
+What it does **not** stop:
+
+- **Someone with your user account can read the key**, and with it rebuild a valid chain. So can anyone who
+  copies the key file off this computer.
+- **Deleting entries from the end** leaves a chain that still links up.
+- **Deleting the whole log, or the whole case.**
+
+That is why the portal footer and the case report show the **chain head** (the newest entry's hash). Copy it
+into your case notes, a ticket or an e-mail, somewhere **off this computer**, at each milestone. Later,
+`netsteg audit verify <case> --anchor <head>` checks that the head you noted is still in the chain: removed
+entries, or a chain rebuilt with the key, no longer contain it. The anchor written outside the computer is
+what makes the log tamper-evident against someone with your account. To verify on another machine, copy the
+key there and pass `--key <file>`; a different key reports "written under a different key".
 
 ## Reporting a vulnerability
 

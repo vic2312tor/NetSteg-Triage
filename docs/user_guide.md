@@ -65,6 +65,15 @@ these.
 
 Missing input or invalid report data returns exit code 2.
 
+`netsteg scan` records every sign-in, scan, decision and download in the case
+folder's `audit.jsonl`, each entry chained to the one before with a keyed hash
+(the key is `~/.netsteg/audit.key`, outside the case). Check a case with
+`netsteg audit verify scan_session`: `OK` (exit 0), the first broken entry
+(exit 1) or "older unkeyed chain" (exit 2, a case from before keyed chaining).
+Copy the chain head from the portal footer or the case report into your case
+notes, off this computer; `netsteg audit verify scan_session --anchor <head>`
+later proves nothing after it was removed. SECURITY.md explains the limits.
+
 Benchmark values include extraction, hashing and artifact writes. Results record
 capture size/hash, Python/platform, individual repetitions and median seconds per
 decimal 100 MB. Cache is not flushed. Use representative authorized captures and

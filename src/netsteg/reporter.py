@@ -1130,7 +1130,7 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
             tr.appendChild(el('td', 'addr', (e.time || '').replace('T', ' ').replace('+00:00', '')));
             tr.appendChild(el('td', null, e.user || '–'));
             var td = el('td'); td.appendChild(el('span', 'act ' + e.action, (e.action || '').replace(/_/g, ' '))); tr.appendChild(td);
-            var skip = { time: 1, user: 1, action: 1 }, parts = [];
+            var skip = { time: 1, user: 1, action: 1, mac: 1, kid: 1 }, parts = [];
             Object.keys(e).forEach(function (k) { if (!skip[k]) parts.push(k + ': ' + (typeof e[k] === 'string' && e[k].length === 64 ? e[k].slice(0, 16) + '…' : e[k])); });
             tr.appendChild(el('td', 'wrap-cell', parts.join(' · ')));
             body.appendChild(tr);

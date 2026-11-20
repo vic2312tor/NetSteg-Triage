@@ -901,7 +901,8 @@ def make_handler(session: ScanSession, users=None, sessions=None, allow_signup: 
                          "grouped": " ".join(enrol[i:i + 4] for i in range(0, len(enrol), 4))}
             body = wp.render(wp.ACCOUNT, active="account", user=user, can_setup=False, me=users.get(user), user_mfa=users.has_mfa(user),
                              msg=msg, err=err, codes=codes, setup=setup, activity=mine, version=__version__,
-                             describe=session.describe(), n_users=len(users.users), is_admin=self._is_admin(user))
+                             describe=session.describe(), n_users=len(users.users), is_admin=self._is_admin(user),
+                             audit_head=auth.audit_head(session.root))
             return self._send(status, body.encode(), "text/html; charset=utf-8", headers)
 
         def _account_post(self, path, body):
@@ -1059,7 +1060,7 @@ def make_handler(session: ScanSession, users=None, sessions=None, allow_signup: 
             from netsteg import web_pages as wp
             page_ctx = {"user": user, "can_setup": users is not None and not login_required(),
                         "user_mfa": bool(users is not None and user and users.has_mfa(user)),
-                        "is_admin": self._is_admin(user)}
+                        "is_admin": self._is_admin(user), "audit_head": auth.audit_head(session.root)}
             html_type = "text/html; charset=utf-8"
             if path in ("/", "/index.html"):
                 return self._send(200, wp.render(wp.HOME, active="home", home=str(Path.home()),
