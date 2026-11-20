@@ -45,7 +45,8 @@ def check_leakage(records: list[dict]) -> None:
     for r in records:
         splits.setdefault(r["cover_id"], set()).add(r["split"])
     leaked = {cid: s for cid, s in splits.items() if len(s) > 1}
-    assert not leaked, f"split leakage: these covers span train and test: {sorted(leaked)}"
+    if leaked:                       # not `assert`: `python -O` would strip the check
+        raise AssertionError(f"split leakage: these covers span train and test: {sorted(leaked)}")
 
 
 def build_dataset(cover_dir: str | Path, out_dir: str | Path, *,

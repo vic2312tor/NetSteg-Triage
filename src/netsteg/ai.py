@@ -85,7 +85,10 @@ class AIClient:
     def __init__(self, url: str, model: str, key: str | None = None, timeout: float = 25.0, redact: bool = False,
                  provider: str = "custom"):
         self.url, self.model, self.key, self.timeout, self.redact, self.provider = url.rstrip("/"), model, key, timeout, redact, provider
-        host = urlparse(self.url).hostname or ""
+        parsed = urlparse(self.url)
+        if parsed.scheme not in ("http", "https") or not parsed.hostname:
+            raise ValueError(f"AI URL must be http:// or https:// with a host, not {url!r}")
+        host = parsed.hostname
         self.host = host
         self.local = host in ("127.0.0.1", "localhost", "::1")
 
@@ -118,8 +121,8 @@ class AIClient:
         if self.provider == "openrouter":
             headers.update({"HTTP-Referer": "https://github.com/vic2312tor/NetSteg-Triage", "X-Title": "NetSteg-Triage"})
         req = urllib.request.Request(self.url + "/chat/completions", data=body, headers=headers, method="POST")
-        try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as r:
+        try:   # the URL is http(s) only, checked in __init__ (bandit B310)
+            with urllib.request.urlopen(req, timeout=self.timeout) as r:   # nosec B310
                 data = json.loads(r.read().decode("utf-8"))
         except urllib.error.HTTPError as e:
             detail = e.read().decode("utf-8", "replace")[:200]

@@ -16,7 +16,6 @@ Whoever made the capture chooses every one of these strings. Reproduced on main:
 from __future__ import annotations
 
 import csv
-import hashlib
 import io
 import json
 import shutil

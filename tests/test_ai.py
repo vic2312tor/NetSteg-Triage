@@ -85,3 +85,10 @@ def test_settings_need_a_key_for_online_providers(monkeypatch):
     assert c.host == "api.groq.com" and not c.local and c.model == "openai/gpt-oss-120b"
     o = AI.AIClient.from_settings("ollama")
     assert o.local and o.key is None or o.local
+
+
+@pytest.mark.parametrize("url", ["file:///etc/passwd", "ftp://example.org/x", "localhost:11434"])
+def test_ai_url_must_be_http(url):
+    # urllib opens file:// and ftp:// too; an AI endpoint is only ever http(s).
+    with pytest.raises(ValueError, match="http"):
+        AI.AIClient(url, "m")

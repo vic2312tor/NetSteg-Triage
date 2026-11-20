@@ -1,6 +1,5 @@
 """`netsteg scan`: the local upload-and-scan page."""
 import io
-from pathlib import Path
 import json
 import threading
 import urllib.error

@@ -142,3 +142,13 @@ def test_interim_rgb_mode(tmp_path):
     rows = make_interim_covers(tmp_path / "c", count=2, size=32, grayscale=False, seed=1)
     with Image.open(rows[0]["path"]) as im:
         assert im.mode == "RGB"
+
+
+def test_check_leakage_still_runs_under_python_O():
+    # An `assert` is stripped by `python -O`, which silently turned the leakage check off.
+    import subprocess
+    import sys
+    code = ("from netsteg.dataset import check_leakage\n"
+            "check_leakage([{'cover_id': 'c1', 'split': 'train'}, {'cover_id': 'c1', 'split': 'test'}])")
+    r = subprocess.run([sys.executable, "-O", "-c", code], capture_output=True, text=True, timeout=60)
+    assert r.returncode != 0 and "split leakage" in r.stderr, r.stderr[-500:]

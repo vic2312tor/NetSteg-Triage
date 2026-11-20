@@ -1750,7 +1750,9 @@ def file_hashes(path: str | Path) -> dict:
         data = Path(path).read_bytes()
     except OSError:                       # file moved or deleted after the scan
         return {"md5": "file missing", "sha1": "file missing"}
-    return {"md5": hashlib.md5(data).hexdigest(), "sha1": hashlib.sha1(data).hexdigest()}
+    # Identifiers for matching other tools' records, not security (and allowed on FIPS-mode Python).
+    return {"md5": hashlib.md5(data, usedforsecurity=False).hexdigest(),
+            "sha1": hashlib.sha1(data, usedforsecurity=False).hexdigest()}
 
 
 def render(template: str, **ctx) -> str:
