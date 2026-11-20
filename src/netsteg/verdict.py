@@ -136,6 +136,21 @@ def build(a: dict, triage: dict, detections: dict, thresholds: dict | None = Non
             payload_bytes = (payload_bytes or 0) + n
             steps.append("Extract the manifest's thumbnail (`c2patool file.png --detailed`, or the caBX chunk in Details) "
                          "and identify the bytes after its end marker with `file`.")
+        if "idat_trailing_data" in flags:
+            m = re.search(r"([\d,]+) bytes after the zlib stream", expl)
+            n = int(m.group(1).replace(",", "")) if m else 0
+            findings.append({"layer": "structural", "strength": "decisive",
+                             "title": "Data hidden inside the compressed image data",
+                             "body": ("The pixel data (IDAT) carries " + (f"{_bytes(n)} after the end of its compressed "
+                                      "stream" if n else "more rows than the image's height") + ". Decoders stop at "
+                                      "the end of the stream and draw only the rows the header declares, so these bytes "
+                                      "never show, yet they travel with the file.")})
+            techniques.append("Data hidden in the image data (IDAT) beyond the compressed image")
+            if n:
+                payload_bytes = (payload_bytes or 0) + n
+            steps.append("Inflate the IDAT data (`python -c \"import zlib,sys; d=zlib.decompressobj(); "
+                         "d.decompress(open(sys.argv[1],'rb').read()); print(len(d.unused_data))\"` on the "
+                         "concatenated IDAT bodies) and identify what follows the stream with `file`.")
         if "large_text_chunk" in flags:
             m = re.search(r"(\d+) bytes", expl)
             n = int(m.group(1)) if m else 0

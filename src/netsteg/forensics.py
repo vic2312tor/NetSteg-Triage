@@ -28,9 +28,9 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from netsteg.detection.pixels import check_file
+from netsteg.detection.pixels import check_file, pixel_bomb
 from netsteg.detection.c2pa_box import image_trailing, signature_status, THUMBNAIL_NOTE_RATIO
-from netsteg.detection.structural import (BENIGN_PRIVATE_CHUNKS, C2PA_CHUNK, c2pa_manifest, KNOWN_CHUNKS,
+from netsteg.detection.structural import (BENIGN_PRIVATE_CHUNKS, C2PA_CHUNK, c2pa_manifest, idat_scan, KNOWN_CHUNKS,
                                           TEXT_CHUNK_WARN_SIZE, TEXT_CHUNKS)
 
 PNG_SIG = b"\x89PNG\r\n\x1a\n"
@@ -212,6 +212,23 @@ def _idat_bytes(data: bytes) -> int:
     return total
 
 
+def _idat_after_stream(data: bytes) -> bytes:
+    """Bytes after the end of the zlib stream in IDAT (empty for a pixel bomb or a broken file)."""
+    if not data.startswith(PNG_SIG) or data[12:16] != b"IHDR" or pixel_bomb(data[:26], len(data)):
+        return b""
+    idats, off = [], len(PNG_SIG)
+    while off + 12 <= len(data):
+        (length,) = struct.unpack(">I", data[off:off + 4])
+        ctype = data[off + 4:off + 8]
+        if ctype == b"IDAT":
+            idats.append(data[off + 8:off + 8 + length])
+        if ctype == b"IEND":
+            break
+        off += 12 + length
+    scan = idat_scan(data[16:29], idats) if idats else None
+    return scan["after"] if scan and not scan["error"] else b""
+
+
 def _thumbnail_payloads(data: bytes, start: int, length: int) -> list[dict]:
     """Bytes after the end marker of each thumbnail in a well-formed C2PA manifest."""
     body = data[start:start + length]
@@ -292,6 +309,10 @@ def payloads(data: bytes, path=None) -> list[dict]:
         blob = data[a["trailing_offset"]:]
         out.append({"source": "Bytes after IEND", "offset": a["trailing_offset"], "size": len(blob),
                     "flagged": True, "bytes": blob})
+    after = _idat_after_stream(data)
+    if after:
+        out.append({"source": "Bytes after the compressed image (IDAT)", "offset": None, "size": len(after),
+                    "flagged": True, "bytes": after})
     for c in a.get("chunks", []):
         if c["type"] == C2PA_CHUNK and c["kind"] == "vendor":
             out += _thumbnail_payloads(data, c["offset"] + 8, c["length"])

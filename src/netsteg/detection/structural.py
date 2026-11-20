@@ -96,6 +96,7 @@ def is_c2pa_manifest(body: bytes) -> bool:
 
 TEXT_CHUNKS = {"tEXt", "zTXt", "iTXt"}
 
+
 # Flag strings this layer can emit (see NOTE in the module docstring).
 FLAG_DATA_AFTER_IEND = "data_after_iend"
 FLAG_PRIVATE_CHUNK = "private_chunk"
@@ -106,6 +107,8 @@ FLAG_BAD_SIGNATURE = "bad_signature"
 FLAG_MALFORMED = "malformed"
 FLAG_PIXEL_BOMB = "pixel_bomb"
 FLAG_THUMBNAIL_TRAILING = "thumbnail_trailing_data"
+FLAG_IDAT_TRAILING = "idat_trailing_data"
+IDAT_FINDING = "data after the end of the compressed image"
 # A pixel bomb alone is a warning, not proof of hidden data: fusion counts a structural
 # score from its fire point up to (not including) 1.0 as at least Medium.
 PIXEL_BOMB_SCORE = 0.6
@@ -145,6 +148,7 @@ def validate_png(path: str, artifact_id: Optional[str] = None) -> Dict[str, Any]
     seen_iend = False
     seen_ihdr = False
     idat_count = 0
+    idats: List[bytes] = []
 
     # 2. Walk the chunks.
     while offset < len(data):
@@ -184,6 +188,7 @@ def validate_png(path: str, artifact_id: Optional[str] = None) -> Dict[str, Any]
 
         if chunk_type == "IDAT":
             idat_count += 1
+            idats.append(chunk_data)
 
         if chunk_type in TEXT_CHUNKS and length > TEXT_CHUNK_WARN_SIZE:
             add(FLAG_LARGE_TEXT_CHUNK,
@@ -233,7 +238,96 @@ def validate_png(path: str, artifact_id: Optional[str] = None) -> Dict[str, Any]
     reason = pixel_bomb(data[:26], len(data))
     if reason:
         add(FLAG_PIXEL_BOMB, f"{PIXEL_BOMB}: {reason}")
+    # 5. Image data: exactly what the header needs, nothing after the zlib stream (a bomb is
+    #    already reported and would take too long to inflate).
+    elif seen_ihdr and idats and data[12:16] == b"IHDR":
+        flag_detail = idat_extent(data[16:29], idats)
+        if flag_detail:
+            add(*flag_detail)
     return _result(path, artifact_id, findings)
+
+
+# Adam7 passes: (first column, first row, column step, row step).
+_ADAM7 = ((0, 0, 8, 8), (4, 0, 8, 8), (0, 4, 4, 8), (2, 0, 4, 4), (0, 2, 2, 4), (1, 0, 2, 2), (0, 1, 1, 2))
+_DEPTHS = {0: (1, 2, 4, 8, 16), 2: (8, 16), 3: (1, 2, 4, 8), 4: (8, 16), 6: (8, 16)}
+_STEP = 1 << 20                     # inflate at most 1 MB at a time; the output is counted, never kept
+
+
+def expected_image_bytes(ihdr: bytes) -> Optional[int]:
+    """Decompressed size the IHDR implies: rows x (row bytes + filter byte), per Adam7 pass if interlaced.
+
+    None if the header is not one the PNG spec allows (the decoder reports that).
+    """
+    if len(ihdr) < 13:
+        return None
+    w, h, depth, colour, _comp, _filt, interlace = struct.unpack(">IIBBBBB", ihdr[:13])
+    if depth not in _DEPTHS.get(colour, ()) or interlace > 1 or not w or not h:
+        return None
+    bits = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}[colour] * depth
+
+    def size(pw: int, ph: int) -> int:
+        return ph * ((pw * bits + 7) // 8 + 1) if pw and ph else 0
+    if not interlace:
+        return size(w, h)
+    return sum(size(max(0, (w - x0 + dx - 1) // dx), max(0, (h - y0 + dy - 1) // dy)) for x0, y0, dx, dy in _ADAM7)
+
+
+def idat_scan(ihdr: bytes, idats: List[bytes]) -> Optional[dict]:
+    """Inflate the IDAT data within budget: expected and produced sizes, the bytes after the stream.
+
+    Inflates in 1 MB steps, counting and discarding the output, and stops one byte past
+    the expected size, so a zlib bomb costs at most the image's own size in time and
+    1 MB of memory. None if the header is not a valid PNG header.
+    """
+    expected = expected_image_bytes(ihdr)
+    if expected is None:
+        return None
+    d = zlib.decompressobj()
+    out = {"expected": expected, "produced": 0, "after": b"", "error": None, "complete": False}
+    after: List[bytes] = []
+    try:
+        for body in idats:
+            if d.eof:
+                after.append(body)
+                continue
+            buf = body
+            while buf and not d.eof and out["produced"] <= expected:
+                out["produced"] += len(d.decompress(buf, min(_STEP, expected + 1 - out["produced"])))
+                buf = d.unconsumed_tail
+            if out["produced"] > expected:
+                break
+            if d.eof:
+                after.append(d.unused_data)
+    except zlib.error as exc:
+        out["error"] = str(exc)
+    out["after"] = b"".join(after)
+    out["complete"] = d.eof
+    return out
+
+
+def idat_extent(ihdr: bytes, idats: List[bytes]) -> Optional[tuple]:
+    """(flag, detail) if the IDAT data is not exactly one zlib stream of the expected size, else None."""
+    scan = idat_scan(ihdr, idats)
+    if scan is None:
+        return None
+    expected, produced = scan["expected"], scan["produced"]
+    if scan["error"]:
+        return FLAG_MALFORMED, f"image data (IDAT) is not a valid zlib stream ({scan['error']})"
+    if produced > expected:
+        return (FLAG_IDAT_TRAILING, f"{IDAT_FINDING}: the image data decompresses to more than the "
+                                    f"{expected:,} bytes its {_header_text(ihdr)} needs")
+    if scan["after"]:
+        return FLAG_IDAT_TRAILING, f"{IDAT_FINDING}: {len(scan['after']):,} bytes after the zlib stream in IDAT"
+    if not scan["complete"] or produced < expected:
+        return FLAG_MALFORMED, (f"image data (IDAT) ends early: {produced:,} of the {expected:,} bytes its "
+                                f"{_header_text(ihdr)} needs")
+    return None
+
+
+def _header_text(ihdr: bytes) -> str:
+    w, h, depth, colour, _c, _f, interlace = struct.unpack(">IIBBBBB", ihdr[:13])
+    return (f"{w}x{h} header (bit depth {depth}, colour type {colour}"
+            + (", interlaced" if interlace else "") + ")")
 
 
 def _check_thumbnails(manifest: dict, body: bytes, add) -> None:
