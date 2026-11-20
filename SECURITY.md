@@ -52,6 +52,9 @@ portal tells those apart from a sandboxed frame on another site. Older browsers 
 
 ## Limits
 
+- NetSteg does not see everything: JPEG coefficient-domain tools, adaptive embedding, LSB matching, encrypted
+  traffic (HTTPS, QUIC, HTTP/2) and protocols it does not parse are listed, with measured numbers, in
+  [What NetSteg cannot see](docs/accuracy.md#what-netsteg-cannot-see-20-nov-2026).
 - Anyone who can run programs as you on this computer can read the case folder and `users.json` directly;
   the portal does not protect against local malware or other users with access to your account.
 - The audit log is tamper-evident, not tamper-proof: an edit is detected, not prevented. See below for
