@@ -541,6 +541,8 @@ textarea { width:100%; min-height:64px; background:var(--surface-2); color:var(-
 @media (max-width:900px) { .summary { grid-template-columns:1fr; justify-items:center; } .meta { grid-template-columns:1fr; }
                            .facts { text-align:left; grid-template-columns:repeat(2,auto); } .engines { grid-template-columns:1fr; }
                            .engine:nth-child(odd) { border-right:0; } }
+.overlap-caution { margin:1rem 0 0; padding:.7rem 1rem; border-radius:10px; font-size:.86rem; line-height:1.5;
+                   background:rgb(var(--med-rgb) / .08); border:1px solid rgb(var(--med-rgb) / .45); }
 </style></head><body>
 """ + _TOPBAR + r"""
 <main class="wrap">
@@ -586,6 +588,9 @@ textarea { width:100%; min-height:64px; background:var(--surface-2); color:var(-
       </div>
     </div>
   </section>
+  {% if (a.stream_conflicts or 0) > 0 %}<div class="overlap-caution" role="note" id="overlapCaution"><b>Caution:</b> {{ overlap_caution }}.
+    {{ a.stream_conflicts }} overlapping TCP segment{{ 's' if a.stream_conflicts != 1 else '' }} disagreed ({{ a.overlap_policy or 'first' }} copy kept).
+    The score below is for the bytes recovered.</div>{% endif %}
 
   <div class="tabbar" role="tablist">
     <button class="on" data-tab="verdict">VERDICT</button>
@@ -780,6 +785,7 @@ textarea { width:100%; min-height:64px; background:var(--surface-2); color:var(-
     <div class="box"><h3><span>Provenance</span></h3><table class="kv">
       <tr><th>Found by</th><td>{{ a.discovered_by or '—' }}{% if a.also_found_by %} (also {{ a.also_found_by|join(', ') }}){% endif %}</td></tr>
       <tr><th>Protocol</th><td>{{ a.protocol or '—' }}</td></tr>
+      {% if a.stream_conflicts is not none %}<tr><th>Overlap conflicts</th><td>{{ a.stream_conflicts }} ({{ a.overlap_policy or 'first' }} copy kept)</td></tr>{% endif %}
       <tr><th>Source → destination</th><td class="mono">{{ a.src or '—' }} → {{ a.dst or '—' }}</td></tr>
       {% if a.source_path %}<tr><th>Location on disk</th><td class="mono">{{ a.source_path }}</td></tr>{% endif %}
       {% if a.capture %}<tr><th>Capture file</th><td>{{ a.capture }}</td></tr>{% endif %}
@@ -1762,4 +1768,6 @@ def render(template: str, **ctx) -> str:
     ctx.setdefault("active", "")
     ctx.setdefault("is_admin", True)             # the portal passes False for analysts when accounts exist
     ctx.setdefault("audit_head", None)           # newest audit link, shown in the footer as an external anchor
+    from netsteg.extraction.provenance import OVERLAP_CAUTION
+    ctx.setdefault("overlap_caution", OVERLAP_CAUTION)
     return _ENV.from_string(nonced(template)).render(**ctx)

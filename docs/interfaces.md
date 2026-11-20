@@ -38,6 +38,7 @@ Every module reads and writes JSON (or CSV with the same columns). Field names a
 ```
 `status` ∈ `complete`, `truncated`, `corrupt`.
 `protocol` ∈ `http`, `smtp`, `ftp`, `smb`, `tcp` (`tcp` = found by signature carving only). FTP and SMB records also carry `filename` and `direction` (`download` or `upload`).
+Every record also carries `stream_gaps`, `stream_conflicts` (overlapping TCP segments in the direction that carried the file whose bytes disagreed) and `overlap_policy` (`first`: the first copy to arrive was kept). Above 0 conflicts the receiver may have kept the other copy, so the recovered file may differ from what it got.
 
 ## 3. Detection result (WS3/WS4 → WS4 scoring)
 ```json
@@ -64,3 +65,6 @@ Every module reads and writes JSON (or CSV with the same columns). Field names a
   "provenance": {"pcap_sha256": "…", "stream_id": 42, "protocol": "http"}
 }
 ```
+The pipeline and `netsteg scan` add `src`, `dst`, `filename`, `stream_conflicts` and `overlap_policy` to
+`provenance` (the last two are null for a file that did not come from a TCP stream). They never change
+`suspicion`, `rank` or `tier`. `report.csv` shows the count in its last column, `overlap_conflicts`.

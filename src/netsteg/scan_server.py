@@ -245,7 +245,8 @@ class ScanSession:
             for a in found:
                 body = Path(a["path"]).read_bytes()
                 origin = {k: a.get(k) for k in ("protocol", "src", "dst", "discovered_by", "also_found_by",
-                                                "stream_id", "pcap_sha256", "first_seen", "uri")}
+                                                "stream_id", "pcap_sha256", "first_seen", "uri",
+                                                "stream_conflicts", "overlap_policy")}
                 origin["capture"] = name
                 r = self._add_png(body, a.get("filename") or a.get("uri") or f"{name}:{a['artifact_id']}",
                                   origin, user, scan_type)
@@ -698,7 +699,10 @@ class ScanSession:
         from netsteg.reporter import TriageReporter
         from netsteg.scoring.fusion import fuse, write_triage
 
-        triage = fuse(self.detections, self.artifacts, operating_points=self.op_model) if self.artifacts else []
+        from netsteg.extraction.provenance import add_stream_integrity
+
+        triage = (add_stream_integrity(fuse(self.detections, self.artifacts, operating_points=self.op_model), self.artifacts)
+                  if self.artifacts else [])
         self.counts = {t: sum(r["tier"] == t for r in triage) for t in ("high", "medium", "low")}
         self.triage = triage
         self._write("artifacts.jsonl", self.artifacts)
