@@ -180,17 +180,18 @@ def build(a: dict, triage: dict, detections: dict, thresholds: dict | None = Non
         techniques.append("LSB replacement: the lowest bit of pixel values overwritten with data"
                           if both or (rs_p or 0) > 0.15 else
                           "Low-rate LSB hiding, possibly LSB matching (±1)")
-        if not both and "chi_square" not in fired and a.get("path"):
+        if "structural" not in fired and a.get("path"):
             from netsteg.forensics import screen_dither
             dither = screen_dither(a["path"])
         if dither.get("screen_dither"):
             findings[-1]["body"] += (
                 f" Caution: this looks like a screen capture with dithered flat areas: "
                 f"{dither['pm1_share'] * 100:.0f}% of neighbouring pixels differ by exactly 1, the same fingerprint "
-                "LSB hiding leaves. Dithering alone can make one estimator fire, so this may be a false alarm.")
+                "LSB hiding leaves. Dithering alone can make RS and SPA fire, so this may be a false alarm.")
             techniques[-1] = "Uncertain: screen dithering looks like LSB hiding"
-            caveats.insert(0, "This looks like a dithered screen capture. Only one pixel estimator fired, and screen "
-                              "dithering produces the same ±1 pattern as LSB hiding; confirm before acting.")
+            caveats.insert(0, "This looks like a dithered screen capture. Screen dithering produces the same ±1 pattern "
+                              "as LSB hiding, and on this kind of image the pixel estimators cannot tell them apart; "
+                              "confirm before acting.")
             steps.insert(0, "Take a fresh screenshot of the same screen and scan it: if it scores the same, the "
                             "signal is the dithering, not hidden data.")
             cap = 0

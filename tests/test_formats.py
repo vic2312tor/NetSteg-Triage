@@ -121,7 +121,13 @@ def test_single_estimator_hit_on_a_dithered_screen_carries_a_caution(tmp_path):
     assert "screen capture" in one["caveats"][0] and one["techniques"][0].startswith("Uncertain")
     assert one["tier"] == "high" and one["suspicion"] == 0.85                # explanation only: score unchanged
     both = verdict.build(a, {"tier": "high", "suspicion": 0.93, "fired_layers": ["rs", "spa"]}, dets)
-    assert not any("screen capture" in c for c in both["caveats"])          # two estimators agree: no caution
+    assert "screen capture" in both["caveats"][0]                           # dithering fools RS and SPA alike
+    assert both["tier"] == "high" and both["suspicion"] == 0.93
+    photo = tmp_path / "p.png"
+    photo.write_bytes(PHOTO)
+    clean_photo = verdict.build({**a, "path": str(photo)}, {"tier": "high", "suspicion": 0.93,
+                                                             "fired_layers": ["rs", "spa"]}, dets)
+    assert not any("screen capture" in c for c in clean_photo["caveats"])  # photos never get the caution
 
 
 def test_payload_tab_carves_a_zip_appended_to_a_jpeg(tmp_path):
