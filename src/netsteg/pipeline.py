@@ -188,5 +188,8 @@ def run_triage(pcap: str | Path, out_dir: str | Path, model: str | Path | None =
         "notes": ([ml_note] if ml_note else []) + ([op_note] if op_note else [])
                  + ([cal_note] if cal_note else []) + extraction_notes + errors,
     }
+    # Problems with the capture file itself (e.g. a hostile pcap record length) reach the analyst.
+    capture_notes = json.loads((out / "summary.json").read_text()).get("capture_notes", [])
+    summary["notes"] = [f"capture: {n['note']}" for n in capture_notes] + summary["notes"]
     (out / "run_summary.json").write_text(json.dumps(summary, indent=2) + "\n")
     return summary
