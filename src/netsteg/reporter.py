@@ -55,6 +55,7 @@ class TriageReporter:
         "dst",
         "stream_id",
         "pcap_sha256",
+        "filename",
     ]
 
     def __init__(self, records: Optional[List[Dict[str, Any]]] = None, validate: bool = True):
@@ -164,7 +165,14 @@ class TriageReporter:
     def to_csv(self, output_path: Union[str, Path]) -> Path:
         """
         Exports triage records to CSV matching the interface contracts.
+
+        Every cell is evidence-derived or could be (``netsteg report`` takes any Contract 4
+        JSON), so each goes through :func:`netsteg.safe_text.csv_cell`: control and bidi
+        characters are neutralised and a cell starting with = + - @ TAB or CR gets a leading
+        apostrophe, so a spreadsheet shows it as text instead of running it as a formula.
         """
+        from netsteg.safe_text import csv_cell
+
         out = Path(output_path)
         out.parent.mkdir(parents=True, exist_ok=True)
 
@@ -186,8 +194,9 @@ class TriageReporter:
                     "dst": prov.get("dst", ""),
                     "stream_id": prov.get("stream_id", ""),
                     "pcap_sha256": prov.get("pcap_sha256", ""),
+                    "filename": prov.get("filename") or "",
                 }
-                writer.writerow(row)
+                writer.writerow({k: csv_cell(v) for k, v in row.items()})
 
         return out
 
@@ -960,11 +969,11 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
       else if ((e.key === 'd' || e.key === 'D') && state.open) setDecision('dismissed');
     });
     document.getElementById('exportBtn').addEventListener('click', function () {
-      function c(x) { x = x == null ? '' : String(x); return /[",\n]/.test(x) ? '"' + x.replace(/"/g, '""') + '"' : x; }
+      function csvCell(x) { x = x == null ? '' : String(x); if (/^[=+\-@\t\r]/.test(x)) x = "'" + x; return /[",\n\r]/.test(x) ? '"' + x.replace(/"/g, '""') + '"' : x; }
       var lines = ['rank,artifact_id,sha256,tier,suspicion,protocol,src,dst,decision,note,decided_by,decided_at'];
       DATA.records.forEach(function (r) {
         var p = r.provenance || {}, dc = decisions[r.artifact_id] || {};
-        lines.push([r.rank, r.artifact_id, r.sha256, r.tier, r.suspicion, p.protocol, p.src, p.dst, dc.decision || '', dc.note || '', dc.by || '', dc.at || ''].map(c).join(','));
+        lines.push([r.rank, r.artifact_id, r.sha256, r.tier, r.suspicion, p.protocol, p.src, p.dst, dc.decision || '', dc.note || '', dc.by || '', dc.at || ''].map(csvCell).join(','));
       });
       var a = document.createElement('a');
       a.href = URL.createObjectURL(new Blob([lines.join('\n') + '\n'], { type: 'text/csv' }));
