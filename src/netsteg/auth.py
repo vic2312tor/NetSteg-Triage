@@ -565,19 +565,32 @@ def _entry_mac(key: bytes, prev: str, rec: dict) -> str:
     return hmac.new(key, prev.encode() + _body(rec), hashlib.sha256).hexdigest()
 
 
+_TAIL_BLOCK = 65536
+
+
 def _last_hash(path: Path) -> str:
+    """The hash of the last complete entry, reading the file backwards 64 KB at a time.
+
+    Only the tail is read (the log can grow large), but as far back as needed: one entry may be
+    larger than a block, and a final line cut off by a crash is skipped for the one before it."""
     if not path.exists():
         return GENESIS
-    with open(path, "rb") as f:                      # read only the tail: the log can grow large
-        f.seek(0, os.SEEK_END)
-        size = f.tell()
-        f.seek(max(0, size - 65536))
-        lines = [x for x in f.read().splitlines() if x.strip()]
-    for line in reversed(lines):
-        try:
-            return json.loads(line).get("hash") or GENESIS
-        except (json.JSONDecodeError, AttributeError):
-            continue
+    with open(path, "rb") as f:
+        pos = f.seek(0, os.SEEK_END)
+        partial = b""                                # the start of a line whose beginning is not read yet
+        while pos > 0:
+            step = min(_TAIL_BLOCK, pos)
+            pos -= step
+            f.seek(pos)
+            lines = (f.read(step) + partial).split(b"\n")
+            partial = lines.pop(0) if pos else b""
+            for line in reversed(lines):
+                if not line.strip():
+                    continue
+                try:
+                    return json.loads(line).get("hash") or GENESIS
+                except (json.JSONDecodeError, UnicodeDecodeError, AttributeError):
+                    continue
     return GENESIS
 
 

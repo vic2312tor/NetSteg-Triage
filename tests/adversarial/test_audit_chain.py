@@ -279,3 +279,25 @@ def test_case_template_unkeyed_and_broken_wording(tmp_path):
     ctx["chain"] = {**ctx["chain"], "ok": False, "status": "broken", "broken_at": 1, "reason": "contents were changed"}
     page = wp.render(wp.CASE, active="case", prepared_by="u", generated="now", **ctx)
     assert "Audit chain broken at entry 1:" in page and "Chain head" not in page
+
+
+def test_entry_larger_than_the_tail_window_keeps_the_chain(tmp_path):
+    # _last_hash read only the last 64 KB: after a 100 KB entry it found no complete line,
+    # started the next entry from the genesis hash, and the chain was broken by NetSteg itself.
+    from netsteg import auth
+    auth.audit(tmp_path, "victor", "first")
+    auth.audit(tmp_path, "victor", "big", note="x" * 100_000)
+    big_hash = auth.audit_head(tmp_path)
+    auth.audit(tmp_path, "victor", "after")
+    lines = (tmp_path / "audit.jsonl").read_text().splitlines()
+    assert json.loads(lines[-1])["prev"] == big_hash
+    assert auth.verify_audit(tmp_path)["status"] == "ok"
+
+
+def test_last_hash_skips_a_cut_off_final_line(tmp_path):
+    from netsteg import auth
+    auth.audit(tmp_path, "victor", "big", note="y" * 150_000)
+    head = json.loads((tmp_path / "audit.jsonl").read_text().splitlines()[-1])["hash"]
+    with open(tmp_path / "audit.jsonl", "ab") as f:
+        f.write(b'{"time": "cut off by a crash')
+    assert auth.audit_head(tmp_path) == head
