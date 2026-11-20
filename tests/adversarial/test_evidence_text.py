@@ -169,3 +169,49 @@ def test_portal_shows_real_extension(tmp_path):
         # the per-file JSON export is a record: it keeps the name as recovered
         exported = json.loads(raw_request(port, "GET", f"/file/{sha}.json").body)
         assert exported["artifact"]["filename"] == RLO
+
+
+# --------------------------------------------------------------------------- 3. names never become paths
+
+HOSTILE_NAMES = ["../../x", "CON", "a/b", "nul\x00evil.png", "n" * 5000]
+
+
+def _files(root: Path) -> set[str]:
+    return {p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file()}
+
+
+def test_evidence_names_never_become_paths(tmp_path):
+    (tmp_path / "in").mkdir()
+    pcap = capture(tmp_path / "in" / "c.pcap", HOSTILE_NAMES)
+    run_in_budget(f"""
+from netsteg.pipeline import run_triage
+run_triage({str(pcap)!r}, {str(tmp_path / "out")!r})
+result = {{}}
+""", timeout=30)
+    made = _files(tmp_path)
+    expected = {"in/c.pcap", "out/report.csv", "out/report.html", "out/triage.jsonl", "out/detections.jsonl",
+                "out/artifacts.jsonl", "out/summary.json", "out/run_summary.json"}
+    carved = {f for f in made if f.startswith("out/artifacts/")}
+    assert made - carved == expected
+    assert sorted(carved) == [f"out/artifacts/A-{i:06d}.png" for i in range(1, len(HOSTILE_NAMES) + 1)]
+    names = [json.loads(x)["filename"] for x in (tmp_path / "out" / "artifacts.jsonl").read_text().splitlines()]
+    assert sorted(names) == sorted(HOSTILE_NAMES)          # raw names kept as data, never as paths
+
+
+def test_portal_upload_names_never_become_paths(tmp_path):
+    from test_forensics import zip_after_iend
+    root = tmp_path / "s"
+    with portal(root) as (port, session, _):
+        for i, name in enumerate(HOSTILE_NAMES):
+            r = raw_request(port, "POST", "/api/scan", {"X-Filename": quote(name), "Content-Type": "application/octet-stream"},
+                            body=zip_after_iend() + bytes([i]))
+            assert r.status == 200, r
+        session.scan("capture.pcap", capture(tmp_path / "c.pcap", HOSTILE_NAMES).read_bytes())
+        a = session.artifacts[0]
+        r = raw_request(port, "GET", f"/file/{a['sha256']}/payload/0")
+        assert r.status == 200
+        assert r.headers["content-disposition"] == f'attachment; filename="{a["artifact_id"]}-payload-0.zip"'
+    for f in _files(root):
+        assert f in ("report.csv", "report.html", "triage.jsonl", "artifacts.jsonl", "detections.jsonl",
+                     "audit.jsonl") or f.startswith("artifacts/U-") or f.startswith("artifacts/A-"), f
+    assert not any(p.name in ("x", "CON", "b") for p in tmp_path.rglob("*"))
