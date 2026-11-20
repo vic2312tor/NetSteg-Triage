@@ -121,6 +121,53 @@ because the rescaled layer scores combine differently.
 - The underlying limit is that pixel features trained on one source separate clean from stego less
   cleanly on another. Better transfer needs training data from several sources (future work).
 
+## Large images (over 1 MP) (20 Nov 2026)
+
+Every benchmark above uses 512×512 covers: `netsteg experiment` scales each photo so its short side is
+512 px and centre-crops it (`size=512`, the setting of every run here, including both RAISE runs, whose
+300 originals are 12–16 MP). Images that large are therefore never analysed whole, and **no number in
+the sections above changes**: a golden test (`tests/golden/scores.json`, produced by the code before
+tiling) checks that images of 1 MP or less score exactly as before.
+
+Larger images, such as phone screenshots or camera originals, are analysed in tiles
+(`netsteg.detection.tiles`), because decoding them whole cost about 300 bytes per pixel (a 102 KB black
+6000×6000 PNG took 2.7 GB and 26 s):
+
+- **Tiles:** up to 16 tiles of 512×512 per image, never resized. 8 are the most textured (largest
+  mean difference between neighbouring pixels), chosen from positions every 128 px with at most half
+  their area shared. 8 are random, seeded by a SHA-256 of the decoded pixels, so the same picture gets
+  the same tiles whatever its encoding. An image with 16 or fewer grid tiles has every tile analysed.
+- **Decision:** each pixel layer fires when its **median tile** is high (data spread across the image)
+  or its **strongest tile stands far above the median** (data in one region). Thresholds were fitted at
+  0.25% per statistic on 150 clean RAISE originals (every second file); `netsteg thresholds` refits them
+  (`tiled_layers`) when its calibration run includes large clean images.
+
+Measured on the other 150 RAISE originals, full resolution, RGB, with the shipped thresholds and
+tile seeding (95% Clopper–Pearson intervals):
+
+| 150 held-out RAISE originals (12–16 MP) | RS or SPA fires |
+|---|---|
+| Clean photos | **4.0%** (6/150; 1.5–8.5%) |
+| LSB replacement 0.4 bpp in one random 512×512 region | **8.7%** (13/150; 4.7–14.4%) |
+| LSB replacement 0.2 bpp across the whole image | **6.7%** (10/150; 3.2–11.9%) |
+
+- **Taking the strongest tile does not work on camera photos.** Clean full-resolution tiles already give
+  high RS and SPA estimates (not explained by clipped pixels), so "strongest of 16" flagged 87% of clean
+  photos with the built-in thresholds, and fitting it to 1% put both thresholds at the maximum score
+  (0% detection). The median/outlier rule is what keeps false alarms near target.
+- **The false-alarm rate is not yet pinned down.** 150 photos cannot resolve a 0.25% quantile; the
+  target was about 1% and the measured 4.0% has a wide interval. With file-byte seeding (before the
+  seed was changed to the decoded pixels) the same photos gave 3.3%: different random tiles, the same
+  rate within the interval. Refit on 400 or more clean large photos before relying on it.
+- **Detection on large camera photos is weak**, the same limit as RQ4 (512 crops of RAISE fall to 4% at
+  0.2 bpp once recalibrated). A one-region payload is often outside all 16 tiles: an analysed tile
+  overlapped it in only 59% of these photos.
+- **Flat images are different.** On a mostly uniform image the payload's tile stands far above the
+  median: an LSB payload in one off-grid 512×512 region of a black 4000×4000 PNG fires RS/SPA
+  (`tests/adversarial/test_png_pixels.py`). Such an image is also a *pixel bomb* (decodes to over 100×
+  its file size above 1 MP), a structural finding ranked at least Medium on its own.
+- **Cost:** about 16 tile analyses per large image, roughly 4 s and under 300 MB.
+
 ## Earlier: held-out demo photos
 
 **Result:** clean images flagged as High fell from **10% to under 1%**, and detection at a
