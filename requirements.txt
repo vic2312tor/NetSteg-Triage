@@ -1,9 +1,3 @@
-numpy
-pillow
-pandas
-scikit-learn
-matplotlib
-jinja2
-dpkt
-pytest
-pytest-cov
+# The dependencies are declared once, in pyproject.toml; this installs NetSteg with them.
+# For the tests and the demo use: pip install -e ".[dev,demo]"  (see CONTRIBUTING.md)
+-e .
