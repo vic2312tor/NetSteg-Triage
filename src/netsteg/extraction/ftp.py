@@ -17,6 +17,12 @@ sender may have rewritten line endings, which would corrupt a binary file.
 
 Not handled: FTPS. After a successful ``AUTH TLS`` the control channel is
 encrypted, so nothing further in that session is read or guessed at.
+
+Numbers on the control connection are hostile input: a REST offset, a PORT / EPRT
+argument or a 227 / 229 reply must be plain ASCII digits in range, or it is
+ignored and recorded as "malformed FTP command (possible evasion)". (Python's
+``isdigit`` and ``\\d`` accept characters like "²" or Arabic-Indic digits, and
+``int`` refuses strings over 4300 digits, so either used to crash extraction.)
 """
 from __future__ import annotations
 
@@ -26,6 +32,10 @@ from dataclasses import dataclass
 from netsteg.extraction.tcp import Direction, Stream
 
 _TRANSFER = {"RETR": "download", "STOR": "upload", "STOU": "upload", "APPE": "upload"}
+SYNTAX_FINDING = "malformed FTP command (possible evasion)"
+_OCTET = r"(?<![0-9])([0-9]{1,3})"
+_PASV = re.compile(r",".join([_OCTET] * 6) + r"(?![0-9])")
+_EPSV = re.compile(r"\((.)\1\1([0-9]{1,5})\1\)")
 _FTP_VERBS = re.compile(rb"(?im)^(USER|PASS|PASV|EPSV|PORT|EPRT|RETR|STOR|TYPE|QUIT|AUTH|FEAT|SYST) ?")
 
 
@@ -83,7 +93,7 @@ def _replies(s2c: bytes) -> list[tuple[int, str]]:
     out, lines, i = [], s2c.split(b"\r\n")[:-1], 0
     while i < len(lines):
         line = lines[i].decode("utf-8", "replace")
-        if not re.match(r"^\d{3}[ -]", line):
+        if not re.match(r"^[0-9]{3}[ -]", line):
             i += 1
             continue
         code, text = int(line[:3]), [line[4:]]
@@ -100,31 +110,65 @@ def _replies(s2c: bytes) -> list[tuple[int, str]]:
     return out
 
 
+class FtpSyntaxError(ValueError):
+    """A number on the control connection that an honest client or server does not send."""
+
+
+def _show(text: str) -> str:
+    return repr(text[:40] + ("..." if len(text) > 40 else ""))
+
+
+def _octets(values: list[str], what: str) -> list[int]:
+    """Six PORT / 227 fields as integers 0-255 (plain ASCII digits only)."""
+    out = []
+    for v in values:
+        v = v.strip()
+        if not re.fullmatch(r"[0-9]{1,3}", v) or int(v) > 255:
+            raise FtpSyntaxError(f"{what} field {_show(v)} is not a number from 0 to 255")
+        out.append(int(v))
+    return out
+
+
+def _tcp_port(value: str, what: str) -> int:
+    if not re.fullmatch(r"[0-9]{1,5}", value) or not 0 < int(value) <= 65535:
+        raise FtpSyntaxError(f"{what} port {_show(value)} is not a number from 1 to 65535")
+    return int(value)
+
+
 def _passive_endpoint(code: int, text: str, server_host: str) -> tuple[str | None, int] | None:
-    """Data endpoint from a 227 (PASV) or 229 (EPSV) reply, as (host or None, port)."""
+    """Data endpoint from a 227 (PASV) or 229 (EPSV) reply, as (host or None, port).
+
+    Raises FtpSyntaxError when the reply carries no well-formed address.
+    """
     if code == 227:
-        m = re.search(r"(\d+),(\d+),(\d+),(\d+),(\d+),(\d+)", text)
-        if m:
-            h = ".".join(m.group(i) for i in range(1, 5))
-            return h, int(m.group(5)) * 256 + int(m.group(6))
+        m = _PASV.search(text)
+        if not m:
+            raise FtpSyntaxError(f"227 reply {_show(text)} has no h1,h2,h3,h4,p1,p2 address")
+        o = _octets(list(m.groups()), "227 reply")
+        return ".".join(map(str, o[:4])), o[4] * 256 + o[5]
     if code == 229:
-        m = re.search(r"\((.)\1\1(\d+)\1\)", text)
-        if m:
-            return server_host, int(m.group(2))
+        m = _EPSV.search(text)
+        if not m:
+            raise FtpSyntaxError(f"229 reply {_show(text)} has no (|||port|) address")
+        return server_host, _tcp_port(m.group(2), "229 reply")
     return None
 
 
-def _active_endpoint(verb: str, arg: str) -> tuple[str | None, int] | None:
-    """Data endpoint the client asked the server to connect to (PORT / EPRT)."""
+def _active_endpoint(verb: str, arg: str) -> tuple[str | None, int]:
+    """Data endpoint the client asked the server to connect to (PORT / EPRT).
+
+    Raises FtpSyntaxError for an argument that is not a well-formed address.
+    """
     if verb == "PORT":
         parts = arg.split(",")
-        if len(parts) == 6 and all(p.strip().isdigit() for p in parts):
-            return ".".join(p.strip() for p in parts[:4]), int(parts[4]) * 256 + int(parts[5])
-    if verb == "EPRT" and len(arg) > 4:
-        fields = arg.strip(arg[0]).split(arg[0])        # |1|10.0.0.5|40001|
-        if len(fields) == 3 and fields[2].isdigit():
-            return fields[1], int(fields[2])
-    return None
+        if len(parts) != 6:
+            raise FtpSyntaxError(f"PORT argument {_show(arg)} does not have six fields")
+        o = _octets(parts, "PORT")
+        return ".".join(map(str, o[:4])), o[4] * 256 + o[5]
+    fields = arg.strip(arg[0]).split(arg[0]) if len(arg) > 4 else []     # |1|10.0.0.5|40001|
+    if len(fields) != 3:
+        raise FtpSyntaxError(f"EPRT argument {_show(arg)} is not |protocol|address|port|")
+    return fields[1], _tcp_port(fields[2], "EPRT")
 
 
 def _find_data_stream(streams, used: set, control: Stream, endpoint, listener_host: str) -> Stream | None:
@@ -155,8 +199,17 @@ def _file_direction(data: Stream, sender_host: str) -> tuple[Direction, str, str
     return data.c2s, data.client, data.server
 
 
-def extract_ftp(streams: list[Stream]) -> list[FtpObject]:
-    """Return every file transferred over FTP in the capture, paired with its command."""
+def extract_ftp(streams: list[Stream], findings: list | None = None) -> list[FtpObject]:
+    """Return every file transferred over FTP in the capture, paired with its command.
+
+    A malformed number on a control connection is skipped and, if ``findings`` is
+    given, recorded there against the control stream.
+    """
+    def report(ctl: Stream, detail: str) -> None:
+        if findings is not None:
+            findings.append({"stream_id": ctl.stream_id, "protocol": "ftp", "direction": "control",
+                             "note": f"{SYNTAX_FINDING}: {detail}"})
+
     out: list[FtpObject] = []
     used: set = set()
     for ctl in streams:
@@ -176,15 +229,26 @@ def extract_ftp(streams: list[Stream]) -> list[FtpObject]:
                 user = arg or None
             elif verb == "TYPE" and arg:
                 ttype = arg.split()[0].upper()
-            elif verb == "REST" and arg.isdigit():
-                rest = int(arg)
+            elif verb == "REST":
+                if re.fullmatch(r"[0-9]{1,19}", arg):
+                    rest = int(arg)
+                else:
+                    report(ctl, f"REST offset {_show(arg)} is not a non-negative decimal")
             elif verb == "AUTH" and final and final[0] == 234:
                 break                                   # TLS from here: nothing more is readable
             elif verb in ("PASV", "EPSV"):
-                endpoint = _passive_endpoint(*final, server_host) if final else None
+                try:
+                    endpoint = _passive_endpoint(*final, server_host) if final else None
+                except FtpSyntaxError as exc:
+                    endpoint = None
+                    report(ctl, f"{verb}: {exc}")
                 mode = "passive"
             elif verb in ("PORT", "EPRT"):
-                endpoint = _active_endpoint(verb, arg)
+                try:
+                    endpoint = _active_endpoint(verb, arg)
+                except FtpSyntaxError as exc:
+                    endpoint = None
+                    report(ctl, str(exc))
                 mode = "active"
             elif verb in _TRANSFER:
                 data = None

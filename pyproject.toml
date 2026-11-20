@@ -36,6 +36,7 @@ markers = [
 source = ["netsteg"]
 branch = true            # measured and reported; only line coverage is gated (tools/coverage_gate.py)
 omit = ["*/__main__.py"]
+patch = ["subprocess"]        # measure the budgeted child processes of tests/adversarial too
 
 [tool.coverage.report]
 skip_covered = true

@@ -136,6 +136,9 @@ def run_triage(pcap: str | Path, out_dir: str | Path, model: str | Path | None =
     out.mkdir(parents=True, exist_ok=True)
 
     artifacts = extract_pngs(pcap, out)
+    # Per-stream extraction findings (malformed framing, unreadable sessions) reach the analyst too.
+    extraction_notes = [f"stream {n['stream_id']}: {n['note']}"
+                        for n in json.loads((out / "summary.json").read_text())["notes"]]
     ml, ml_note = _load_ml(model)
 
     detections: list[dict] = []
@@ -183,7 +186,7 @@ def run_triage(pcap: str | Path, out_dir: str | Path, model: str | Path | None =
         "calibrated": bool(calibration),
         "thresholds": str(thresholds) if thresholds else None,
         "notes": ([ml_note] if ml_note else []) + ([op_note] if op_note else [])
-                 + ([cal_note] if cal_note else []) + errors,
+                 + ([cal_note] if cal_note else []) + extraction_notes + errors,
     }
     (out / "run_summary.json").write_text(json.dumps(summary, indent=2) + "\n")
     return summary

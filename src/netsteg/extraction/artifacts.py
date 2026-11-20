@@ -56,6 +56,9 @@ def extract_pngs(pcap: str | Path, out_dir: str | Path, pcap_sha256: str | None 
     Every artifact passes the same validation gate. A carved image that the protocol
     path already recovered from the same stream is not duplicated: the existing
     record gains "carver" in also_found_by.
+
+    Hostile or malformed framing (HTTP lengths, FTP numbers) and unreadable sessions
+    are recorded per stream in ``summary.json`` under ``notes``; extraction goes on.
     """
     pcap = Path(pcap)
     out = Path(out_dir)
@@ -76,12 +79,12 @@ def extract_pngs(pcap: str | Path, out_dir: str | Path, pcap_sha256: str | None 
     # connection, so transfers are resolved across all streams first.
     ftp_by_stream: dict = {}
     if "ftp" in protocols:
-        for obj in extract_ftp(streams):
+        for obj in extract_ftp(streams, notes):
             ftp_by_stream.setdefault(obj.stream_id, []).append(obj)
 
     for s in streams:
         if "http" in protocols:
-            for obj in extract_http(s):
+            for obj in extract_http(s, notes):
                 if not obj.body or not looks_like_png(obj):
                     continue
                 aid, path = save(obj.body)
@@ -90,7 +93,7 @@ def extract_pngs(pcap: str | Path, out_dir: str | Path, pcap_sha256: str | None 
                           "transfer_encoding": obj.transfer_encoding, "content_encoding": obj.content_encoding,
                           "stream_gaps": len(s.s2c.gaps), "stream_conflicts": s.s2c.conflicts})
                 records.append(r)
-            for obj in extract_http_uploads(s):
+            for obj in extract_http_uploads(s, notes):
                 if not obj.body or not looks_like_png(obj):
                     continue
                 aid, path = save(obj.body)
@@ -102,7 +105,7 @@ def extract_pngs(pcap: str | Path, out_dir: str | Path, pcap_sha256: str | None 
         if "smtp" in protocols:
             for part in extract_smtp(s):
                 if part.note and not part.body:
-                    notes.append({"stream_id": s.stream_id, "note": part.note})
+                    notes.append({"stream_id": s.stream_id, "protocol": "smtp", "note": part.note})
                     continue
                 if not (is_png(part.body) or part.content_type == "image/png"):
                     continue
