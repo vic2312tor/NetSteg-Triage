@@ -734,11 +734,11 @@ def static_file(root: Path, raw_path: str) -> Path | None:
 
 def content_security_policy(nonce: str | None) -> str:
     """Scripts only with this response's nonce; nothing may frame the portal or post it elsewhere.
-    Inline style attributes stay allowed (the pages use many; styles cannot run code). The Downloads page
-    asks GitHub for release tags, hence api.github.com in connect-src."""
+    Inline style attributes stay allowed (the pages use many; styles cannot run code). connect-src is
+    'self' only: no page may send anything off this computer (GitHub links open in a new tab instead)."""
     script = f"'nonce-{nonce}'" if nonce else "'none'"
     return ("default-src 'self'; script-src " + script + "; style-src 'self' 'unsafe-inline'; "
-            "img-src 'self' data: blob:; connect-src 'self' https://api.github.com; object-src 'none'; "
+            "img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; "
             "frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
 
 
@@ -1109,7 +1109,7 @@ def make_handler(session: ScanSession, users=None, sessions=None, allow_signup: 
                 rows = [{**r, "urls": rel.archive_urls(r["tag"]) if r["tag"] else None} for r in rel.RELEASES]
                 latest = next(({**r, "urls": rel.archive_urls(r["tag"])} for r in rel.RELEASES if r["status"] == "released"), None)
                 return self._send(200, wp.render(wp.DOWNLOADS, active="downloads", releases=rows, latest=latest, src=src,
-                                                 known_tags=[r["tag"] for r in rel.RELEASES if r["tag"]], repo_slug=rel.REPO,
+                                                 known_tags=[r["tag"] for r in rel.RELEASES if r["tag"]],
                                                  **page_ctx).encode(), html_type)
             if path == "/downloads/source.zip":
                 from netsteg import __version__

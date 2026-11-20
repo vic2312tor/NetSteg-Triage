@@ -42,6 +42,7 @@ def check_headers(r, where):
     assert csp["base-uri"] == ["'none'"], where
     assert csp["form-action"] == ["'self'"], where
     assert csp.get("object-src") == ["'none'"], where
+    assert csp.get("connect-src") == ["'self'"], where       # nothing leaves this computer from a page
     assert "'unsafe-inline'" not in csp.get("script-src", []) and "'unsafe-eval'" not in csp.get("script-src", []), where
     assert h.get("referrer-policy") == "no-referrer", where
     assert h.get("cache-control") == "no-store", where
@@ -60,6 +61,8 @@ def check_inline(r, csp, where):
         assert m and nonces and m.group(1) == nonces[0], (where, t)
     assert not re.findall(r"<[a-z][^>]*\son[a-z]+\s*=", html, re.I), (where, "inline event handler")
     assert "javascript:" not in html.lower(), where
+    # no script talks to another host (links that open in a new tab are fine: the analyst clicks them)
+    assert not re.search(r"""(fetch|XMLHttpRequest|sendBeacon|WebSocket|EventSource)\s*\(\s*['"`]?(https?:|wss?:|//)""", html), where
     return nonces[0] if nonces else None
 
 
@@ -145,3 +148,14 @@ def test_cross_site_posts_are_refused_and_own_posts_pass(tmp_path, origin, site,
             hdr["Sec-Fetch-Site"] = site
         r = raw_request(port, "POST", "/api/sweep/cancel", headers=hdr)
     assert (r.status == 200) == ok and (ok or r.status == 403), r
+
+
+def test_downloads_page_does_not_contact_github(tmp_path):
+    """The release list comes from releases.py; checking GitHub is a link the analyst clicks, in a new tab."""
+    with portal(tmp_path / "s") as (port, _s, _h):
+        r = raw_request(port, "GET", "/downloads")
+    assert r.status == 200
+    assert "api.github.com" not in r.text and "api.github.com" not in r.headers["content-security-policy"]
+    link = re.search(r'<a[^>]*id="chkBtn"[^>]*>', r.text).group(0)
+    assert 'href="https://github.com/' in link and 'target="_blank"' in link and "noreferrer" in link
+    assert "Check GitHub for updates" in r.text

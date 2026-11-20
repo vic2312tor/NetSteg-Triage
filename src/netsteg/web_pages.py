@@ -1566,8 +1566,10 @@ netsteg scan<button type="button">Copy</button></pre></div></li>
   <div class="upd">
     <div><h3>Update an installed copy</h3><pre class="cmd">git pull
 pip install -e ".[demo]"<button type="button">Copy</button></pre><p class="note">Or switch to a specific version: <span class="mono">git checkout v0.9-demo</span>. Restart <span class="mono">netsteg scan</span> afterwards.</p></div>
-    <div><h3>Is there a newer version?</h3><p class="note">Asks GitHub for the list of tags. This is the only button on this page that contacts the internet (api.github.com).</p>
-      <button class="btn" id="chkBtn" type="button">Check GitHub now</button><div id="chk" class="note"></div></div>
+    <div><h3>Is there a newer version?</h3><p class="note">The list above is built into this copy (v{{ version }}); this page
+      never contacts the internet by itself. The button opens GitHub's list of versions in a new browser tab: compare it with
+      {% if known_tags %}{{ known_tags|join(', ') }}{% else %}the versions above{% endif %}.</p>
+      <a class="btn" id="chkBtn" href="{{ repo }}/tags" target="_blank" rel="noopener noreferrer">Check GitHub for updates</a></div>
   </div>
 
   <h2>Requirements</h2>
@@ -1597,21 +1599,6 @@ pip install -e ".[demo]"<button type="button">Copy</button></pre><p class="note"
   });
   var guess = /Win/.test(navigator.platform) ? 'win' : /Linux/.test(navigator.platform) ? 'linux' : 'mac';
   var gb = document.querySelector('.os .tabs [data-os="' + guess + '"]'); if (gb) gb.click();
-  var have = {{ known_tags|tojson }}, cur = {{ version|tojson }};
-  document.getElementById('chkBtn').addEventListener('click', function () {
-    var out = document.getElementById('chk'); out.textContent = 'Checking…';
-    fetch('https://api.github.com/repos/{{ repo_slug }}/tags', { headers: { Accept: 'application/vnd.github+json' } })
-      .then(function (r) { if (r.status === 404) throw new Error('private'); if (!r.ok) throw new Error('http ' + r.status); return r.json(); })
-      .then(function (tags) {
-        var names = tags.map(function (t) { return t.name; }), fresh = names.filter(function (n) { return have.indexOf(n) < 0; });
-        out.innerHTML = fresh.length ? '<b>New on GitHub:</b> ' + fresh.map(function (n) { return n.replace(/[<>&]/g, ''); }).join(', ') + '. Run git pull to update.'
-          : 'You are up to date: no tags newer than the ones listed here (' + names.join(', ') + ').';
-      })
-      .catch(function (e) {
-        out.innerHTML = e.message === 'private' ? 'GitHub did not answer because the repository is private. <a href="{{ repo }}/tags" target="_blank" rel="noopener">Open the tags page</a> while signed in.'
-          : 'Could not reach GitHub (' + e.message + '). You may be offline.';
-      });
-  });
 })();
 </script>
 </body></html>"""
