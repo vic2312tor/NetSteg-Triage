@@ -137,3 +137,38 @@ def test_demo_portal_keeps_the_copied_role(tmp_path, monkeypatch):
     with portal(portal_dir, UserStore(portal_dir / "users.json")) as (port, _s, _h):
         assert Web(port).login("boss").post("/api/sweep/cancel")[0] == 200
         assert Web(port).login("ana").post("/api/sweep/cancel")[0] == 403
+
+
+def test_self_signup_is_off_by_default(tmp_path, two_users):
+    """Once accounts exist, nobody can give themselves one unless the portal was started with --allow-signup."""
+    from _portal import raw_request
+    with portal(tmp_path / "s", two_users) as (port, _s, _h):
+        login = raw_request(port, "GET", "/login").text
+        assert "Create an account" not in login and "netsteg users add" in login
+        assert raw_request(port, "GET", "/signup").headers.get("location") == "/login"
+        r = raw_request(port, "POST", "/signup", body=b"user=mallory&password=abcdefgh1&password2=abcdefgh1")
+        assert r.status in (401, 404) and "mallory" not in two_users.users
+    assert "mallory" not in type(two_users)(tmp_path / "s" / "users.json").users
+    with portal(tmp_path / "s", two_users, allow_signup=True) as (port, _s, _h):
+        assert "Create an account" in raw_request(port, "GET", "/login").text
+
+
+def test_first_run_setup_page_stays(tmp_path):
+    from _portal import raw_request
+
+    from netsteg.auth import UserStore
+    users = UserStore(tmp_path / "s" / "users.json")              # no accounts yet
+    with portal(tmp_path / "s", users) as (port, _s, _h):
+        assert "Create the first account" in raw_request(port, "GET", "/setup").text
+        r = raw_request(port, "POST", "/setup", body=b"user=first&password=abcdefgh1&password2=abcdefgh1")
+        assert r.status == 303 and users.users["first"]["role"] == "admin"
+
+
+@pytest.mark.parametrize("argv,expect", [([], False), (["--allow-signup"], True), (["--no-signup"], False)])
+def test_scan_cli_signup_flag(monkeypatch, argv, expect):
+    import netsteg.scan_server as ss
+    from netsteg.cli import main
+    seen = {}
+    monkeypatch.setattr(ss, "serve", lambda *a, **k: seen.update(k))
+    assert main(["scan", "--no-browser", *argv]) == 0
+    assert seen["allow_signup"] is expect

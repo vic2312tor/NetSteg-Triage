@@ -752,7 +752,7 @@ def content_security_policy(nonce: str | None) -> str:
             "frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
 
 
-def make_handler(session: ScanSession, users=None, sessions=None, allow_signup: bool = True, ai=None):
+def make_handler(session: ScanSession, users=None, sessions=None, allow_signup: bool = False, ai=None):
     """Request handler. With ``users`` (a non-empty UserStore) every page and API
     call needs a signed-in analyst; without it the page is open on this machine."""
     from netsteg import auth
@@ -1350,7 +1350,7 @@ def default_model_files(work_dirs=("demo_run",)) -> tuple[str | None, str | None
 
 
 def serve(work="scan_session", model=None, thresholds=None, port=8765, open_browser=True,
-          allow_signup: bool = True, ai=None) -> None:
+          allow_signup: bool = False, ai=None) -> None:
     from netsteg.auth import UserStore
 
     if model is None and thresholds is None:
@@ -1363,7 +1363,9 @@ def serve(work="scan_session", model=None, thresholds=None, port=8765, open_brow
     print(f"  {session.describe()}")
     if users:
         print(f"  Sign-in required ({len(users.users)} account(s)). Manage with `netsteg users`."
-              + (" New analysts can create an account on the sign-in page." if allow_signup else ""))
+              + (" New analysts can create an account on the sign-in page (--allow-signup)." if allow_signup else
+                 f" Self sign-up is off: add analysts with `netsteg users add <name> --work {work}`"
+                 " (or start with --allow-signup)."))
     else:
         print("  Sign-in is not set up yet: click \"Set up sign-in\" on the page "
               f"(or run: netsteg users add <name> --work {work})")

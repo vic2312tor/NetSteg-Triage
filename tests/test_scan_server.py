@@ -277,7 +277,8 @@ def test_signup_support_favicon_and_themes(tmp_path):
     users.add("admin", "correct horse battery", role="admin")
     sess = ScanSession(tmp_path / "s")
     clock = [0.0]
-    httpd = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(sess, users, Sessions(clock=lambda: clock[0])))
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(sess, users, Sessions(clock=lambda: clock[0]),
+                                                               allow_signup=True))       # off by default
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     base = f"http://127.0.0.1:{httpd.server_address[1]}"
     web = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))

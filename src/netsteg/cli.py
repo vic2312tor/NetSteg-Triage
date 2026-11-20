@@ -173,7 +173,7 @@ def _scan(args) -> int:
     from netsteg.ai import AIClient
     ai = AIClient.from_settings(args.ai, args.ai_url, args.ai_model, redact=args.ai_redact)
     serve(args.work, model=args.model, thresholds=args.thresholds, port=args.port,
-          open_browser=not args.no_browser, allow_signup=not args.no_signup, ai=ai)
+          open_browser=not args.no_browser, allow_signup=args.allow_signup, ai=ai)
     return 0
 
 
@@ -385,8 +385,10 @@ def main(argv=None) -> int:
     sc.add_argument("--thresholds", help="thresholds file (default: demo_run/model/thresholds.json if present)")
     sc.add_argument("--port", type=int, default=8765)
     sc.add_argument("--no-browser", action="store_true", help="do not open the browser automatically")
-    sc.add_argument("--no-signup", action="store_true",
-                    help="hide 'Create an account' on the sign-in page; only `netsteg users add` creates accounts")
+    sc.add_argument("--allow-signup", action="store_true",
+                    help="let new analysts create their own (analyst) account on the sign-in page. Off by default: "
+                         "accounts are made with `netsteg users add`")
+    sc.add_argument("--no-signup", action="store_true", help=argparse.SUPPRESS)   # the default now; kept for old scripts
     sc.add_argument("--ai", metavar="PROVIDER", choices=("groq", "openrouter", "huggingface", "ollama"),
                     help="let the assistant use an open-weight AI model: groq, openrouter, huggingface (online, key from "
                          "GROQ_API_KEY / OPENROUTER_API_KEY / HF_TOKEN) or ollama (on this computer). Off by default")
