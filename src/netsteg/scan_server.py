@@ -245,7 +245,8 @@ class ScanSession:
             for a in found:
                 body = Path(a["path"]).read_bytes()
                 origin = {k: a.get(k) for k in ("protocol", "src", "dst", "discovered_by", "also_found_by",
-                                                "stream_id", "pcap_sha256", "first_seen", "uri")}
+                                                "stream_id", "pcap_sha256", "first_seen", "uri",
+                                                "stream_conflicts", "overlap_policy")}
                 origin["capture"] = name
                 r = self._add_png(body, a.get("filename") or a.get("uri") or f"{name}:{a['artifact_id']}",
                                   origin, user, scan_type)
@@ -698,7 +699,10 @@ class ScanSession:
         from netsteg.reporter import TriageReporter
         from netsteg.scoring.fusion import fuse, write_triage
 
-        triage = fuse(self.detections, self.artifacts, operating_points=self.op_model) if self.artifacts else []
+        from netsteg.extraction.provenance import add_stream_integrity
+
+        triage = (add_stream_integrity(fuse(self.detections, self.artifacts, operating_points=self.op_model), self.artifacts)
+                  if self.artifacts else [])
         self.counts = {t: sum(r["tier"] == t for r in triage) for t in ("high", "medium", "low")}
         self.triage = triage
         self._write("artifacts.jsonl", self.artifacts)
@@ -901,7 +905,8 @@ def make_handler(session: ScanSession, users=None, sessions=None, allow_signup: 
                          "grouped": " ".join(enrol[i:i + 4] for i in range(0, len(enrol), 4))}
             body = wp.render(wp.ACCOUNT, active="account", user=user, can_setup=False, me=users.get(user), user_mfa=users.has_mfa(user),
                              msg=msg, err=err, codes=codes, setup=setup, activity=mine, version=__version__,
-                             describe=session.describe(), n_users=len(users.users), is_admin=self._is_admin(user))
+                             describe=session.describe(), n_users=len(users.users), is_admin=self._is_admin(user),
+                             audit_head=auth.audit_head(session.root))
             return self._send(status, body.encode(), "text/html; charset=utf-8", headers)
 
         def _account_post(self, path, body):
@@ -1059,7 +1064,7 @@ def make_handler(session: ScanSession, users=None, sessions=None, allow_signup: 
             from netsteg import web_pages as wp
             page_ctx = {"user": user, "can_setup": users is not None and not login_required(),
                         "user_mfa": bool(users is not None and user and users.has_mfa(user)),
-                        "is_admin": self._is_admin(user)}
+                        "is_admin": self._is_admin(user), "audit_head": auth.audit_head(session.root)}
             html_type = "text/html; charset=utf-8"
             if path in ("/", "/index.html"):
                 return self._send(200, wp.render(wp.HOME, active="home", home=str(Path.home()),
@@ -1192,7 +1197,9 @@ def make_handler(session: ScanSession, users=None, sessions=None, allow_signup: 
                 if pw != pw2:
                     return self._login_page("The two passwords do not match.", auth.SETUP_PAGE)
                 try:
-                    users.add(name, pw, role="admin")
+                    users.add(name, pw, role="admin", first=True)     # refused if another setup won the race
+                except auth.AccountExists:
+                    return self._redirect("/login")
                 except ValueError as exc:
                     return self._login_page(str(exc).capitalize() + ".", auth.SETUP_PAGE)
                 return self._start_session(name, "account_created")
@@ -1210,7 +1217,10 @@ def make_handler(session: ScanSession, users=None, sessions=None, allow_signup: 
                     sessions.throttle.fail(*keys)
                     return self._login_page("That user name is taken. Choose another or sign in.", auth.SIGNUP_PAGE)
                 try:
-                    users.add(name, pw, role="analyst")
+                    users.add(name, pw, role="analyst", new=True)     # re-checked under the lock: never resets a password
+                except auth.AccountExists:
+                    sessions.throttle.fail(*keys)
+                    return self._login_page("That user name is taken. Choose another or sign in.", auth.SIGNUP_PAGE)
                 except ValueError as exc:
                     return self._login_page(str(exc).capitalize() + ".", auth.SIGNUP_PAGE)
                 return self._start_session(name, "account_created")

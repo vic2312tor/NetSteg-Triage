@@ -15,7 +15,7 @@ from netsteg.extraction.png import is_png
 from netsteg.extraction.provenance import match_manifest, score_against_manifest
 from netsteg.extraction.smb import extract_smb
 from netsteg.extraction.smtp import MailPart, extract_smtp
-from netsteg.extraction.tcp import reassemble
+from netsteg.extraction.tcp import OVERLAP_POLICY, reassemble
 
 __all__ = ["extract_pngs", "extract_http_pngs", "carve_only",
            "match_manifest", "score_against_manifest", "png_size", "looks_like_png"]
@@ -172,6 +172,7 @@ def extract_pngs(pcap: str | Path, out_dir: str | Path, pcap_sha256: str | None 
                         records.append(r)
     # Validation gate: same checks for every artifact, whichever path found it.
     for r in records:
+        r["overlap_policy"] = OVERLAP_POLICY          # how stream_conflicts were resolved
         v = validate_png(bodies[r["artifact_id"]])
         r["validation"] = v.as_dict()
         r["transfer_status"] = r["status"]

@@ -143,3 +143,35 @@ def score_against_manifest(records: list[dict], manifest: str | Path,
     rec = reconcile(records, rows)
     return {"sent": rec["sent"], "exact": rec["recovered"],
             "missed": rec["missed"], "spurious": rec["spurious"]}
+
+
+# ---- TCP overlap conflicts (Ptacek & Newsham, 1998)
+OVERLAP_CAUTION = ("parts of this stream arrived twice with different contents; "
+                   "the recovered file may differ from what the receiver got")
+
+
+def stream_integrity(artifact: dict) -> dict:
+    """``stream_conflicts`` (overlapping TCP segments whose bytes disagreed in the direction that
+    carried this file) and ``overlap_policy`` (which copy reassembly kept). Both None for a file that
+    did not come from a TCP stream (an upload or a folder sweep)."""
+    n = artifact.get("stream_conflicts")
+    return {"stream_conflicts": n, "overlap_policy": artifact.get("overlap_policy") if n is not None else None}
+
+
+def add_stream_integrity(triage: list[dict], artifacts) -> list[dict]:
+    """Copy each artifact's overlap-conflict count and policy into its triage record's provenance.
+
+    Provenance only: suspicion, rank and tier are untouched."""
+    by_id = artifacts if isinstance(artifacts, dict) else {a["artifact_id"]: a for a in artifacts or []}
+    for t in triage:
+        t.setdefault("provenance", {}).update(stream_integrity(by_id.get(t["artifact_id"], {})))
+    return triage
+
+
+def overlap_note(artifact_id: str, artifact: dict) -> str | None:
+    """A triage note for an artifact whose stream had conflicting overlaps, else None."""
+    n = artifact.get("stream_conflicts") or 0
+    if n <= 0:
+        return None
+    return (f"{artifact_id}: {n} overlapping TCP segment{'s' if n != 1 else ''} disagreed "
+            f"({artifact.get('overlap_policy') or 'first'} copy kept); {OVERLAP_CAUTION}")

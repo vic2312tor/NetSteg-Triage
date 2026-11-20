@@ -17,6 +17,7 @@ same browser** while you use it.
 | Evidence leaking from pages | `Referrer-Policy: no-referrer`, `Cache-Control: no-store`. No page contacts the internet: the Downloads page lists versions built into this copy, and *Check GitHub for updates* only opens GitHub in a new tab when you click it |
 | Evidence text that fools a person or a program | Every string from evidence (file names, PNG text chunks, e-mail subjects, SMB paths, HTTP headers, folder names) is shown through `netsteg/safe_text.py`: ANSI escapes and other control characters are removed, so a name cannot recolour or clear a terminal; bidirectional controls (U+202A–202E, U+2066–2069, U+200E/200F, U+061C) show as a visible marker such as `[U+202E]`, so `photo[U+202E]gpj.exe` cannot pass as a `.jpg`; names are capped at 255 characters. CSV cells that start with `=`, `+`, `-`, `@`, a tab or a carriage return get a leading apostrophe (OWASP), in `report.csv` and the report's *Export CSV*. The raw value stays in `triage.jsonl`, `artifacts.jsonl`, `audit.jsonl` and the per-file JSON export, for the record |
 | Evidence text naming files on disk | No evidence string becomes part of a path: carved files are saved as `A-000001.png` / `U-000001.png`, payload downloads are named after the artifact ID, and the uploaded name is only a label |
+| TCP segments that overlap with different bytes (the receiver may have seen other bytes than were carved) | Reassembly keeps the first copy and counts each conflict; the count and policy are in every file's provenance, `report.csv` (`overlap_conflicts`), and a caution on the file page, the report and the triage notes. Scores are not changed |
 | Reading files outside the case | Static files only from the case's `artifacts/` folder plus its `report.csv` and `triage.jsonl`; `..`, percent-encoding and backslashes in the path are refused |
 | Oversized or stalled requests | Content-Length must be plain digits (400), within 64 KB, or 200 MB for an upload (413), and arrive within 30 s (408) |
 | Password and code guessing | Backoff per user name (1 s, 2 s, 4 s … 5 min, answered with 429 and Retry-After, never by sleeping). Unknown names are treated exactly like real ones. Five wrong codes end the sign-in. Every failure is in the audit log |
@@ -34,6 +35,13 @@ same browser** while you use it.
 - Passwords are stored as salted PBKDF2-HMAC-SHA256 hashes (600,000 iterations); recovery codes as SHA-256
   hashes. Two-factor sign-in (TOTP) is available under *Manage account*.
 - Sessions live in memory: restarting the portal signs everyone out.
+- `users.json` (mode 0600) is safe to change from the portal and `netsteg users` at the same time: every change
+  takes one lock (a lock inside the process plus an `fcntl` lock on `users.json.lock` across processes; on
+  Windows only the first), re-reads the file, writes a 0600 temp file in the same folder and swaps it in with
+  `os.replace`. No change is lost, a crash mid-write leaves the old file whole, and the running portal sees
+  an account the CLI added or removed without a restart. Sign-up and first-run setup re-check the name under
+  the lock, so a racing request cannot reset an existing account's password or add a second admin. On
+  Windows, run `netsteg users` while the portal is stopped.
 
 ## Browser requirements
 
@@ -46,7 +54,8 @@ portal tells those apart from a sandboxed frame on another site. Older browsers 
 
 - Anyone who can run programs as you on this computer can read the case folder and `users.json` directly;
   the portal does not protect against local malware or other users with access to your account.
-- The audit log is tamper-evident (hash-chained), not tamper-proof: an edit is detected, not prevented.
+- The audit log is tamper-evident, not tamper-proof: an edit is detected, not prevented. See below for
+  what that does and does not cover.
 - The optional AI mode of the assistant sends evidence text to the provider you choose (`--ai`); it is off
   by default, and `--ai-redact` masks IP addresses and file names.
 - In AI mode, evidence text goes to the model inside one delimited data block (a random tag on both ends;
@@ -55,6 +64,34 @@ portal tells those apart from a sandboxed frame on another site. Older browsers 
   sway what the model *writes*, so read AI answers as a summary, not a verdict. **AI output never feeds
   scoring**: the tier, score, fired layers and decisions come only from the detection layers and the
   analyst, and the model's answer is only displayed, as escaped text (no HTML from the model is rendered).
+
+## Audit log integrity
+
+Every sign-in, scan, decision and download is a line in `audit.jsonl` in the case folder. Each line carries
+an **HMAC-SHA256** of itself and the line before, made with a per-install key that is kept **outside the case
+folder**: `~/.netsteg/audit.key` (or `$NETSTEG_HOME/audit.key`), 32 random bytes from
+`secrets.token_bytes`, file mode 0600 in a 0700 folder. The key is never written to the case, logged, shown
+or exported. `netsteg audit verify <case>` checks the chain: `OK` (exit 0), the first broken entry (exit 1),
+or *older unkeyed chain* (exit 2) for a case written before keyed chaining, which links up but proves nothing
+on its own. Entries written before keying and followed by keyed ones are protected by them.
+
+What this stops: someone who can edit the case folder (a copied or shared case, a backup, another account
+with access to that folder) cannot change, insert or reorder an entry and recompute the links, because they
+do not have the key.
+
+What it does **not** stop:
+
+- **Someone with your user account can read the key**, and with it rebuild a valid chain. So can anyone who
+  copies the key file off this computer.
+- **Deleting entries from the end** leaves a chain that still links up.
+- **Deleting the whole log, or the whole case.**
+
+That is why the portal footer and the case report show the **chain head** (the newest entry's hash). Copy it
+into your case notes, a ticket or an e-mail, somewhere **off this computer**, at each milestone. Later,
+`netsteg audit verify <case> --anchor <head>` checks that the head you noted is still in the chain: removed
+entries, or a chain rebuilt with the key, no longer contain it. The anchor written outside the computer is
+what makes the log tamper-evident against someone with your account. To verify on another machine, copy the
+key there and pass `--key <file>`; a different key reports "written under a different key".
 
 ## Reporting a vulnerability
 

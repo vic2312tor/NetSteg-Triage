@@ -75,6 +75,7 @@ body > main { flex:1 0 auto; width:100%; }
 .site-footer .fcol a:hover { color:var(--accent); text-decoration:none; }
 .site-footer .fbottom { border-top:1px solid var(--border); }
 .site-footer .fbottom div { max-width:1240px; margin:0 auto; padding:1rem 1.25rem; display:flex; justify-content:space-between; gap:1rem; flex-wrap:wrap; font-size:.76rem; }
+.site-footer #auditHead { flex-basis:100%; word-break:break-all; }
 .site-footer .dot { display:inline-block; width:7px; height:7px; border-radius:50%; background:var(--low); margin-right:.4rem; vertical-align:middle; box-shadow:0 0 0 3px rgb(var(--low-rgb) / .18); }
 @media (max-width:820px) { .site-footer .fwrap { grid-template-columns:1fr 1fr; } .site-footer .fbrand { grid-column:1/-1; } }
 """
@@ -106,7 +107,8 @@ _FOOTER = """
     <div class="fcol"><h4>Project</h4><a href="{{ repo }}" target="_blank" rel="noopener">Source on GitHub</a><span>M.S. Cybersecurity Capstone</span><span>Group 6 · Fall 2026</span></div>
   </div>
   <div class="fbottom"><div><span>© 2026 NetSteg-Triage · v{{ version }}</span>
-    <span><span class="dot"></span>Running locally{% if describe %} · {{ describe }}{% endif %}</span></div></div>
+    <span><span class="dot"></span>Running locally{% if describe %} · {{ describe }}{% endif %}</span>
+    {% if audit_head %}<span class="mono" id="auditHead" title="Copy into your case notes as an external anchor; netsteg audit verify --anchor checks it">Audit chain head {{ audit_head }}</span>{% endif %}</div></div>
 </footer>
 """ + ASSISTANT_WIDGET + """
 """
@@ -539,6 +541,8 @@ textarea { width:100%; min-height:64px; background:var(--surface-2); color:var(-
 @media (max-width:900px) { .summary { grid-template-columns:1fr; justify-items:center; } .meta { grid-template-columns:1fr; }
                            .facts { text-align:left; grid-template-columns:repeat(2,auto); } .engines { grid-template-columns:1fr; }
                            .engine:nth-child(odd) { border-right:0; } }
+.overlap-caution { margin:1rem 0 0; padding:.7rem 1rem; border-radius:10px; font-size:.86rem; line-height:1.5;
+                   background:rgb(var(--med-rgb) / .08); border:1px solid rgb(var(--med-rgb) / .45); }
 </style></head><body>
 """ + _TOPBAR + r"""
 <main class="wrap">
@@ -584,6 +588,9 @@ textarea { width:100%; min-height:64px; background:var(--surface-2); color:var(-
       </div>
     </div>
   </section>
+  {% if (a.stream_conflicts or 0) > 0 %}<div class="overlap-caution" role="note" id="overlapCaution"><b>Caution:</b> {{ overlap_caution }}.
+    {{ a.stream_conflicts }} overlapping TCP segment{{ 's' if a.stream_conflicts != 1 else '' }} disagreed ({{ a.overlap_policy or 'first' }} copy kept).
+    The score below is for the bytes recovered.</div>{% endif %}
 
   <div class="tabbar" role="tablist">
     <button class="on" data-tab="verdict">VERDICT</button>
@@ -778,6 +785,7 @@ textarea { width:100%; min-height:64px; background:var(--surface-2); color:var(-
     <div class="box"><h3><span>Provenance</span></h3><table class="kv">
       <tr><th>Found by</th><td>{{ a.discovered_by or '—' }}{% if a.also_found_by %} (also {{ a.also_found_by|join(', ') }}){% endif %}</td></tr>
       <tr><th>Protocol</th><td>{{ a.protocol or '—' }}</td></tr>
+      {% if a.stream_conflicts is not none %}<tr><th>Overlap conflicts</th><td>{{ a.stream_conflicts }} ({{ a.overlap_policy or 'first' }} copy kept)</td></tr>{% endif %}
       <tr><th>Source → destination</th><td class="mono">{{ a.src or '—' }} → {{ a.dst or '—' }}</td></tr>
       {% if a.source_path %}<tr><th>Location on disk</th><td class="mono">{{ a.source_path }}</td></tr>{% endif %}
       {% if a.capture %}<tr><th>Capture file</th><td>{{ a.capture }}</td></tr>{% endif %}
@@ -964,6 +972,7 @@ table.trail th { color:var(--muted); font-size:.68rem; letter-spacing:.07em; tex
 .chain { display:flex; gap:.8rem; align-items:flex-start; border:1px solid var(--border); border-radius:10px; padding:.8rem 1rem; margin-bottom:.9rem; font-size:.85rem; line-height:1.5; }
 .chain svg { width:26px; height:26px; flex:none; } .chain.ok { border-color:rgb(var(--low-rgb) / .5); } .chain.ok svg { color:var(--low); }
 .chain.bad { border-color:var(--high); background:rgb(var(--high-rgb) / .06); } .chain.bad svg { color:var(--high); }
+.chain.warn { border-color:var(--med); } .chain.warn svg { color:var(--med); }
 .chain .head { font-size:.72rem; color:var(--muted); margin-top:.25rem; word-break:break-all; }
 .sign { display:grid; grid-template-columns:1fr 1fr; gap:2.5rem; margin-top:2.4rem; }
 .sign div { border-top:1px solid var(--text); padding-top:.4rem; font-size:.78rem; color:var(--muted); }
@@ -1042,15 +1051,17 @@ table.trail th { color:var(--muted); font-size:.68rem; letter-spacing:.07em; tex
       Images carved from network traffic keep their source, destination and protocol for chain of custody.</p>
 
     <h2>4 · Audit trail{% if trail_total > trail|length %} (last {{ trail|length }} of {{ trail_total }}){% endif %}</h2>
-    <div class="chain {{ 'ok' if chain.ok else 'bad' }}">
+    <div class="chain {{ 'ok' if chain.ok else 'warn' if chain.status == 'unkeyed' else 'bad' }}" id="auditChain">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">{% if chain.ok %}<path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/>{% else %}<path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z"/><path d="M12 8v5M12 16.5v.01"/>{% endif %}</svg>
-      <div>{% if chain.ok %}<b>Audit chain intact.</b> {{ chain.chained }} entr{{ 'y' if chain.chained == 1 else 'ies' }} verified: each one carries the SHA-256 of the one before, so editing, deleting or reordering any entry would break the chain.{% if chain.legacy %} {{ chain.legacy }} older entr{{ 'y' if chain.legacy == 1 else 'ies' }} predate chaining.{% endif %}
-        <div class="mono head">Chain head {{ chain.head }}</div>
-        {% else %}<b>Audit chain broken at line {{ chain.broken_at }}:</b> {{ chain.reason }}. Entries from that line on cannot be trusted; preserve audit.jsonl as found and report it.{% endif %}</div>
+      <div>{% if chain.ok %}<b>Audit chain intact.</b> {{ chain.chained }} entr{{ 'y' if chain.chained == 1 else 'ies' }} verified: each one carries a keyed hash (HMAC-SHA256) of the one before, made with a key kept outside the case folder, so editing, deleting or reordering any entry breaks the chain.{% if chain.unkeyed %} The first {{ chain.unkeyed }} were written before keyed chaining and are protected by the keyed entries after them.{% endif %}{% if chain.legacy %} {{ chain.legacy }} older entr{{ 'y' if chain.legacy == 1 else 'ies' }} predate chaining.{% endif %}
+        {% elif chain.status == 'unkeyed' %}<b>Older unkeyed chain.</b> {{ chain.chained }} entr{{ 'y' if chain.chained == 1 else 'ies' }} link up, but they were written before keyed chaining: anyone who could edit the case folder could have rebuilt this chain.
+        {% else %}<b>Audit chain broken at entry {{ chain.broken_at }}:</b> {{ chain.reason }}. Entries from that one on cannot be trusted; preserve audit.jsonl as found and report it.{% endif %}
+        {% if chain.head and chain.status != 'broken' and chain.chained %}<div class="mono head">Chain head (copy into your case notes, off this computer) {{ chain.head }}</div>
+        <div class="head">Check it later with <code>netsteg audit verify &lt;case folder&gt; --anchor &lt;chain head&gt;</code>: the chain must still contain it.</div>{% endif %}</div>
     </div>
     {% if trail %}<table class="trail"><thead><tr><th>Time (UTC)</th><th>Analyst</th><th>Action</th><th>Detail</th></tr></thead><tbody>
       {% for r in trail %}<tr><td class="mono">{{ (r.time or '').replace('T', ' ')[:19] }}</td><td>{{ r.user or '—' }}</td><td>{{ r.action|replace('_', ' ') }}</td>
-        <td>{% for k, v in r.items() if k not in ('time', 'user', 'action', 'prev', 'hash') %}{{ k }}: {{ v }}{% if not loop.last %} · {% endif %}{% endfor %}</td></tr>{% endfor %}
+        <td>{% for k, v in r.items() if k not in ('time', 'user', 'action', 'prev', 'hash', 'mac', 'kid') %}{{ k }}: {{ v }}{% if not loop.last %} · {% endif %}{% endfor %}</td></tr>{% endfor %}
     </tbody></table>{% else %}<div class="none">No audit entries yet (sign-in is off, or nothing has been done).</div>{% endif %}
 
     <div class="sign"><div>Analyst signature and date</div><div>Reviewer signature and date</div></div>
@@ -1427,7 +1438,7 @@ table.act td:first-child { color:var(--muted); white-space:nowrap; width:1%; }
 
       <section class="card" id="activity"><header><div><h2>My activity</h2><p>Your latest entries in the tamper-evident audit log.</p></div><a class="btn" href="/case">Case report</a></header>
         {% if activity %}<table class="act">{% for r in activity %}<tr><td class="mono">{{ (r.time or '').replace('T', ' ')[:16] }}</td>
-          <td>{{ r.action|replace('_', ' ')|capitalize }}{% for k, v in r.items() if k not in ('time', 'user', 'action', 'prev', 'hash') %} · {{ k|replace('_', ' ') }}: {{ v }}{% endfor %}</td></tr>{% endfor %}</table>
+          <td>{{ r.action|replace('_', ' ')|capitalize }}{% for k, v in r.items() if k not in ('time', 'user', 'action', 'prev', 'hash', 'mac', 'kid') %} · {{ k|replace('_', ' ') }}: {{ v }}{% endfor %}</td></tr>{% endfor %}</table>
         {% else %}<div class="empty">Nothing yet.</div>{% endif %}
       </section>
     </div>
@@ -1756,4 +1767,7 @@ def render(template: str, **ctx) -> str:
     ctx.setdefault("user_mfa", False)
     ctx.setdefault("active", "")
     ctx.setdefault("is_admin", True)             # the portal passes False for analysts when accounts exist
+    ctx.setdefault("audit_head", None)           # newest audit link, shown in the footer as an external anchor
+    from netsteg.extraction.provenance import OVERLAP_CAUTION
+    ctx.setdefault("overlap_caution", OVERLAP_CAUTION)
     return _ENV.from_string(nonced(template)).render(**ctx)

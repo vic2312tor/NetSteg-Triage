@@ -237,6 +237,47 @@ def _users(args) -> int:
     return 0
 
 
+def _audit(args) -> int:
+    """netsteg audit verify CASE: 0 = intact keyed chain, 1 = broken (or anchor not found), 2 = older unkeyed chain."""
+    from pathlib import Path
+
+    from netsteg.auth import verify_audit
+    case = Path(args.case)
+    if case.name == "audit.jsonl":
+        case = case.parent
+    if not (case / "audit.jsonl").is_file():
+        raise ValueError(f"no audit.jsonl in {case}")
+    v = verify_audit(case, anchor=args.anchor, key=args.key)
+    n = v["entries"]
+    if v["status"] == "broken":
+        print(f"BROKEN at entry {v['broken_at']} of {n}: {v['reason']}.")
+        print("  Entries from that one on cannot be trusted. Preserve audit.jsonl as found and report it.")
+        return 1
+    if v["status"] == "anchor_missing":
+        print(f"BROKEN: {v['reason']}.")
+        print(f"  The chain itself links up ({n} entries, head {v['head']}), so the missing part is at the end.")
+        return 1
+    if v["status"] == "empty":
+        print("OK: the audit log is empty.")
+        return 0
+    if v["status"] == "unkeyed":
+        print(f"OLDER UNKEYED CHAIN: {n} entries link up, but they were written before keyed chaining.")
+        print("  Anyone who could edit the case folder could have rebuilt this chain, so it proves nothing on its own.")
+        print(f"  Chain head: {v['head']}")
+        return 2
+    extra = []
+    if v["unkeyed"] or v["legacy"]:
+        extra.append(f"the first {v['unkeyed'] + v['legacy']} were written before keyed chaining "
+                     "and are protected by the keyed entries after them")
+    if v["anchor"]:
+        extra.append(f"your anchor is entry {v['anchor']['found_at']}, with {v['anchor']['after']} added since")
+    print(f"OK: {n} entries, keyed chain intact" + (f" ({'; '.join(extra)})" if extra else "") + ".")
+    print(f"  Chain head: {v['head']}")
+    print("  Copy the chain head into your case notes, off this computer: with it, `--anchor` also catches")
+    print("  removed entries and a chain rebuilt by someone who can read this install's key.")
+    return 0
+
+
 def _evaluate(args) -> int:
     from netsteg.evaluation.harness import evaluate_run
     r = evaluate_run(args.run_dir, args.manifest, args.out, n_boot=args.bootstrap, seed=args.seed)
@@ -409,6 +450,13 @@ def main(argv=None) -> int:
                     help="for `add`: default keeps an existing account's role; the first account is the admin")
     us.add_argument("--password-stdin", action="store_true", help="read the password from standard input (scripts)")
     us.set_defaults(func=_users)
+
+    au = sub.add_parser("audit", help="check a case's audit log: keyed hash chain, optional external anchor")
+    au.add_argument("action", choices=("verify",))
+    au.add_argument("case", help="the case (scan) folder holding audit.jsonl")
+    au.add_argument("--anchor", help="a chain head you noted earlier outside this computer; it must still be in the chain")
+    au.add_argument("--key", help="audit key file to check with (default: this install's key, $NETSTEG_HOME/audit.key)")
+    au.set_defaults(func=_audit)
 
     args = parser.parse_args(argv)
     if args.command is None:

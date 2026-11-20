@@ -14,6 +14,7 @@ from typing import Any, Dict, List, Optional, Set, Union
 from netsteg.theme import (APP_MENU, ASSISTANT_WIDGET, MENU_CSS, MENU_JS, NONCE_ATTR, THEME_CSS, THEME_HEAD, THEME_SWITCH,
                            USER_MENU, nonced)
 from netsteg.theme import logo as theme_logo
+from netsteg.extraction.provenance import OVERLAP_CAUTION
 
 
 class ContractValidationError(ValueError):
@@ -56,6 +57,7 @@ class TriageReporter:
         "stream_id",
         "pcap_sha256",
         "filename",
+        "overlap_conflicts",
     ]
 
     def __init__(self, records: Optional[List[Dict[str, Any]]] = None, validate: bool = True):
@@ -195,6 +197,8 @@ class TriageReporter:
                     "stream_id": prov.get("stream_id", ""),
                     "pcap_sha256": prov.get("pcap_sha256", ""),
                     "filename": prov.get("filename") or "",
+                    # overlapping TCP segments that disagreed (blank: not from a TCP stream)
+                    "overlap_conflicts": "" if prov.get("stream_conflicts") is None else prov["stream_conflicts"],
                 }
                 writer.writerow({k: csv_cell(v) for k, v in row.items()})
 
@@ -237,6 +241,10 @@ class TriageReporter:
         low = sum(1 for r in self.records if str(r.get("tier", "")).lower() == "low")
         protocols = sorted({str((r.get("provenance") or {}).get("protocol") or "")
                             for r in records} - {""})
+        # Files whose TCP stream carried overlapping segments that disagreed (scores are unchanged).
+        overlaps = [{"artifact_id": r.get("artifact_id"), "n": (r.get("provenance") or {}).get("stream_conflicts"),
+                     "policy": (r.get("provenance") or {}).get("overlap_policy") or "first"}
+                    for r in records if ((r.get("provenance") or {}).get("stream_conflicts") or 0) > 0]
 
         subtitle_text = (f"{pcap_name} | " if upload else f"PCAP: {pcap_name} | ") if pcap_name else ""
         subtitle_text += "M.S. Cybersecurity Capstone - Group 6 (Fall 2026)"
@@ -255,7 +263,8 @@ class TriageReporter:
             menus["menu_js"] = Markup(MENU_JS + ASSISTANT_WIDGET)
         html = template.render(title=title, subtitle_text=subtitle_text,
                                total=total, high=high, medium=medium, low=low,
-                               records=records, protocols=protocols,
+                               records=records, protocols=protocols, overlaps=overlaps,
+                               overlap_caution=OVERLAP_CAUTION,
                                details=details or {}, answer_key=answer_key or {},
                                upload=upload, storage_key="netsteg:" + (pcap_name or title),
                                theme_css=THEME_CSS, theme_head=THEME_HEAD if upload else THEME_HEAD.split("<link")[0],
@@ -609,6 +618,10 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
     </button>
   </div>
 
+  {% if overlaps %}<div class="partial" id="overlapCaution" role="note"><b>Caution:</b> for {{ overlaps|length }} file{{ 's' if overlaps|length != 1 else '' }}
+    ({% for o in overlaps %}{{ o.artifact_id }}: {{ o.n }} conflicting overlap{{ 's' if o.n != 1 else '' }}, {{ o.policy }} copy kept{{ '; ' if not loop.last else '' }}{% endfor %}),
+    {{ overlap_caution }}. Scores and tiers are computed on the bytes recovered.</div>{% endif %}
+
   <section class="card">
   <div class="toolbar">
     <div class="search">
@@ -872,6 +885,7 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
       var NOTE = { quick: 'Quick scan: only structural checks ran. A low score means no structural anomaly, not that the pixels are clean. Re-drop the file with Standard or Deep to test for LSB hiding.',
                    standard: 'Standard scan: the ML layer did not run. Re-drop the file with Deep to add it.' };
       if (NOTE[d.scan_type]) Ls.appendChild(el('div', 'partial', NOTE[d.scan_type]));
+      if (d.overlap_caution) Ls.appendChild(el('div', 'partial', 'Caution: ' + d.overlap_caution + ' (' + d.stream_conflicts + ' conflicting overlap(s), ' + (d.overlap_policy || 'first') + ' copy kept). The score is for the bytes recovered.'));
       if (!layers.length && !d.scan_type) Ls.appendChild(el('div', 'text-muted', 'Per-layer detail not included in this report.'));
       layers.forEach(function (L) { Ls.appendChild(layerBox(L)); });
       if (d.scan_type) {
@@ -888,6 +902,7 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
       addRow(dl, 'File / URI', d.filename || p.filename); addRow(dl, 'Location on disk', d.source_path);
       addRow(dl, d.source_path ? 'Last modified (UTC)' : 'First seen (UTC)', d.first_seen);
       addRow(dl, 'Stream', p.stream_id); addRow(dl, 'Found by', d.discovered_by); addRow(dl, 'Also found by', d.also_found_by);
+      if (d.stream_conflicts != null) addRow(dl, 'Overlap conflicts', d.stream_conflicts + ' (' + (d.overlap_policy || 'first') + ' copy kept)');
       addRow(dl, 'Size', d.size_bytes != null ? d.size_bytes.toLocaleString() + ' bytes' : null);
       addRow(dl, 'Dimensions', d.width ? d.width + ' × ' + d.height : null);
       addRow(dl, 'Recovery status', d.status);
@@ -977,10 +992,10 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
     });
     document.getElementById('exportBtn').addEventListener('click', function () {
       function csvCell(x) { x = x == null ? '' : String(x); if (/^[=+\-@\t\r]/.test(x)) x = "'" + x; return /[",\n\r]/.test(x) ? '"' + x.replace(/"/g, '""') + '"' : x; }
-      var lines = ['rank,artifact_id,sha256,tier,suspicion,protocol,src,dst,decision,note,decided_by,decided_at'];
+      var lines = ['rank,artifact_id,sha256,tier,suspicion,protocol,src,dst,decision,note,decided_by,decided_at,overlap_conflicts'];
       DATA.records.forEach(function (r) {
         var p = r.provenance || {}, dc = decisions[r.artifact_id] || {};
-        lines.push([r.rank, r.artifact_id, r.sha256, r.tier, r.suspicion, p.protocol, p.src, p.dst, dc.decision || '', dc.note || '', dc.by || '', dc.at || ''].map(csvCell).join(','));
+        lines.push([r.rank, r.artifact_id, r.sha256, r.tier, r.suspicion, p.protocol, p.src, p.dst, dc.decision || '', dc.note || '', dc.by || '', dc.at || '', p.stream_conflicts].map(csvCell).join(','));
       });
       var a = document.createElement('a');
       a.href = URL.createObjectURL(new Blob([lines.join('\n') + '\n'], { type: 'text/csv' }));
@@ -1130,7 +1145,7 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
             tr.appendChild(el('td', 'addr', (e.time || '').replace('T', ' ').replace('+00:00', '')));
             tr.appendChild(el('td', null, e.user || '–'));
             var td = el('td'); td.appendChild(el('span', 'act ' + e.action, (e.action || '').replace(/_/g, ' '))); tr.appendChild(td);
-            var skip = { time: 1, user: 1, action: 1 }, parts = [];
+            var skip = { time: 1, user: 1, action: 1, mac: 1, kid: 1 }, parts = [];
             Object.keys(e).forEach(function (k) { if (!skip[k]) parts.push(k + ': ' + (typeof e[k] === 'string' && e[k].length === 64 ? e[k].slice(0, 16) + '…' : e[k])); });
             tr.appendChild(el('td', 'wrap-cell', parts.join(' · ')));
             body.appendChild(tr);

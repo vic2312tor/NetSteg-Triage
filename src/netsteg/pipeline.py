@@ -32,6 +32,7 @@ from netsteg.detection import classical, structural
 from netsteg.detection.pixels import FREE_PIXELS, MAX_PIXELS, png_pixels
 from netsteg.detection.tiles import tiled_detections
 from netsteg.extraction.artifacts import extract_pngs
+from netsteg.extraction.provenance import OVERLAP_CAUTION, add_stream_integrity, overlap_note, stream_integrity
 from netsteg.reporter import TriageReporter
 from netsteg.scoring.fusion import fuse, write_triage
 
@@ -138,6 +139,8 @@ def report_details(artifacts, detections, triage, op_model=None, out_dir=None) -
                     "status": a.get("status"), "scan_type": a.get("scan_type"),
                     "scanned_by": a.get("scanned_by"), "source_path": a.get("source_path"),
                     "validation": {k: v.get(k) for k in ("trailing_bytes", "crc_errors", "chunk_types")},
+                    **stream_integrity(a),
+                    "overlap_caution": OVERLAP_CAUTION if (a.get("stream_conflicts") or 0) > 0 else None,
                     "layers": layers}
     return out
 
@@ -181,7 +184,9 @@ def run_triage(pcap: str | Path, out_dir: str | Path, model: str | Path | None =
         op_model = op.load(thresholds)
         op_note = (f"Layer thresholds from {thresholds}: each fires on about "
                    f"{op_model['target_fpr']:.0%} of clean images.")
-    triage = fuse(detections, artifacts, operating_points=op_model)
+    triage = add_stream_integrity(fuse(detections, artifacts, operating_points=op_model), artifacts)
+    # A stream with conflicting overlaps may have delivered different bytes than we carved: say so.
+    overlap_notes = [n for n in (overlap_note(a["artifact_id"], a) for a in artifacts) if n]
     cal_note = None
     if calibration:
         # Adds a "probability" beside each suspicion; the ranking is not changed (T-028).
@@ -207,7 +212,7 @@ def run_triage(pcap: str | Path, out_dir: str | Path, model: str | Path | None =
         "calibrated": bool(calibration),
         "thresholds": str(thresholds) if thresholds else None,
         "notes": ([ml_note] if ml_note else []) + ([op_note] if op_note else [])
-                 + ([cal_note] if cal_note else []) + extraction_notes + errors,
+                 + ([cal_note] if cal_note else []) + extraction_notes + overlap_notes + errors,
     }
     # Problems with the capture file itself (e.g. a hostile pcap record length) reach the analyst.
     capture_notes = json.loads((out / "summary.json").read_text()).get("capture_notes", [])

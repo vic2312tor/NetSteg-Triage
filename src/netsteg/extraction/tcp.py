@@ -6,8 +6,10 @@ Rebuilds each direction of every TCP connection in a capture:
   sequence seen if the handshake was not captured), so arrival order does not matter;
 * exact retransmissions are dropped;
 * overlapping segments whose bytes DISAGREE are counted as conflicts and the
-  first-seen bytes are kept (policy "first"); conflicts are reported, never hidden
-  (Ptacek & Newsham, 1998);
+  first-seen bytes are kept (``OVERLAP_POLICY`` "first"); conflicts are reported, never
+  hidden (Ptacek & Newsham, 1998): each artifact carries ``stream_conflicts`` and
+  ``overlap_policy``, and the report and portal show a caution when the count is above 0,
+  because the receiver may have kept the other copy;
 * holes are never filled: data is returned as contiguous runs, with the gaps listed.
 
 Classic pcap record headers are hostile input: a record longer than the snaplen
@@ -28,6 +30,7 @@ from netsteg.extraction.intake import oversized_record, record_cap
 from netsteg.extraction.pcapng import PcapngReader
 
 SEQ_MOD = 1 << 32
+OVERLAP_POLICY = "first"      # which copy of disagreeing overlapping bytes is kept: the first to arrive
 
 
 @dataclass

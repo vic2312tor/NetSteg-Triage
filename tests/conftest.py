@@ -27,6 +27,12 @@ def pytest_addoption(parser):
                           "(the only time a test writes into the repository; review the diff before committing)")
 
 
+@pytest.fixture(autouse=True)
+def _private_netsteg_home(tmp_path_factory, monkeypatch):
+    """Every test gets its own NETSTEG_HOME, so the audit key is never the developer's real one."""
+    monkeypatch.setenv("NETSTEG_HOME", str(tmp_path_factory.mktemp("netsteg_home")))
+
+
 @pytest.fixture
 def update_golden(request) -> bool:
     """True when the run was started with ``--update-golden`` (``make golden``)."""

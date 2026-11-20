@@ -10,7 +10,7 @@ from netsteg import cli
 
 SUBCOMMANDS = ["intake", "verify", "extract", "extract-http", "extract-smtp", "extract-ftp", "extract-smb",
                "carve", "triage", "thresholds", "calibrate", "unranked", "report", "benchmark", "evaluate",
-               "demo", "experiment", "carving-eval", "scan", "users"]
+               "demo", "experiment", "carving-eval", "scan", "users", "audit"]
 
 
 @pytest.mark.parametrize("name", SUBCOMMANDS)

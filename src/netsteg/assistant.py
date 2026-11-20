@@ -52,8 +52,10 @@ CONCEPTS = {
                "**T1027.003** Steganography for any Medium/High finding; **T1048.003** exfiltration when the image went from your network "
                "to the internet; **T1001.002** steganographic C2 data when it came in. Shown on each file's Verdict tab."),
     "audit": ("Tamper-evident audit log",
-              "Every sign-in, scan, decision and download is appended to audit.jsonl with the SHA-256 of the entry before it. Editing, "
-              "deleting or reordering any entry breaks the chain at that line; the case report checks it."),
+              "Every sign-in, scan, decision and download is appended to audit.jsonl with a keyed hash (HMAC-SHA256) of the entry "
+              "before it, made with a key kept outside the case folder. Editing, deleting or reordering any entry breaks the chain "
+              "at that line; the case report checks it. Copy the chain head (page footer) into your case notes: "
+              "`netsteg audit verify <case> --anchor <head>` then also catches removed entries."),
 }
 CONCEPT_KEYS = [
     ("rule2b", r"rule ?2b|held|hold"), ("fusion", r"noisy|fus|combin|score (is )?calc|how .*score|suspicion score"),
@@ -324,8 +326,12 @@ class Assistant:
         from netsteg.auth import verify_audit
         v = verify_audit(self.s.root)
         if v["ok"]:
-            msg = (f"**Audit chain intact**: {v['chained']} entr{'y' if v['chained'] == 1 else 'ies'} verified, each carrying the SHA-256 of the one before"
-                   + (f" ({v['legacy']} older entries predate chaining)." if v["legacy"] else "."))
+            msg = (f"**Audit chain intact**: {v['chained']} entr{'y' if v['chained'] == 1 else 'ies'} verified, each carrying a keyed hash of the one before"
+                   + (f" ({v['legacy']} older entries predate chaining)." if v["legacy"] else ".")
+                   + (f" Chain head `{v['head']}`: note it outside this computer." if v["chained"] else ""))
+        elif v["status"] == "unkeyed":
+            msg = (f"**Older unkeyed chain**: {v['chained']} entries link up, but were written before keyed chaining, "
+                   "so anyone who could edit the case folder could have rebuilt it.")
         else:
             msg = f"**Audit chain broken at line {v['broken_at']}**: {v['reason']}. Preserve audit.jsonl as found and report it."
         return msg, [("Case report", "/case")], []
