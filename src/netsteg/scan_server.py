@@ -18,6 +18,7 @@ from __future__ import annotations
 import json
 import mimetypes
 import os
+import re
 import shutil
 import threading
 import time
@@ -28,6 +29,8 @@ from pathlib import Path
 from urllib.parse import unquote, urlparse
 
 MAX_BYTES = 200 * 1024 * 1024
+SMALL_BODY = 64 * 1024            # every POST except /api/scan (forms and JSON)
+REQUEST_TIMEOUT = 30              # seconds a client may stall mid-request before its thread is freed
 PNG_SIG = b"\x89PNG\r\n\x1a\n"
 SWEEP_SUFFIXES = (".png", ".jpg", ".jpeg", ".bmp", ".gif", ".tif", ".tiff", ".webp")
 
@@ -738,6 +741,7 @@ def make_handler(session: ScanSession, users=None, sessions=None, allow_signup: 
 
     class Handler(BaseHTTPRequestHandler):
         server_version = "NetStegScan/1"
+        timeout = REQUEST_TIMEOUT                # socket timeout: a stalled client cannot hold a thread
 
         def log_message(self, fmt, *args):      # keep the terminal quiet
             pass
@@ -774,6 +778,37 @@ def make_handler(session: ScanSession, users=None, sessions=None, allow_signup: 
                 self.send_header(k, v)
             self.end_headers()
             self.wfile.write(body)
+
+        def _body(self, limit: int) -> bytes | None:
+            """The request body, exactly Content-Length bytes. Answers 400 (missing digits, negative,
+            several lengths, chunked, or fewer bytes than announced), 413 (over ``limit``) or 408 (client
+            stalled past the socket timeout) itself and returns None."""
+            lengths = self.headers.get_all("Content-Length") or []
+            if self.headers.get("Transfer-Encoding") or len(lengths) > 1 or \
+                    (lengths and not re.fullmatch(r"[0-9]{1,15}", lengths[0].strip())):
+                self.close_connection = True
+                self._json(400, {"error": "bad Content-Length"})
+                return None
+            n = int(lengths[0]) if lengths else 0
+            if n > limit:
+                self.close_connection = True
+                self._json(413, {"error": f"file larger than {MAX_BYTES // 2**20} MB" if limit == MAX_BYTES
+                                 else f"request larger than {limit // 1024} KB"})
+                return None
+            try:
+                data = self.rfile.read(n) if n else b""
+            except OSError:                     # includes the socket timeout
+                self.close_connection = True
+                try:
+                    self._json(408, {"error": "request body not received in time"})
+                except OSError:
+                    pass
+                return None
+            if len(data) != n:
+                self.close_connection = True
+                self._json(400, {"error": "request body shorter than Content-Length"})
+                return None
+            return data
 
         def _json(self, code, obj, headers=None):
             self._send(code, json.dumps(obj).encode(), "application/json", headers)
@@ -816,12 +851,12 @@ def make_handler(session: ScanSession, users=None, sessions=None, allow_signup: 
                              describe=session.describe(), n_users=len(users.users))
             return self._send(status, body.encode(), "text/html; charset=utf-8")
 
-        def _account_post(self, path, n):
+        def _account_post(self, path, body):
             from urllib.parse import parse_qs
             ok, user = self._user()
             if not ok:
                 return self._redirect("/login")
-            form = {k: v[0] for k, v in parse_qs(self.rfile.read(min(n, 4096)).decode("utf-8", "replace")).items()}
+            form = {k: v[0] for k, v in parse_qs(body.decode("utf-8", "replace")).items()}
             addr = self.client_address[0]
             if path == "/account/password":
                 time.sleep(sessions.failure_delay(addr))
@@ -1068,13 +1103,13 @@ def make_handler(session: ScanSession, users=None, sessions=None, allow_signup: 
             if not self._local_origin():
                 return self._json(403, {"error": "cross-site request refused"})
             path = urlparse(self.path).path
-            n = int(self.headers.get("Content-Length") or 0)
-            if n > MAX_BYTES:
-                return self._json(413, {"error": f"file larger than {MAX_BYTES // 2**20} MB"})
+            raw = self._body(MAX_BYTES if path == "/api/scan" else SMALL_BODY)
+            if raw is None:                       # 400 / 408 / 413 already sent
+                return None
+            from urllib.parse import parse_qs
 
             if path == "/setup" and users is not None and not login_required():
-                from urllib.parse import parse_qs
-                form = parse_qs(self.rfile.read(min(n, 4096)).decode("utf-8", "replace"))
+                form = parse_qs(raw.decode("utf-8", "replace"))
                 name = (form.get("user") or [""])[0].strip()
                 pw, pw2 = (form.get("password") or [""])[0], (form.get("password2") or [""])[0]
                 if pw != pw2:
@@ -1085,8 +1120,7 @@ def make_handler(session: ScanSession, users=None, sessions=None, allow_signup: 
                     return self._login_page(str(exc).capitalize() + ".", auth.SETUP_PAGE)
                 return self._start_session(name, "account_created")
             if path == "/signup" and users is not None and allow_signup and login_required():
-                from urllib.parse import parse_qs
-                form = parse_qs(self.rfile.read(min(n, 4096)).decode("utf-8", "replace"))
+                form = parse_qs(raw.decode("utf-8", "replace"))
                 name = (form.get("user") or [""])[0].strip()
                 pw, pw2 = (form.get("password") or [""])[0], (form.get("password2") or [""])[0]
                 addr = self.client_address[0]
@@ -1102,8 +1136,7 @@ def make_handler(session: ScanSession, users=None, sessions=None, allow_signup: 
                     return self._login_page(str(exc).capitalize() + ".", auth.SIGNUP_PAGE)
                 return self._start_session(name, "account_created")
             if path == "/login" and login_required():
-                from urllib.parse import parse_qs
-                form = parse_qs(self.rfile.read(min(n, 4096)).decode("utf-8", "replace"))
+                form = parse_qs(raw.decode("utf-8", "replace"))
                 name, pw = (form.get("user") or [""])[0].strip(), (form.get("password") or [""])[0]
                 addr = self.client_address[0]
                 time.sleep(sessions.failure_delay(addr))
@@ -1117,8 +1150,7 @@ def make_handler(session: ScanSession, users=None, sessions=None, allow_signup: 
                 auth.audit(session.root, None, "sign_in_failed", attempted_user=name[:64])
                 return self._login_page("Wrong user name or password.")
             if path == "/login/mfa" and login_required():
-                from urllib.parse import parse_qs
-                form = parse_qs(self.rfile.read(min(n, 4096)).decode("utf-8", "replace"))
+                form = parse_qs(raw.decode("utf-8", "replace"))
                 addr = self.client_address[0]
                 time.sleep(sessions.failure_delay(addr))
                 tok = self._cookie("netsteg_mfa")
@@ -1136,7 +1168,7 @@ def make_handler(session: ScanSession, users=None, sessions=None, allow_signup: 
                     return self._start_session(name, "sign_in", mfa="recovery_code", recovery_left=left)
                 return self._start_session(name, "sign_in", mfa="totp")
             if path.startswith("/account/") and login_required():
-                return self._account_post(path, n)
+                return self._account_post(path, raw)
             if path == "/logout":
                 _, user = self._user()
                 sessions.end(self._token())
@@ -1151,7 +1183,7 @@ def make_handler(session: ScanSession, users=None, sessions=None, allow_signup: 
             if path == "/api/assistant":
                 from netsteg.assistant import Assistant
                 try:
-                    body = json.loads(self.rfile.read(min(n, 8192)) or b"{}")
+                    body = json.loads(raw or b"{}")
                 except json.JSONDecodeError:
                     return self._json(400, {"error": "bad request"})
                 sha = str(body.get("sha") or "")[:64] or None
@@ -1170,7 +1202,7 @@ def make_handler(session: ScanSession, users=None, sessions=None, allow_signup: 
                 return self._json(200, {"message": "cleared"})
             if path == "/api/sweep":
                 try:
-                    body = json.loads(self.rfile.read(min(n, 65536)) or b"{}")
+                    body = json.loads(raw or b"{}")
                     st = session.sweep_start(str(body.get("path") or "~"),
                                              str(body.get("scan_type") or "standard").lower(), user,
                                              bool(body.get("include_system")), int(body.get("min_side", 64)))
@@ -1182,7 +1214,7 @@ def make_handler(session: ScanSession, users=None, sessions=None, allow_signup: 
                 return self._json(200, {"message": "cancelling"})
             if path == "/api/rescan":
                 try:
-                    body = json.loads(self.rfile.read(min(n, 65536)) or b"{}")
+                    body = json.loads(raw or b"{}")
                     msg = session.rescan(str(body.get("id", "")), str(body.get("scan_type", "deep")).lower(), user)
                 except (ValueError, json.JSONDecodeError, OSError) as exc:
                     return self._json(400, {"error": str(exc)})
@@ -1190,7 +1222,7 @@ def make_handler(session: ScanSession, users=None, sessions=None, allow_signup: 
                 return self._json(200, {"message": msg})
             if path == "/api/decision":
                 try:
-                    body = json.loads(self.rfile.read(min(n, 65536)) or b"{}")
+                    body = json.loads(raw or b"{}")
                     rec = session.decide(str(body.get("id", "")), str(body.get("decision", "")),
                                          str(body.get("note", "")), user)
                 except (ValueError, json.JSONDecodeError) as exc:
@@ -1200,9 +1232,9 @@ def make_handler(session: ScanSession, users=None, sessions=None, allow_signup: 
                 return self._json(200, rec)
             if path != "/api/scan":
                 return self._json(404, {"error": "not found"})
-            if n <= 0:
+            if not raw:
                 return self._json(400, {"error": "empty file"})
-            data = self.rfile.read(n)
+            data = raw
             name = Path(unquote(self.headers.get("X-Filename") or "upload")).name[:200] or "upload"
             try:
                 msg = session.scan(name, data, user, (self.headers.get("X-Scan-Type") or "standard").lower())
