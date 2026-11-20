@@ -702,6 +702,30 @@ class ScanSession:
         return out
 
 
+_ROOT_FILES = ("report.csv", "triage.jsonl")
+
+
+def static_file(root: Path, raw_path: str) -> Path | None:
+    """The session file a raw request path names, or None.
+
+    Only ``report.csv`` and ``triage.jsonl`` directly in the session folder, and files under
+    ``artifacts/``. The path is checked as sent, before any decoding: a ``.``/``..``/empty segment, any
+    percent-encoding (so %2e%2e, %2f, %5c and double encoding) or a backslash is refused outright, and the
+    resolved file (symlinks followed) must still be inside the session folder."""
+    if not raw_path.startswith("/") or "%" in raw_path or "\\" in raw_path or "\x00" in raw_path:
+        return None
+    parts = raw_path[1:].split("/")
+    if any(p in ("", ".", "..") for p in parts):
+        return None
+    base = Path(root).resolve()
+    target = base.joinpath(*parts).resolve()
+    if len(parts) == 1 and parts[0] in _ROOT_FILES:
+        return target if target.parent == base and target.name in _ROOT_FILES else None
+    if parts[0] != "artifacts" or len(parts) < 2 or (base / "artifacts").resolve() not in target.parents:
+        return None
+    return target
+
+
 def make_handler(session: ScanSession, users=None, sessions=None, allow_signup: bool = True, ai=None):
     """Request handler. With ``users`` (a non-empty UserStore) every page and API
     call needs a signed-in analyst; without it the page is open on this machine."""
@@ -1011,10 +1035,9 @@ def make_handler(session: ScanSession, users=None, sessions=None, allow_signup: 
                 return self._json(200, {"entries": rows[-1000:][::-1]})
             if path in ("/dashboard", "/report.html"):
                 target = session.root / "report.html"
-            else:
-                target = (session.root / path.lstrip("/")).resolve()
-                allowed = (session.root / "artifacts").resolve()
-                if allowed not in target.parents and target.name not in ("report.csv", "triage.jsonl"):
+            else:                                  # checked as sent: urlparse/unquote would hide "..", %2e%2e, %2f
+                target = static_file(session.root, self.path.split("?", 1)[0].split("#", 1)[0])
+                if target is None:
                     return self._json(404, {"error": "not found"})
             if not target.is_file():
                 return self._json(404, {"error": "not found"})
