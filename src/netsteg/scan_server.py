@@ -21,7 +21,6 @@ import os
 import re
 import shutil
 import threading
-import time
 import webbrowser
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -816,6 +815,14 @@ def make_handler(session: ScanSession, users=None, sessions=None, allow_signup: 
         def _is_admin(self, user) -> bool:
             return not login_required() or users.is_admin(user)
 
+        def _keys(self, name: str | None) -> tuple:
+            """Throttle keys: the user name (lower-cased; unknown names count the same) and the address."""
+            return (f"user:{(name or '').strip().lower()[:64]}", f"addr:{self.client_address[0]}")
+
+        def _too_many(self, wait: int, page=None):
+            return self._login_page(f"Too many attempts. Wait {wait} second{'s' if wait != 1 else ''} and try again.",
+                                    page, status=429, headers={"Retry-After": str(wait)})
+
         def _json(self, code, obj, headers=None):
             self._send(code, json.dumps(obj).encode(), "application/json", headers)
 
@@ -833,7 +840,7 @@ def make_handler(session: ScanSession, users=None, sessions=None, allow_signup: 
         def _token(self):
             return self._cookie("netsteg_session")
 
-        def _account(self, user, msg="", err="", codes=None, enrol=None, status=200):
+        def _account(self, user, msg="", err="", codes=None, enrol=None, status=200, headers=None):
             from netsteg import __version__
             from netsteg import web_pages as wp
             p = session.root / "audit.jsonl"
@@ -855,7 +862,7 @@ def make_handler(session: ScanSession, users=None, sessions=None, allow_signup: 
             body = wp.render(wp.ACCOUNT, active="account", user=user, can_setup=False, me=users.get(user), user_mfa=users.has_mfa(user),
                              msg=msg, err=err, codes=codes, setup=setup, activity=mine, version=__version__,
                              describe=session.describe(), n_users=len(users.users), is_admin=self._is_admin(user))
-            return self._send(status, body.encode(), "text/html; charset=utf-8")
+            return self._send(status, body.encode(), "text/html; charset=utf-8", headers)
 
         def _account_post(self, path, body):
             from urllib.parse import parse_qs
@@ -863,18 +870,27 @@ def make_handler(session: ScanSession, users=None, sessions=None, allow_signup: 
             if not ok:
                 return self._redirect("/login")
             form = {k: v[0] for k, v in parse_qs(body.decode("utf-8", "replace")).items()}
-            addr = self.client_address[0]
+            keys = self._keys(user)
+            if path in ("/account/password", "/account/mfa/enable", "/account/mfa/recovery", "/account/mfa/disable"):
+                wait = sessions.throttle.wait(*keys)       # these check a password or a code
+                if wait:
+                    return self._account(user, err=f"Too many attempts. Wait {wait} second{'s' if wait != 1 else ''} "
+                                                   "and try again.", status=429, headers={"Retry-After": str(wait)})
+
+            def failed():
+                lock = sessions.throttle.fail(*keys)
+                auth.audit(session.root, user, "account_check_failed", request=path, locked_for=lock)
+
             if path == "/account/password":
-                time.sleep(sessions.failure_delay(addr))
                 if form.get("new") != form.get("new2"):
                     return self._account(user, err="The two new passwords do not match.", status=400)
                 if users.has_mfa(user) and users.mfa_check(user, form.get("code", "")) is None:
-                    sessions.failed(addr)
+                    failed()
                     return self._account(user, err="Enter a valid authentication code to change your password.", status=400)
                 try:
                     users.set_password(user, form.get("current", ""), form.get("new", ""))
                 except ValueError as exc:
-                    sessions.failed(addr)
+                    failed()
                     return self._account(user, err=str(exc).capitalize() + ".", status=400)
                 ended = sessions.end_user(user, keep=self._token())
                 auth.audit(session.root, user, "password_changed", other_sessions_ended=ended)
@@ -886,7 +902,7 @@ def make_handler(session: ScanSession, users=None, sessions=None, allow_signup: 
             if path == "/account/mfa/enable":
                 codes = users.mfa_enable(user, form.get("code", ""))
                 if codes is None:
-                    sessions.failed(addr)
+                    failed()
                     pend = users.mfa_pending(user)
                     return self._account(user, err="That code did not match. Make sure you scanned the code below and enter the newest 6 digits.",
                                          enrol=pend, status=400)
@@ -895,14 +911,13 @@ def make_handler(session: ScanSession, users=None, sessions=None, allow_signup: 
             if path == "/account/mfa/recovery":
                 codes = users.mfa_regenerate(user, form.get("code", ""))
                 if codes is None:
-                    sessions.failed(addr)
+                    failed()
                     return self._account(user, err="That code is not valid.", status=400)
                 auth.audit(session.root, user, "mfa_recovery_regenerated")
                 return self._account(user, msg="New recovery codes made. The old ones no longer work.", codes=codes)
             if path == "/account/mfa/disable":
-                time.sleep(sessions.failure_delay(addr))
                 if not users.check(user, form.get("password", "")) or users.mfa_check(user, form.get("code", "")) is None:
-                    sessions.failed(addr)
+                    failed()
                     return self._account(user, err="To turn off two-factor sign-in, enter your password and a valid code.", status=400)
                 users.mfa_disable(user)
                 auth.audit(session.root, user, "mfa_disabled")
@@ -921,11 +936,11 @@ def make_handler(session: ScanSession, users=None, sessions=None, allow_signup: 
             origin = self.headers.get("Origin")
             return origin is None or urlparse(origin).hostname in ("127.0.0.1", "localhost")
 
-        def _login_page(self, error="", page=None):
+        def _login_page(self, error="", page=None, status=None, headers=None):
             import html
             default = auth.LOGIN_PAGE if allow_signup else auth.LOGIN_PAGE_NO_SIGNUP
             body = (page or default).replace("__ERROR__", html.escape(error)).encode()
-            self._send(200 if not error else 401, body, "text/html; charset=utf-8")
+            self._send(status or (200 if not error else 401), body, "text/html; charset=utf-8", headers)
 
         def _start_session(self, name, action, **fields):
             token = sessions.create(name)
@@ -1133,12 +1148,14 @@ def make_handler(session: ScanSession, users=None, sessions=None, allow_signup: 
                 form = parse_qs(raw.decode("utf-8", "replace"))
                 name = (form.get("user") or [""])[0].strip()
                 pw, pw2 = (form.get("password") or [""])[0], (form.get("password2") or [""])[0]
-                addr = self.client_address[0]
-                time.sleep(sessions.failure_delay(addr))
+                addr_key = self._keys(None)[1]
+                wait = sessions.throttle.wait(addr_key)
+                if wait:
+                    return self._too_many(wait, auth.SIGNUP_PAGE)
                 if pw != pw2:
                     return self._login_page("The two passwords do not match.", auth.SIGNUP_PAGE)
-                if name in users.users:
-                    sessions.failed(addr)
+                if name in users.users:          # a probe for names: slowed like a wrong password
+                    sessions.throttle.fail(addr_key)
                     return self._login_page("That user name is taken. Choose another or sign in.", auth.SIGNUP_PAGE)
                 try:
                     users.add(name, pw, role="analyst")
@@ -1148,31 +1165,41 @@ def make_handler(session: ScanSession, users=None, sessions=None, allow_signup: 
             if path == "/login" and login_required():
                 form = parse_qs(raw.decode("utf-8", "replace"))
                 name, pw = (form.get("user") or [""])[0].strip(), (form.get("password") or [""])[0]
-                addr = self.client_address[0]
-                time.sleep(sessions.failure_delay(addr))
-                if users.check(name, pw):
+                keys = self._keys(name)
+                wait = sessions.throttle.wait(*keys)      # before the password hash: a refusal costs nothing
+                if wait:
+                    return self._too_many(wait)
+                if users.check(name, pw):             # unknown names pay for the same hash (no timing hint)
                     if users.has_mfa(name):
                         tok = sessions.create_pending(name)
                         auth.audit(session.root, name, "sign_in_password_ok", mfa="required")
                         return self._redirect("/login/mfa", {"Set-Cookie": f"netsteg_mfa={tok}; HttpOnly; SameSite=Strict; Path=/; Max-Age=300"})
+                    sessions.throttle.clear(keys[0])
                     return self._start_session(name, "sign_in")
-                sessions.failed(addr)
-                auth.audit(session.root, None, "sign_in_failed", attempted_user=name[:64])
+                lock = sessions.throttle.fail(*keys)
+                auth.audit(session.root, None, "sign_in_failed", attempted_user=name[:64], locked_for=lock)
                 return self._login_page("Wrong user name or password.")
             if path == "/login/mfa" and login_required():
                 form = parse_qs(raw.decode("utf-8", "replace"))
-                addr = self.client_address[0]
-                time.sleep(sessions.failure_delay(addr))
                 tok = self._cookie("netsteg_mfa")
                 name = sessions.pending_user(tok)
                 if name is None:
                     return self._login_page("That sign-in took too long. Enter your password again.")
-                how = users.mfa_check(name, (form.get("code") or [""])[0])
+                keys = self._keys(name)
+                wait = sessions.throttle.wait(*keys)
+                if wait:
+                    return self._too_many(wait, auth.MFA_PAGE)
+                how = users.mfa_check(name, (form.get("code") or [""])[0])     # one-time or recovery code
                 if how is None:
-                    sessions.failed(addr)
-                    auth.audit(session.root, name, "mfa_failed")
+                    lock = sessions.throttle.fail(*keys)
+                    tries = sessions.pending_failed(tok)
+                    auth.audit(session.root, name, "mfa_failed", attempt=tries, locked_for=lock)
+                    if tries >= auth.MFA_TRIES:
+                        return self._login_page(f"{auth.MFA_TRIES} wrong codes. Enter your password again.", status=401,
+                                                headers={"Set-Cookie": "netsteg_mfa=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0"})
                     return self._login_page("That code is not valid. Check the time on your phone and try the newest code.", auth.MFA_PAGE)
                 sessions.pending_user(tok, consume=True)
+                sessions.throttle.clear(keys[0])
                 if how == "recovery":
                     left = users.get(name)["recovery_left"]
                     return self._start_session(name, "sign_in", mfa="recovery_code", recovery_left=left)

@@ -90,9 +90,12 @@ def test_sign_in_is_required_and_actions_are_attributed(tmp_path):
     from netsteg.auth import UserStore
 
     users = UserStore(tmp_path / "s" / "users.json")
+    from netsteg.auth import Sessions
+
     users.add("victor", "correct horse battery")
     sess = ScanSession(tmp_path / "s")
-    httpd = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(sess, users))
+    clock = [0.0]                                    # sign-in backoff runs on this clock, not real time
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(sess, users, Sessions(clock=lambda: clock[0])))
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     base = f"http://127.0.0.1:{httpd.server_address[1]}"
     jar = http.cookiejar.CookieJar()
@@ -105,6 +108,7 @@ def test_sign_in_is_required_and_actions_are_attributed(tmp_path):
         with pytest.raises(urllib.error.HTTPError) as e:
             web.open(base + "/login", data=urlencode({"user": "victor", "password": "nope-nope"}).encode())
         assert e.value.code == 401
+        clock[0] += 1                                # wait out the 1 s backoff after a wrong password
         page = web.open(base + "/login", data=urlencode({"user": "victor", "password": "correct horse battery"}).encode())
         assert 'id="fileInput"' in page.read().decode()
         web.open(urllib.request.Request(base + "/api/scan", data=photo_png(5), method="POST",
@@ -268,9 +272,12 @@ def test_signup_support_favicon_and_themes(tmp_path):
     from netsteg.auth import UserStore
 
     users = UserStore(tmp_path / "s" / "users.json")
+    from netsteg.auth import Sessions
+
     users.add("admin", "correct horse battery", role="admin")
     sess = ScanSession(tmp_path / "s")
-    httpd = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(sess, users))
+    clock = [0.0]
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(sess, users, Sessions(clock=lambda: clock[0])))
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     base = f"http://127.0.0.1:{httpd.server_address[1]}"
     web = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
@@ -283,6 +290,7 @@ def test_signup_support_favicon_and_themes(tmp_path):
         with pytest.raises(urllib.error.HTTPError):                               # name taken
             web.open(base + "/signup", data=urlencode({"user": "admin", "password": "abcdefgh1",
                                                        "password2": "abcdefgh1"}).encode())
+        clock[0] += 1                                # a taken name counts as a probe: 1 s backoff
         page = web.open(base + "/signup", data=urlencode({"user": "owen", "password": "abcdefgh1",
                                                           "password2": "abcdefgh1"}).encode()).read().decode()
         assert "Choose file" in page and "owen" in page

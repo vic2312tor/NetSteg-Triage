@@ -67,7 +67,8 @@ def test_mfa_sign_in_flow(tmp_path):
     s = ScanSession(tmp_path / "s")
     users = auth.UserStore(tmp_path / "s" / "users.json")
     users.add("victor", "correct horse", role="admin")
-    sessions = auth.Sessions()
+    clock = [0.0]                                               # sign-in backoff clock
+    sessions = auth.Sessions(clock=lambda: clock[0])
     httpd = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(s, users, sessions))
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     base = f"http://127.0.0.1:{httpd.server_address[1]}"
@@ -89,6 +90,7 @@ def test_mfa_sign_in_flow(tmp_path):
         assert url.endswith("/login/mfa")
         url, body = c2.post("/login/mfa", code="000000")
         assert "not valid" in body
+        clock[0] += 1                                           # wait out the 1 s backoff
         url, _ = c2.post("/login/mfa", code=codes[1])
         assert not url.endswith("/login") and "Manage account" in c2.get("/")
         assert users.get("victor")["recovery_left"] == 7

@@ -5,7 +5,9 @@
 * Signing in gives a random session token in an HttpOnly, SameSite=Strict cookie.
   Sessions live in memory and expire after ``SESSION_HOURS`` or on sign-out, so a
   restart signs everyone out.
-* Repeated wrong passwords from one address are slowed down.
+* Wrong passwords and codes are limited per user name and per client address with exponential
+  backoff (1 s, 2 s, 4 s ... up to 5 minutes): early attempts are refused with 429 and Retry-After,
+  never by sleeping in the server. Five wrong codes send you back to the password step.
 * Roles: "admin" (the first account) and "analyst". Only an admin may clear the case or sweep folders.
 * Optional two-factor sign-in (TOTP, RFC 6238) with any authenticator app, plus
   single-use recovery codes stored only as SHA-256 hashes.
@@ -20,6 +22,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import math
 import os
 import re
 import secrets
@@ -33,6 +36,7 @@ SESSION_HOURS = 8
 MIN_PASSWORD = 8
 NAME_RE = re.compile(r"^[A-Za-z0-9._-]{2,32}$")
 ROLES = ("admin", "analyst")
+MFA_TRIES = 5                     # wrong codes before the password has to be entered again
 
 
 def _hash(password: str, salt: bytes, iterations: int = ITERATIONS) -> str:
@@ -260,12 +264,60 @@ def _code_hash(code: str) -> str:
     return hashlib.sha256(re.sub(r"[\s-]", "", code).lower().encode()).hexdigest()
 
 
+class Throttle:
+    """Failed sign-in checks per key ("user:<name>", "addr:<ip>") with exponential backoff.
+
+    After the n-th failure a key is locked for 2**(n-1) seconds (1, 2, 4 ... capped at ``CAP``). Callers
+    ask :meth:`wait` first and refuse with 429 + Retry-After while it is positive: nothing sleeps, so a
+    guesser holds no server thread, and a refused attempt costs no password hash. Unknown user names are
+    counted exactly like real ones, so a lockout says nothing about whether a name exists. A key with no
+    failure for ``FORGET`` seconds starts again from 1 s. At most ``MAX_KEYS`` keys are kept (oldest
+    dropped), and since each failure also locks the sender's address, filling the table takes days.
+    """
+    BASE, CAP, FORGET, MAX_KEYS = 1.0, 300.0, 3600.0, 10_000
+
+    def __init__(self, clock=time.monotonic):
+        self.clock = clock
+        self._k: dict[str, list[float]] = {}           # key -> [failures, locked_until, last_failure]
+        self._lock = threading.Lock()
+
+    def wait(self, *keys: str) -> int:
+        """Whole seconds until every key may try again (0 = now)."""
+        now = self.clock()
+        with self._lock:
+            w = max((self._k[k][1] - now for k in keys if k in self._k), default=0.0)
+        return math.ceil(w) if w > 0 else 0
+
+    def fail(self, *keys: str) -> int:
+        """Record one failure against each key; returns the new lock in seconds."""
+        now, lock = self.clock(), 0.0
+        with self._lock:
+            for k in keys:
+                v = self._k.pop(k, None)
+                if v is None or now - v[2] > self.FORGET:
+                    v = [0, 0.0, now]
+                v[0] += 1
+                d = min(self.CAP, self.BASE * 2 ** min(v[0] - 1, 20))
+                v[1], v[2] = now + d, now
+                self._k[k] = v                          # re-inserted: dict order is oldest failure first
+                lock = max(lock, d)
+            while len(self._k) > self.MAX_KEYS:
+                self._k.pop(next(iter(self._k)))
+        return math.ceil(lock)
+
+    def clear(self, *keys: str) -> None:
+        with self._lock:
+            for k in keys:
+                self._k.pop(k, None)
+
+
 class Sessions:
-    def __init__(self, hours: float = SESSION_HOURS):
+    def __init__(self, hours: float = SESSION_HOURS, clock=time.monotonic):
         self.ttl = hours * 3600
         self._s: dict[str, tuple[str, float]] = {}
-        self._fails: dict[str, list[float]] = {}
+        self._pending: dict[str, list] = {}
         self._lock = threading.Lock()
+        self.throttle = Throttle(clock)
 
     def create(self, user: str) -> str:
         token = secrets.token_urlsafe(32)
@@ -287,13 +339,15 @@ class Sessions:
         """A short-lived token for someone who passed the password step but not the code yet."""
         token = secrets.token_urlsafe(32)
         with self._lock:
-            self._pending = getattr(self, "_pending", {})
-            self._pending[token] = (user, time.time() + minutes * 60)
+            now = time.time()
+            for t in [t for t, v in self._pending.items() if v[1] < now]:
+                self._pending.pop(t, None)
+            self._pending[token] = [user, now + minutes * 60, 0]      # user, expiry, wrong codes
         return token
 
     def pending_user(self, token: str | None, consume: bool = False) -> str | None:
         with self._lock:
-            p = getattr(self, "_pending", {})
+            p = self._pending
             v = p.get(token or "")
             if v is None or v[1] < time.time():
                 p.pop(token or "", None)
@@ -301,6 +355,18 @@ class Sessions:
             if consume:
                 p.pop(token, None)
             return v[0]
+
+    def pending_failed(self, token: str | None) -> int:
+        """Count a wrong code against this half-finished sign-in. At ``MFA_TRIES`` it is ended, so the
+        password has to be entered again. Returns the count so far."""
+        with self._lock:
+            v = self._pending.get(token or "")
+            if v is None:
+                return MFA_TRIES
+            v[2] += 1
+            if v[2] >= MFA_TRIES:
+                self._pending.pop(token, None)
+            return v[2]
 
     def end_user(self, user: str, keep: str | None = None) -> int:
         """Sign ``user`` out everywhere except the session ``keep`` (after a password change)."""
@@ -314,16 +380,6 @@ class Sessions:
         with self._lock:
             self._s.pop(token or "", None)
 
-    def failure_delay(self, addr: str) -> float:
-        """Seconds to wait before answering, growing with recent failures from ``addr``."""
-        with self._lock:
-            recent = [t for t in self._fails.get(addr, []) if t > time.time() - 300]
-            self._fails[addr] = recent
-            return min(8.0, 0.5 * (2 ** max(0, len(recent) - 3))) if len(recent) > 3 else 0.0
-
-    def failed(self, addr: str) -> None:
-        with self._lock:
-            self._fails.setdefault(addr, []).append(time.time())
 
 
 _AUDIT_LOCK = threading.Lock()
