@@ -23,6 +23,7 @@ import json
 import sys
 
 from netsteg import __version__
+from netsteg.safe_text import clean
 
 
 def _intake(args) -> int:
@@ -35,13 +36,13 @@ def _intake(args) -> int:
         return 2
     cap = rec["capture"]
     check = f"matches {rec['reference_source']}" if rec["hash_verified"] else "no reference hash to compare"
-    print(f"Taken into custody: {rec['source_path']}")
+    print(f"Taken into custody: {clean(rec['source_path'], None)}")
     print(f"  SHA-256       {rec['sha256']}  ({check})")
     print(f"  Working copy  {rec['working_copy']}  (read-only)")
     print(f"  Capture       {cap['format']}, {cap['link_type']}, {cap['packets']} packets, "
           f"{cap['first_packet_utc']} to {cap['last_packet_utc']}")
     for note in cap["notes"]:
-        print(f"  Note          {note}")
+        print(f"  Note          {clean(note, None)}")
     return 0
 
 
@@ -100,8 +101,8 @@ def _triage(args) -> int:
     print(f"  Layers run: {', '.join(s['layers_run'])}")
     print(f"  Suspicion tiers: high {bt['high']}, medium {bt['medium']}, low {bt['low']}")
     print(f"  Report: {s['report_html']}  and  {s['report_csv']}")
-    for note in s["notes"]:
-        print(f"  Note: {note}")
+    for note in s["notes"]:                      # extraction notes quote evidence (stream findings)
+        print(f"  Note: {clean(note, None)}")
     return 0
 
 

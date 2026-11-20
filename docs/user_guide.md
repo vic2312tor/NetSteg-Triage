@@ -99,4 +99,4 @@ A local ZIP is not evidence of a published release or completed submission.
 
 ## Jinja2 reporting (T-029)
 
-HTML reports use Jinja2 with automatic escaping enabled for all metadata and record values. The template is embedded in the installed Python module, so no external template file needs to be copied. CSV columns and Contract 4 validation are preserved. Empty reports show an explicit no-records message.
+HTML reports use Jinja2 with automatic escaping enabled for all metadata and record values. The template is embedded in the installed Python module, so no external template file needs to be copied. CSV columns and Contract 4 validation are preserved; `report.csv` adds a last column, `filename` (the name the file had in the capture, if any). Evidence strings are shown cleaned (no control or bidi characters, at most 255 characters, see SECURITY.md) and CSV cells that could run as a spreadsheet formula start with an apostrophe; `triage.jsonl` keeps the raw values. Empty reports show an explicit no-records message.

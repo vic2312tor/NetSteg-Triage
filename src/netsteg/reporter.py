@@ -55,6 +55,7 @@ class TriageReporter:
         "dst",
         "stream_id",
         "pcap_sha256",
+        "filename",
     ]
 
     def __init__(self, records: Optional[List[Dict[str, Any]]] = None, validate: bool = True):
@@ -164,7 +165,14 @@ class TriageReporter:
     def to_csv(self, output_path: Union[str, Path]) -> Path:
         """
         Exports triage records to CSV matching the interface contracts.
+
+        Every cell is evidence-derived or could be (``netsteg report`` takes any Contract 4
+        JSON), so each goes through :func:`netsteg.safe_text.csv_cell`: control and bidi
+        characters are neutralised and a cell starting with = + - @ TAB or CR gets a leading
+        apostrophe, so a spreadsheet shows it as text instead of running it as a formula.
         """
+        from netsteg.safe_text import csv_cell
+
         out = Path(output_path)
         out.parent.mkdir(parents=True, exist_ok=True)
 
@@ -186,8 +194,9 @@ class TriageReporter:
                     "dst": prov.get("dst", ""),
                     "stream_id": prov.get("stream_id", ""),
                     "pcap_sha256": prov.get("pcap_sha256", ""),
+                    "filename": prov.get("filename") or "",
                 }
-                writer.writerow(row)
+                writer.writerow({k: csv_cell(v) for k, v in row.items()})
 
         return out
 
@@ -212,21 +221,28 @@ class TriageReporter:
         ``upload`` adds a drop zone that posts files to ``/api/scan``; only
         ``netsteg scan`` (the local server) sets it.
         """
+        from netsteg.safe_text import clean, deep_clean, display_details, display_record, jinja_finalize
+
         out = Path(output_path)
         out.parent.mkdir(parents=True, exist_ok=True)
+        # Display copies: evidence strings (file names, URIs, chunk types in explanations, ...)
+        # lose control and bidi characters and are capped; self.records keeps the raw values.
+        records = [display_record(deep_clean(r)) for r in self.records]
+        details = display_details(details)
+        pcap_name = clean(pcap_name) if pcap_name else pcap_name
 
         total = len(self.records)
         high = sum(1 for r in self.records if str(r.get("tier", "")).lower() == "high")
         medium = sum(1 for r in self.records if str(r.get("tier", "")).lower() == "medium")
         low = sum(1 for r in self.records if str(r.get("tier", "")).lower() == "low")
         protocols = sorted({str((r.get("provenance") or {}).get("protocol") or "")
-                            for r in self.records} - {""})
+                            for r in records} - {""})
 
         subtitle_text = (f"{pcap_name} | " if upload else f"PCAP: {pcap_name} | ") if pcap_name else ""
         subtitle_text += "M.S. Cybersecurity Capstone - Group 6 (Fall 2026)"
         # Autoescape every value from capture metadata and report records; data for the
         # script goes through |tojson, which escapes <, > and & inside <script>.
-        env = Environment(autoescape=True, undefined=StrictUndefined)
+        env = Environment(autoescape=True, undefined=StrictUndefined, finalize=jinja_finalize)
         template = env.from_string(nonced(_HTML_TEMPLATE))
         menus = {"app_menu": "", "user_menu": "", "menu_js": ""}
         if upload:      # served by `netsteg scan`: same header menus as the other pages; the user is filled in by script
@@ -239,7 +255,7 @@ class TriageReporter:
             menus["menu_js"] = Markup(MENU_JS + ASSISTANT_WIDGET)
         html = template.render(title=title, subtitle_text=subtitle_text,
                                total=total, high=high, medium=medium, low=low,
-                               records=self.records, protocols=protocols,
+                               records=records, protocols=protocols,
                                details=details or {}, answer_key=answer_key or {},
                                upload=upload, storage_key="netsteg:" + (pcap_name or title),
                                theme_css=THEME_CSS, theme_head=THEME_HEAD if upload else THEME_HEAD.split("<link")[0],
@@ -960,11 +976,11 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
       else if ((e.key === 'd' || e.key === 'D') && state.open) setDecision('dismissed');
     });
     document.getElementById('exportBtn').addEventListener('click', function () {
-      function c(x) { x = x == null ? '' : String(x); return /[",\n]/.test(x) ? '"' + x.replace(/"/g, '""') + '"' : x; }
+      function csvCell(x) { x = x == null ? '' : String(x); if (/^[=+\-@\t\r]/.test(x)) x = "'" + x; return /[",\n\r]/.test(x) ? '"' + x.replace(/"/g, '""') + '"' : x; }
       var lines = ['rank,artifact_id,sha256,tier,suspicion,protocol,src,dst,decision,note,decided_by,decided_at'];
       DATA.records.forEach(function (r) {
         var p = r.provenance || {}, dc = decisions[r.artifact_id] || {};
-        lines.push([r.rank, r.artifact_id, r.sha256, r.tier, r.suspicion, p.protocol, p.src, p.dst, dc.decision || '', dc.note || '', dc.by || '', dc.at || ''].map(c).join(','));
+        lines.push([r.rank, r.artifact_id, r.sha256, r.tier, r.suspicion, p.protocol, p.src, p.dst, dc.decision || '', dc.note || '', dc.by || '', dc.at || ''].map(csvCell).join(','));
       });
       var a = document.createElement('a');
       a.href = URL.createObjectURL(new Blob([lines.join('\n') + '\n'], { type: 'text/csv' }));

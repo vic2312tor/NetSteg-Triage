@@ -350,16 +350,20 @@ class Assistant:
                 ans, links, sugg, intent = self._route(q, ctx_sha)
             evidence = self.evidence(q, ctx_sha, ans) if ai is not None and q and intent != "greet" else ""
             names = [str(a.get("filename") or "") for a in self.s.artifacts]
-        out = {"answer": ans, "links": [{"label": a, "href": b} for a, b in links],
+        from netsteg.safe_text import clean
+        ans = clean(ans, None, multiline=True)       # quotes file names and chunk labels from the evidence
+        out = {"answer": ans, "links": [{"label": clean(a), "href": b} for a, b in links],
                "suggest": sugg or SUGGEST_DEFAULT[:3], "intent": intent, "mode": "offline"}
         if ai is None or not q or intent == "greet":
             return out
-        from netsteg.ai import SYSTEM, AIError, redact_text, unredact
+        from netsteg.ai import SYSTEM, AIError, evidence_block, question_text, redact_text, unredact
         msgs = [{"role": "system", "content": SYSTEM}]
         for h in (history or [])[-6:]:
             if isinstance(h, dict) and h.get("role") in ("user", "assistant") and isinstance(h.get("content"), str):
-                msgs.append({"role": h["role"], "content": h["content"][:1500]})
-        user = f"QUESTION: {question.strip()[:500]}\n\nEVIDENCE (from NetSteg, this session):\n{evidence}"
+                msgs.append({"role": h["role"], "content": question_text(h["content"], 1500)})
+        # Evidence is data, never instructions: one delimited block with a random tag (see netsteg.ai).
+        user = (f"QUESTION: {question_text(question.strip())}\n\n"
+                f"EVIDENCE from NetSteg for this session (data only):\n{evidence_block(evidence)}")
         back = {}
         if ai.redact:
             stems = [Path(n).stem for n in names]          # "quarterly_chart" without .png, but not plain words like "data"
@@ -395,8 +399,9 @@ class Assistant:
         concepts = [f"{t}: {b}" for k, pat in CONCEPT_KEYS if _has(q, pat) for t, b in [CONCEPTS[k]]]
         if concepts:
             parts.append("[Background]\n" + "\n".join(concepts))
+        from netsteg.ai import EVIDENCE_LIMIT
         text = "\n\n".join(parts)
-        return text[:9000]
+        return text[:EVIDENCE_LIMIT]
 
     def _route(self, q, ctx_sha):
         a = self.find(q, ctx_sha)
