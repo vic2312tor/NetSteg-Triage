@@ -125,6 +125,17 @@ def build(a: dict, triage: dict, detections: dict, thresholds: dict | None = Non
             payload_bytes = (payload_bytes or 0) + sum(s for _, s in chunks)
             steps.append("Dump the flagged chunk's bytes (a PNG chunk viewer such as `pngcheck -v`, or a hex editor at "
                          "the offset in Details) and check whether they decode as base64, compressed or encrypted data.")
+        if "thumbnail_trailing_data" in flags:
+            m = re.search(r"has ([\d,]+) bytes after its end marker", expl)
+            n = int(m.group(1).replace(",", "")) if m else 0
+            findings.append({"layer": "structural", "strength": "decisive", "title": "Data hidden after a C2PA thumbnail",
+                             "body": f"The file's Content Credentials (C2PA) carry a thumbnail image followed by "
+                                     f"{_bytes(n)} after its own end marker. Viewers show the thumbnail and ignore what "
+                                     "follows, so the manifest is being used as a hiding place."})
+            techniques.append("Data appended after a thumbnail inside the C2PA manifest")
+            payload_bytes = (payload_bytes or 0) + n
+            steps.append("Extract the manifest's thumbnail (`c2patool file.png --detailed`, or the caBX chunk in Details) "
+                         "and identify the bytes after its end marker with `file`.")
         if "large_text_chunk" in flags:
             m = re.search(r"(\d+) bytes", expl)
             n = int(m.group(1)) if m else 0

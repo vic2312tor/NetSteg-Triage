@@ -43,6 +43,8 @@ import struct
 import zlib
 from typing import List, Dict, Any, Optional
 
+from netsteg.detection.c2pa_box import BadC2pa, C2PA_MAX_SIZE, image_trailing, parse as parse_c2pa  # noqa: F401
+
 # The 8 bytes every PNG file must start with.
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 
@@ -72,16 +74,24 @@ BENIGN_PRIVATE_CHUNKS = {
 }
 
 # C2PA Content Credentials ("caBX"): a signed provenance manifest that cameras, phones,
-# Adobe tools and AI image services now embed. It is a JUMBF box labelled "c2pa"; one
-# with that structure and a plausible size is not flagged. Anything else named caBX is.
+# Adobe tools and AI image services now embed. Only a chunk that parses completely as one
+# C2PA manifest store (detection.c2pa_box: box sizes adding up exactly, the claim, its
+# signature and well-formed assertions, nothing to spare) is not flagged. Anything else
+# named caBX is a private chunk. Thumbnails inside the manifest are checked as images.
 C2PA_CHUNK = "caBX"
-C2PA_MAX_SIZE = 128 * 1024
+
+
+def c2pa_manifest(body: bytes) -> tuple[Optional[dict], str]:
+    """(parsed manifest, "") for a well-formed caBX body, else (None, why it was rejected)."""
+    try:
+        return parse_c2pa(body), ""
+    except BadC2pa as exc:
+        return None, str(exc)
 
 
 def is_c2pa_manifest(body: bytes) -> bool:
-    """True if a caBX chunk body is a JUMBF superbox whose description box is labelled c2pa."""
-    return (len(body) <= C2PA_MAX_SIZE and body[4:8] == b"jumb" and body[12:16] == b"jumd"
-            and b"c2pa" in body[16:40])
+    """True if a caBX chunk body is exactly one well-formed C2PA manifest store."""
+    return c2pa_manifest(body)[0] is not None
 
 
 TEXT_CHUNKS = {"tEXt", "zTXt", "iTXt"}
@@ -95,6 +105,7 @@ FLAG_CRC_ERROR = "crc_error"
 FLAG_BAD_SIGNATURE = "bad_signature"
 FLAG_MALFORMED = "malformed"
 FLAG_PIXEL_BOMB = "pixel_bomb"
+FLAG_THUMBNAIL_TRAILING = "thumbnail_trailing_data"
 # A pixel bomb alone is a warning, not proof of hidden data: fusion counts a structural
 # score from its fire point up to (not including) 1.0 as at least Medium.
 PIXEL_BOMB_SCORE = 0.6
@@ -180,7 +191,9 @@ def validate_png(path: str, artifact_id: Optional[str] = None) -> Dict[str, Any]
                 f"(over {TEXT_CHUNK_WARN_SIZE})")
 
         benign_cap = BENIGN_PRIVATE_CHUNKS.get(chunk_type)
-        c2pa = chunk_type == C2PA_CHUNK and is_c2pa_manifest(chunk_data)
+        c2pa, c2pa_why = c2pa_manifest(chunk_data) if chunk_type == C2PA_CHUNK else (None, "")
+        if c2pa:
+            _check_thumbnails(c2pa, chunk_data, add)
         if chunk_type not in KNOWN_CHUNKS and not c2pa and not (benign_cap is not None and length <= benign_cap):
             # Private / ancillary chunks have a lowercase first letter.
             if benign_cap is not None:
@@ -189,7 +202,8 @@ def validate_png(path: str, artifact_id: Optional[str] = None) -> Dict[str, Any]
                     f"{benign_cap} bytes (at byte {offset})")
             elif chunk_type[:1].islower():
                 add(FLAG_PRIVATE_CHUNK,
-                    f"private/ancillary chunk '{chunk_type}' ({length} bytes) at byte {offset}")
+                    f"private/ancillary chunk '{chunk_type}' ({length} bytes) at byte {offset}"
+                    + (f": not a well-formed C2PA manifest ({c2pa_why})" if c2pa_why else ""))
             else:
                 add(FLAG_UNKNOWN_CHUNK,
                     f"unknown chunk '{chunk_type}' ({length} bytes) at byte {offset}")
@@ -220,6 +234,18 @@ def validate_png(path: str, artifact_id: Optional[str] = None) -> Dict[str, Any]
     if reason:
         add(FLAG_PIXEL_BOMB, f"{PIXEL_BOMB}: {reason}")
     return _result(path, artifact_id, findings)
+
+
+def _check_thumbnails(manifest: dict, body: bytes, add) -> None:
+    """C2PA thumbnails are images too: bytes after their own end marker are hidden data."""
+    for t in manifest["thumbnails"]:
+        blob = body[t["offset"]:t["offset"] + t["size"]]
+        trailing = image_trailing(blob)
+        if trailing:
+            add(FLAG_THUMBNAIL_TRAILING,
+                f"C2PA thumbnail '{t['label']}' ({t['size']:,} bytes) has {trailing:,} bytes after its end marker")
+        elif trailing is None and t["media_type"] in ("image/png", "image/jpeg"):
+            add(FLAG_MALFORMED, f"C2PA thumbnail '{t['label']}' is not a readable {t['media_type']} image")
 
 
 def _result(path: str, artifact_id: Optional[str], findings: List[tuple]) -> Dict[str, Any]:

@@ -17,6 +17,7 @@ dev = ["pytest", "pytest-cov", "pytest-xdist",
        "hypothesis>=6.100",   # property-based and fuzz tests
        "jsonschema>=4.18"]    # contract tests for JSON outputs
 demo = ["scikit-image"]          # sample photos for `netsteg demo` (no download)
+c2pa = ["c2pa-python"]           # optional: verify C2PA (Content Credentials) signatures on the file page
 
 [project.scripts]
 netsteg = "netsteg.cli:main"

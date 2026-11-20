@@ -29,8 +29,9 @@ import numpy as np
 from PIL import Image
 
 from netsteg.detection.pixels import check_file
-from netsteg.detection.structural import (BENIGN_PRIVATE_CHUNKS, C2PA_CHUNK, is_c2pa_manifest, KNOWN_CHUNKS, TEXT_CHUNK_WARN_SIZE,
-                                          TEXT_CHUNKS)
+from netsteg.detection.c2pa_box import image_trailing, signature_status, THUMBNAIL_NOTE_RATIO
+from netsteg.detection.structural import (BENIGN_PRIVATE_CHUNKS, C2PA_CHUNK, c2pa_manifest, KNOWN_CHUNKS,
+                                          TEXT_CHUNK_WARN_SIZE, TEXT_CHUNKS)
 
 PNG_SIG = b"\x89PNG\r\n\x1a\n"
 CRITICAL = {"IHDR", "PLTE", "IDAT", "IEND"}
@@ -157,8 +158,8 @@ def anatomy(data: bytes) -> dict:
             kind, note = "standard", "standard metadata"
         elif ctype in BENIGN_PRIVATE_CHUNKS and length <= BENIGN_PRIVATE_CHUNKS[ctype]:
             kind, note = "vendor", "known vendor chunk (harmless)"
-        elif ctype == C2PA_CHUNK and is_c2pa_manifest(data[off + 8:off + 8 + length]):
-            kind, note = "vendor", "C2PA Content Credentials (signed provenance manifest)"
+        elif ctype == C2PA_CHUNK:
+            kind, note = _c2pa_note(data, data[off + 8:off + 8 + length])
         else:
             kind, note = "suspicious", "non-standard chunk"
         if not crc_ok:
@@ -178,6 +179,51 @@ def anatomy(data: bytes) -> dict:
             merged.append(dict(c))
     return {"ok": True, "size": len(data), "trailing": trailing, "trailing_offset": len(data) - trailing,
             "chunks": merged}
+
+
+def _c2pa_note(data: bytes, body: bytes) -> tuple[str, str]:
+    """Anatomy kind and note for a caBX chunk: C2PA with its signature state, or suspicious."""
+    manifest, why = c2pa_manifest(body)
+    if manifest is None:
+        return "suspicious", f"caBX chunk that is not a well-formed C2PA manifest ({why})"
+    state, detail = signature_status(data)
+    note = f"C2PA Content Credentials (signed provenance manifest); signature {state} ({detail})"
+    thumbs = manifest["thumbnails"]
+    if thumbs:
+        note += "; thumbnail " + ", ".join(f"{t['label']} {size_text(t['size'])}" for t in thumbs)
+        pixels = _idat_bytes(data)
+        big = [t for t in thumbs if t["size"] > THUMBNAIL_NOTE_RATIO * pixels]
+        if big:                          # a note for the analyst only: no flag, no score
+            note += (f"; unusually large: {', '.join(t['label'] for t in big)} is bigger than the image's own "
+                     f"compressed pixel data ({size_text(pixels)})")
+    return "vendor", note
+
+
+def _idat_bytes(data: bytes) -> int:
+    """Total size of the IDAT chunks: the image's compressed pixel data."""
+    total, off = 0, len(PNG_SIG)
+    while off + 12 <= len(data):
+        (length,) = struct.unpack(">I", data[off:off + 4])
+        if data[off + 4:off + 8] == b"IDAT":
+            total += length
+        elif data[off + 4:off + 8] == b"IEND":
+            break
+        off += 12 + length
+    return total
+
+
+def _thumbnail_payloads(data: bytes, start: int, length: int) -> list[dict]:
+    """Bytes after the end marker of each thumbnail in a well-formed C2PA manifest."""
+    body = data[start:start + length]
+    manifest, _ = c2pa_manifest(body)
+    out = []
+    for t in (manifest or {}).get("thumbnails", []):
+        blob = body[t["offset"]:t["offset"] + t["size"]]
+        n = image_trailing(blob) or 0
+        if n:
+            out.append({"source": f"Bytes after C2PA thumbnail '{t['label']}'", "offset": start + t["offset"] + t["size"] - n,
+                        "size": n, "flagged": True, "bytes": blob[-n:]})
+    return out
 
 
 # ---------------------------------------------------------------- pixels
@@ -247,6 +293,8 @@ def payloads(data: bytes, path=None) -> list[dict]:
         out.append({"source": "Bytes after IEND", "offset": a["trailing_offset"], "size": len(blob),
                     "flagged": True, "bytes": blob})
     for c in a.get("chunks", []):
+        if c["type"] == C2PA_CHUNK and c["kind"] == "vendor":
+            out += _thumbnail_payloads(data, c["offset"] + 8, c["length"])
         if c["kind"] != "suspicious" and c["type"] not in TEXT_CHUNKS:
             continue
         if c["type"] in CRITICAL:
