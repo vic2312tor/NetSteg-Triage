@@ -96,6 +96,30 @@ entries, or a chain rebuilt with the key, no longer contain it. The anchor writt
 what makes the log tamper-evident against someone with your account. To verify on another machine, copy the
 key there and pass `--key <file>`; a different key reports "written under a different key".
 
+## Security review findings
+
+Findings of the November 2026 review of NetSteg as hostile-input software, and where each was fixed.
+Every fix has a test that failed before it (most in `tests/adversarial/`).
+
+| Finding | Status | Fixed in |
+|---|---|---|
+| Path traversal: `GET /../other_case/report.csv` read another case | Fixed | #47 |
+| Content-Length on portal requests: `abc` crashed a request, `-1` read without limit | Fixed | #47 |
+| Roles: any signed-in analyst could clear the case or sweep the disk | Fixed (admin only) | #47 |
+| DNS rebinding: another site could talk to the portal through its own host name | Fixed (421 unless the Host is local) | #47 |
+| Sign-in limits: unlimited password and code guessing | Fixed (per-user backoff, five wrong codes end the sign-in) | #47 |
+| CSV injection: a file named `=HYPERLINK(...)` ran as a formula | Fixed; also after leading spaces | #48, #51 |
+| Evidence text: ANSI escapes, control and bidi characters in names fooled the terminal and readers | Fixed; zero-width and invisible characters shown too | #48, #51 |
+| AI prompt injection through evidence text | Fixed (delimited, capped data block; answer shown as text; never feeds scoring) | #48 |
+| Audit chain: plain SHA-256 links could be recomputed after an edit | Fixed (HMAC under a per-install key); entries over 64 KB no longer break the chain | #49, #51 |
+| TCP overlaps with different bytes were counted, not shown | Fixed (caution on the file, report and CSV) | #49 |
+| User store: portal and `netsteg users` overwrote each other; temp file world-readable | Fixed (lock, re-read, 0600 temp file, `os.replace`) | #49 |
+| C2PA: a copied C2PA header could hide a payload in `caBX` | Fixed (strict manifest parse) | #50 |
+| Text chunks: a payload split into many small chunks; zTXt inflated without limit | Fixed (stored total over 8,192 bytes flagged; 8 MB inflate cap) | #50 |
+| IDAT: data after the compressed image was not seen | Fixed (`idat_trailing_data`) | #50 |
+| Gzip bomb in HTTP: an image before the bomb, stacked or transfer gzip codings were not decoded | Fixed (each layer inflated to the cap, the decoded part kept: "decompression stopped at N MB") | #43, #51 |
+| Special files in a folder sweep: a FIFO hung the sweep; symlinks were followed out of the folder | Fixed (regular files only, `O_NONBLOCK`; links only inside the folder; skipped items listed) | #51 |
+
 ## Reporting a vulnerability
 
 Please report security problems privately through GitHub's **Report a vulnerability** button on the
