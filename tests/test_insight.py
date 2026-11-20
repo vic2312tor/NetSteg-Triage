@@ -54,7 +54,7 @@ def test_network_context_groups_flows(tmp_path):
     assert e["outbound"] and e["proto"] == "FTP" and len(e["images"]) == 1
 
 
-def test_limits_evaluation_network_and_case_pages(tmp_path):
+def test_limits_evaluation_network_and_case_pages(tmp_path, results_root):
     from http.server import ThreadingHTTPServer
     s = ScanSession(tmp_path / "s")
     s.scan("a.png", photo(5, 128))

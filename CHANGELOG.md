@@ -11,6 +11,7 @@ shows the same list from `src/netsteg/releases.py`; keep the two in step.
 - Final report, slides and a reproducible results bundle
 - Test harness: parallel runs (`make test`, `make test-fast`), `slow` marker, shared fixtures in `tests/conftest.py`, 44 new tests for Layer 1 edge cases and every `netsteg` subcommand; CI on Python 3.11–3.13 and macOS with the demo extra installed (nothing skipped) and an 85% coverage gate
 - Experiment workers start with forkserver/spawn instead of fork, which could deadlock in a threaded process
+- Measured results: only `netsteg experiment` summaries in `results/*/summary.json` are read (by `type`, or by shape for older runs); any other summary (carving-eval, one-off experiments) is skipped with a logged warning instead of crashing the assistant and the Evaluation page. Tests no longer read the real `results/` folder
 - Structural layer recognises C2PA Content Credentials (`caBX` JUMBF manifests) instead of flagging them; a `caBX` chunk that is not a C2PA manifest is still flagged
 
 ## 0.10.0: Investigation suite, 2026-11-15
