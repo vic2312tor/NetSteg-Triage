@@ -9,6 +9,11 @@ Rebuilds each direction of every TCP connection in a capture:
   first-seen bytes are kept (policy "first"); conflicts are reported, never hidden
   (Ptacek & Newsham, 1998);
 * holes are never filled: data is returned as contiguous runs, with the gaps listed.
+
+Classic pcap record headers are hostile input: a record longer than the snaplen
+(or 256 KB) ends reading with the finding "malformed pcap record (possible
+evasion)", and a capture cut off inside a record header ends it with a note; the
+packets before are kept either way.
 """
 from __future__ import annotations
 
@@ -16,6 +21,8 @@ import socket
 from dataclasses import dataclass, field
 
 import dpkt
+
+from netsteg.extraction.intake import oversized_record, record_cap
 
 SEQ_MOD = 1 << 32
 
@@ -60,12 +67,50 @@ def _addr(ip, port) -> str:
     return f"[{socket.inet_ntop(socket.AF_INET6, ip)}]:{port}"
 
 
-def _iter_packets(path):
+class _CappedPcapReader(dpkt.pcap.Reader):
+    """dpkt's classic-pcap reader with each record's length checked before it is read.
+
+    The loop is dpkt's own (same timestamps, same partial last record); only the
+    two checks are new. It reaches dpkt's private file and header class by their
+    mangled names, so tests/adversarial/test_pcap_records.py guards dpkt upgrades.
+    """
+
+    def __init__(self, fileobj, findings: list | None):
+        super().__init__(fileobj)
+        self._cap = record_cap(self.snaplen)
+        self._findings = findings
+
+    def _note(self, offset: int, note: str) -> None:
+        if self._findings is not None:
+            self._findings.append({"stream_id": None, "protocol": "pcap", "offset": offset, "note": note})
+
+    def __iter__(self):
+        f, ph = self._Reader__f, self._Reader__ph
+        count = 0
+        while True:
+            offset = f.tell()
+            buf = f.read(ph.__hdr_len__)
+            if not buf:
+                break
+            if len(buf) < ph.__hdr_len__:
+                self._note(offset, f"capture cut off inside the header of record {count + 1} "
+                                   f"({len(buf)} of {ph.__hdr_len__} bytes); every whole packet before it was read")
+                break
+            hdr = ph(buf)
+            if hdr.caplen > self._cap:
+                self._note(offset, oversized_record(count + 1, offset, hdr.caplen, self._cap))
+                break
+            count += 1
+            yield (hdr.tv_sec + (hdr.tv_usec / self._divisor), f.read(hdr.caplen))
+
+
+def _iter_packets(path, findings: list | None = None):
     """Yield (timestamp, ip_packet) from pcap or pcapng, whatever the link layer."""
     with open(path, "rb") as f:
         magic = f.read(4)
         f.seek(0)
-        reader = dpkt.pcapng.Reader(f) if magic == b"\x0a\x0d\x0d\x0a" else dpkt.pcap.Reader(f)
+        reader = (dpkt.pcapng.Reader(f) if magic == b"\x0a\x0d\x0d\x0a"
+                  else _CappedPcapReader(f, findings))
         link = reader.datalink()
         for ts, buf in reader:
             try:
@@ -121,11 +166,14 @@ def _assemble(d: Direction) -> None:
         d.runs.append((start, bytes(buf)))
 
 
-def reassemble(path) -> list[Stream]:
-    """Return every TCP connection in the capture, both directions rebuilt."""
+def reassemble(path, findings: list | None = None) -> list[Stream]:
+    """Return every TCP connection in the capture, both directions rebuilt.
+
+    Problems with the capture file itself are appended to ``findings``.
+    """
     conns: dict = {}
     order = []
-    for ts, ip in _iter_packets(path):
+    for ts, ip in _iter_packets(path, findings):
         tcp = ip.data
         a, b = _addr(ip.src, tcp.sport), _addr(ip.dst, tcp.dport)
         key = frozenset((a, b))

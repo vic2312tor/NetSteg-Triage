@@ -64,7 +64,10 @@ def extract_pngs(pcap: str | Path, out_dir: str | Path, pcap_sha256: str | None 
     out = Path(out_dir)
     (out / "artifacts").mkdir(parents=True, exist_ok=True)
     pcap_sha256 = pcap_sha256 or sha256_file(pcap)
-    streams = reassemble(pcap)
+    # Problems with the capture file itself (a hostile record length, a cut-off record);
+    # summary.json lists them under "capture_notes".
+    capture_notes: list[dict] = []
+    streams = reassemble(pcap, capture_notes)
     records, notes = [], []
     bodies = {}   # artifact_id -> bytes, for de-duplication against carved data
 
@@ -185,6 +188,7 @@ def extract_pngs(pcap: str | Path, out_dir: str | Path, pcap_sha256: str | None 
                "carver_confirmed": sum("carver" in r.get("also_found_by", []) for r in records),
                "by_status": {k: sum(r["status"] == k for r in records) for k in ("complete", "truncated", "corrupt")},
                "notes": notes,
+               "capture_notes": capture_notes,
                "created_utc": datetime.now(timezone.utc).isoformat(timespec="seconds")}
     (out / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
     return records

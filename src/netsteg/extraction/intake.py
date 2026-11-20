@@ -40,6 +40,21 @@ PCAP_MAGIC = {
 }
 PCAPNG_MAGIC = b"\x0a\x0d\x0d\x0a"
 LINKTYPES = {0: "NULL", 1: "ETHERNET", 101: "RAW", 113: "LINUX_SLL", 276: "LINUX_SLL2"}
+MAX_RECORD = 256 * 1024            # libpcap's largest snapshot length (MAXIMUM_SNAPLEN)
+RECORD_FINDING = "malformed pcap record (possible evasion)"
+
+
+def record_cap(snaplen: int) -> int:
+    """Longest believable record: the capture's snaplen, or 256 KB if snaplen is 0 or larger.
+
+    A record header is hostile input: its 32-bit length could ask for 4 GB.
+    """
+    return snaplen if 0 < snaplen <= MAX_RECORD else MAX_RECORD
+
+
+def oversized_record(index: int, offset: int, incl: int, cap: int) -> str:
+    return (f"{RECORD_FINDING}: record {index} at byte {offset} claims {incl} bytes, over the cap of "
+            f"{cap} (snaplen, or 256 KB); the capture is not read past it")
 
 
 class IntakeError(Exception):
@@ -83,8 +98,10 @@ def read_capture_info(path: Path) -> CaptureInfo:
         order, resolution = PCAP_MAGIC[head[:4]]
         _, _, _, _, snaplen, linktype = struct.unpack(order + "HHiIII", head[4:24])
         info = CaptureInfo(format="pcap", link_type=LINKTYPES.get(linktype, str(linktype)), snaplen=snaplen)
+        cap = record_cap(snaplen)
         count, first, last = 0, None, None
         while True:
+            offset = f.tell()
             rec = f.read(16)
             if not rec:
                 break
@@ -92,6 +109,9 @@ def read_capture_info(path: Path) -> CaptureInfo:
                 info.truncated_tail = True
                 break
             sec, frac, incl, _orig = struct.unpack(order + "IIII", rec)
+            if incl > cap:
+                info.notes.append(oversized_record(count + 1, offset, incl, cap))
+                break
             body = f.read(incl)
             if len(body) < incl:
                 info.truncated_tail = True
