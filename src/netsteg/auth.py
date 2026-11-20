@@ -21,6 +21,7 @@ substitute for running the tool on a properly secured server.
 """
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import hmac
 import json
@@ -28,10 +29,16 @@ import math
 import os
 import re
 import secrets
+import tempfile
 import threading
 import time
 from datetime import datetime, timezone
 from pathlib import Path
+
+try:
+    import fcntl                       # POSIX: lock users.json across processes
+except ImportError:                    # Windows: the in-process lock only
+    fcntl = None
 
 ITERATIONS = 600_000
 SESSION_HOURS = 8
@@ -49,39 +56,134 @@ def now_iso() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
+class AccountExists(ValueError):
+    """``add(new=True)`` for a name that exists, or ``add(first=True)`` once any account exists."""
+
+
+_STORE_LOCKS: dict[str, threading.Lock] = {}   # users.json path -> lock shared by every UserStore in the process
+_STORE_LOCKS_GUARD = threading.Lock()
+
+
+def _store_lock(path: Path) -> threading.Lock:
+    key = os.path.realpath(path)
+    with _STORE_LOCKS_GUARD:
+        return _STORE_LOCKS.setdefault(key, threading.Lock())
+
+
 class UserStore:
+    """Accounts in ``users.json``, safe with the portal and ``netsteg users`` writing at the same time.
+
+    Every change runs under one lock: a ``threading.Lock`` shared by all stores for that file in this
+    process, plus an ``fcntl`` lock on ``users.json.lock`` across processes (skipped where there is no
+    fcntl, i.e. Windows). Inside it the file is read again, the change is applied to that fresh copy, and
+    the result is written to a 0600 temp file in the same folder, flushed and swapped in with
+    ``os.replace``. So no change is lost, and a crash before the swap leaves the old file whole. Reads
+    reload the file when it changed on disk, so the portal sees accounts added or removed by the CLI.
+    """
+
     def __init__(self, path: str | Path):
         self.path = Path(path)
-        self.users: dict = json.loads(self.path.read_text(encoding="utf-8")) if self.path.exists() else {}
+        self._lock = _store_lock(self.path)
+        self._sig = None
+        self._users: dict = {}
+        self._refresh()
 
-    def _save(self) -> None:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self.path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(self.users, indent=2) + "\n", encoding="utf-8")
-        os.replace(tmp, self.path)
+    # -- reading
+    def _stat(self):
         try:
-            os.chmod(self.path, 0o600)
+            st = os.stat(self.path)
+        except FileNotFoundError:
+            return None
+        return (st.st_ino, st.st_size, st.st_mtime_ns)
+
+    def _load(self) -> dict:
+        try:
+            return json.loads(self.path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return {}
+
+    def _refresh(self) -> None:
+        sig = self._stat()
+        if sig != self._sig:
+            self._users, self._sig = self._load(), sig
+
+    @property
+    def users(self) -> dict:
+        """All accounts, as on disk now (reloaded when the file changed)."""
+        self._refresh()
+        return self._users
+
+    # -- writing
+    @contextlib.contextmanager
+    def _locked(self):
+        with self._lock:
+            if fcntl is None:
+                yield
+                return
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            fd = os.open(f"{self.path}.lock", os.O_RDWR | os.O_CREAT, 0o600)
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX)
+                yield
+            finally:
+                os.close(fd)                       # closing releases the lock
+
+    @contextlib.contextmanager
+    def _change(self):
+        """``with self._change() as users:`` edit ``users`` (fresh from disk); it is saved if it changed.
+        An exception inside leaves the file and this store as they were."""
+        with self._locked():
+            users = self._load()
+            before = json.dumps(users, sort_keys=True)
+            yield users
+            if json.dumps(users, sort_keys=True) != before:
+                self._write(users)
+            self._users, self._sig = users, self._stat()
+
+    def _write(self, users: dict) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(dir=self.path.parent, prefix=f".{self.path.name}.", suffix=".tmp")   # mode 0600
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                f.write(json.dumps(users, indent=2) + "\n")
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(tmp, self.path)
+        except BaseException:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+            raise
+        try:
+            os.chmod(self.path, 0o600)             # mkstemp already made it 0600; keeps it so on odd umasks
         except OSError:
             pass
 
     def __bool__(self) -> bool:
         return bool(self.users)
 
-    def add(self, name: str, password: str, role: str | None = None) -> None:
+    def add(self, name: str, password: str, role: str | None = None, *, new: bool = False, first: bool = False) -> None:
         """Add an account, or reset an existing one's password. ``role=None`` keeps the existing role
-        (a new account becomes an analyst)."""
+        (a new account becomes an analyst). ``new=True`` (sign-up) refuses a name that exists and
+        ``first=True`` (first-run setup) refuses once any account exists, both checked under the lock,
+        so a request racing another writer cannot reset someone's password or add a second admin."""
         if not NAME_RE.match(name):
             raise ValueError("user name: 2-32 letters, digits, dot, dash or underscore")
         if len(password) < MIN_PASSWORD:
             raise ValueError(f"password must be at least {MIN_PASSWORD} characters")
-        keep = self.users.get(name, {})        # resetting a password keeps two-factor settings and role
-        role = role or keep.get("role") or "analyst"
-        if role not in ROLES:
+        if role is not None and role not in ROLES:
             raise ValueError(f"role must be one of: {', '.join(ROLES)}")
         salt = secrets.token_bytes(16)
-        self.users[name] = {**keep, "salt": salt.hex(), "hash": _hash(password, salt), "iterations": ITERATIONS,
-                            "role": role, "created": keep.get("created", now_iso())}
-        self._save()
+        digest = _hash(password, salt)             # slow on purpose: done before taking the lock
+        with self._change() as users:
+            if first and users:
+                raise AccountExists("accounts already exist: sign in instead")
+            if new and name in users:
+                raise AccountExists("that user name is taken")
+            keep = users.get(name, {})             # resetting a password keeps two-factor settings and role
+            users[name] = {**keep, "salt": salt.hex(), "hash": digest, "iterations": ITERATIONS,
+                           "role": role or keep.get("role") or "analyst", "created": keep.get("created", now_iso())}
 
     def role(self, name: str | None) -> str | None:
         u = self.users.get(name or "")
@@ -93,29 +195,28 @@ class UserStore:
     def set_role(self, name: str, role: str) -> None:
         if role not in ROLES:
             raise ValueError(f"role must be one of: {', '.join(ROLES)}")
-        if name not in self.users:
-            raise ValueError(f"no account named {name}")
-        self.users[name]["role"] = role
-        self._save()
+        with self._change() as users:
+            if name not in users:
+                raise ValueError(f"no account named {name}")
+            users[name]["role"] = role
 
     def remove(self, name: str) -> bool:
-        found = self.users.pop(name, None) is not None
-        if found:
-            self._save()
-        return found
+        with self._change() as users:
+            return users.pop(name, None) is not None
 
     def get(self, name: str) -> dict:
-        u = dict(self.users.get(name) or {})
+        raw = self.users.get(name) or {}
+        u = dict(raw)
         for k in ("salt", "hash", "mfa_secret", "mfa_pending", "recovery"):
             u.pop(k, None)
-        u["mfa"] = self.has_mfa(name)
-        u["recovery_left"] = len((self.users.get(name) or {}).get("recovery") or [])
+        u["mfa"] = bool(raw.get("mfa_secret"))
+        u["recovery_left"] = len(raw.get("recovery") or [])
         return u
 
     def touch(self, name: str) -> None:
-        if name in self.users:
-            self.users[name]["last_login"] = now_iso()
-            self._save()
+        with self._change() as users:
+            if name in users:
+                users[name]["last_login"] = now_iso()
 
     def set_password(self, name: str, old: str, new: str) -> None:
         if not self.check(name, old):
@@ -123,8 +224,11 @@ class UserStore:
         if len(new) < MIN_PASSWORD:
             raise ValueError(f"new password must be at least {MIN_PASSWORD} characters")
         salt = secrets.token_bytes(16)
-        self.users[name].update(salt=salt.hex(), hash=_hash(new, salt), iterations=ITERATIONS, password_changed=now_iso())
-        self._save()
+        digest = _hash(new, salt)
+        with self._change() as users:
+            if name not in users:
+                raise ValueError(f"no account named {name}")
+            users[name].update(salt=salt.hex(), hash=digest, iterations=ITERATIONS, password_changed=now_iso())
 
     # -- two-factor
     def has_mfa(self, name: str) -> bool:
@@ -133,66 +237,72 @@ class UserStore:
     def mfa_begin(self, name: str) -> str:
         """Start enrolment: a new secret, kept pending until the user proves their app has it."""
         sec = totp_secret()
-        self.users[name]["mfa_pending"] = sec
-        self._save()
+        with self._change() as users:
+            if name not in users:
+                raise ValueError(f"no account named {name}")
+            users[name]["mfa_pending"] = sec
         return sec
 
     def mfa_pending(self, name: str) -> str | None:
         return (self.users.get(name) or {}).get("mfa_pending")
 
-    def _new_recovery(self, name: str) -> list[str]:
+    @staticmethod
+    def _new_recovery(u: dict) -> list[str]:
         codes = [f"{secrets.token_hex(2)}-{secrets.token_hex(2)}-{secrets.token_hex(2)}" for _ in range(N_RECOVERY)]
-        self.users[name]["recovery"] = [_code_hash(c) for c in codes]
+        u["recovery"] = [_code_hash(c) for c in codes]
         return codes
 
     def mfa_enable(self, name: str, code: str) -> list[str] | None:
         """Confirm enrolment with a code from the app. Returns the recovery codes (shown once)."""
-        u = self.users.get(name) or {}
-        sec = u.get("mfa_pending")
-        step = totp_match(sec, code) if sec else None
-        if step is None:
-            return None
-        u.update(mfa_secret=sec, mfa_since=now_iso(), mfa_last_step=step)
-        u.pop("mfa_pending", None)
-        codes = self._new_recovery(name)
-        self._save()
-        return codes
+        with self._change() as users:
+            u = users.get(name) or {}
+            sec = u.get("mfa_pending")
+            step = totp_match(sec, code) if sec else None
+            if step is None:
+                return None
+            u.update(mfa_secret=sec, mfa_since=now_iso(), mfa_last_step=step)
+            u.pop("mfa_pending", None)
+            return self._new_recovery(u)
 
-    def mfa_check(self, name: str, code: str) -> str | None:
-        """'totp' or 'recovery' if ``code`` is valid (a recovery code is used up), else None."""
-        u = self.users.get(name) or {}
+    @staticmethod
+    def _mfa_use(u: dict, code: str) -> str | None:
+        """Check ``code`` against ``u`` and use it up (TOTP step or recovery code); called under the lock,
+        so the same code cannot be accepted twice by two processes."""
         sec = u.get("mfa_secret")
         if not sec:
             return None
         step = totp_match(sec, code, u.get("mfa_last_step", -1))
         if step is not None:
             u["mfa_last_step"] = step
-            self._save()
             return "totp"
         h = _code_hash(code or "")
         rec = u.get("recovery") or []
         for i, x in enumerate(rec):
             if hmac.compare_digest(x, h):
                 rec.pop(i)
-                self._save()
                 return "recovery"
         return None
 
+    def mfa_check(self, name: str, code: str) -> str | None:
+        """'totp' or 'recovery' if ``code`` is valid (a recovery code is used up), else None."""
+        with self._change() as users:
+            return self._mfa_use(users.get(name) or {}, code)
+
     def mfa_regenerate(self, name: str, code: str) -> list[str] | None:
-        if self.mfa_check(name, code) is None:
-            return None
-        codes = self._new_recovery(name)
-        self._save()
-        return codes
+        with self._change() as users:
+            u = users.get(name) or {}
+            if self._mfa_use(u, code) is None:
+                return None
+            return self._new_recovery(u)
 
     def mfa_disable(self, name: str) -> bool:
-        u = self.users.get(name)
-        if not u or not u.get("mfa_secret"):
-            return False
-        for k in ("mfa_secret", "mfa_pending", "mfa_since", "mfa_last_step", "recovery"):
-            u.pop(k, None)
-        self._save()
-        return True
+        with self._change() as users:
+            u = users.get(name)
+            if not u or not u.get("mfa_secret"):
+                return False
+            for k in ("mfa_secret", "mfa_pending", "mfa_since", "mfa_last_step", "recovery"):
+                u.pop(k, None)
+            return True
 
     def check(self, name: str, password: str) -> bool:
         u = self.users.get(name)

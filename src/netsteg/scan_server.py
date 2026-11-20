@@ -1197,7 +1197,9 @@ def make_handler(session: ScanSession, users=None, sessions=None, allow_signup: 
                 if pw != pw2:
                     return self._login_page("The two passwords do not match.", auth.SETUP_PAGE)
                 try:
-                    users.add(name, pw, role="admin")
+                    users.add(name, pw, role="admin", first=True)     # refused if another setup won the race
+                except auth.AccountExists:
+                    return self._redirect("/login")
                 except ValueError as exc:
                     return self._login_page(str(exc).capitalize() + ".", auth.SETUP_PAGE)
                 return self._start_session(name, "account_created")
@@ -1215,7 +1217,10 @@ def make_handler(session: ScanSession, users=None, sessions=None, allow_signup: 
                     sessions.throttle.fail(*keys)
                     return self._login_page("That user name is taken. Choose another or sign in.", auth.SIGNUP_PAGE)
                 try:
-                    users.add(name, pw, role="analyst")
+                    users.add(name, pw, role="analyst", new=True)     # re-checked under the lock: never resets a password
+                except auth.AccountExists:
+                    sessions.throttle.fail(*keys)
+                    return self._login_page("That user name is taken. Choose another or sign in.", auth.SIGNUP_PAGE)
                 except ValueError as exc:
                     return self._login_page(str(exc).capitalize() + ".", auth.SIGNUP_PAGE)
                 return self._start_session(name, "account_created")

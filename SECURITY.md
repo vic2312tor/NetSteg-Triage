@@ -35,6 +35,13 @@ same browser** while you use it.
 - Passwords are stored as salted PBKDF2-HMAC-SHA256 hashes (600,000 iterations); recovery codes as SHA-256
   hashes. Two-factor sign-in (TOTP) is available under *Manage account*.
 - Sessions live in memory: restarting the portal signs everyone out.
+- `users.json` (mode 0600) is safe to change from the portal and `netsteg users` at the same time: every change
+  takes one lock (a lock inside the process plus an `fcntl` lock on `users.json.lock` across processes; on
+  Windows only the first), re-reads the file, writes a 0600 temp file in the same folder and swaps it in with
+  `os.replace`. No change is lost, a crash mid-write leaves the old file whole, and the running portal sees
+  an account the CLI added or removed without a restart. Sign-up and first-run setup re-check the name under
+  the lock, so a racing request cannot reset an existing account's password or add a second admin. On
+  Windows, run `netsteg users` while the portal is stopped.
 
 ## Browser requirements
 
