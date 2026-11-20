@@ -170,7 +170,8 @@ class TriageReporter:
 
         Every cell is evidence-derived or could be (``netsteg report`` takes any Contract 4
         JSON), so each goes through :func:`netsteg.safe_text.csv_cell`: control and bidi
-        characters are neutralised and a cell starting with = + - @ TAB or CR gets a leading
+        characters are neutralised and a cell starting with = + - @ TAB or CR (even after leading
+        spaces) gets a leading
         apostrophe, so a spreadsheet shows it as text instead of running it as a formula.
         """
         from netsteg.safe_text import csv_cell
@@ -992,7 +993,7 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
       else if ((e.key === 'd' || e.key === 'D') && state.open) setDecision('dismissed');
     });
     document.getElementById('exportBtn').addEventListener('click', function () {
-      function csvCell(x) { x = x == null ? '' : String(x); if (/^[=+\-@\t\r]/.test(x)) x = "'" + x; return /[",\n\r]/.test(x) ? '"' + x.replace(/"/g, '""') + '"' : x; }
+      function csvCell(x) { x = x == null ? '' : String(x); if (/^\s*[=+\-@\t\r]/.test(x)) x = "'" + x; return /[",\n\r]/.test(x) ? '"' + x.replace(/"/g, '""') + '"' : x; }
       var lines = ['rank,artifact_id,sha256,tier,suspicion,protocol,src,dst,decision,note,decided_by,decided_at,overlap_conflicts'];
       DATA.records.forEach(function (r) {
         var p = r.provenance || {}, dc = decisions[r.artifact_id] || {};

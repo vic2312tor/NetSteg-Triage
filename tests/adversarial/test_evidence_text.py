@@ -104,9 +104,10 @@ def test_report_export_csv_button_guards_cells(tmp_path):
     html = (tmp_path / "r.html").read_text(encoding="utf-8")
     start = html.index("function csvCell(")
     fn = html[start:html.index("\n", start)]
-    js = fn + "\nconsole.log(JSON.stringify(" + json.dumps(["=1+2", "+x", "-1", "@x", "\tx", "\rx", "a,b", "ok"]) + ".map(csvCell)));"
+    js = fn + "\nconsole.log(JSON.stringify(" + json.dumps(["=1+2", "+x", "-1", "@x", "\tx", "\rx", "a,b", "ok",
+                                                         "  =1+1", " @x", "a =b"]) + ".map(csvCell)));"
     out = json.loads(subprocess.run([NODE, "-e", js], capture_output=True, text=True, timeout=10, check=True).stdout)
-    assert out == ["'=1+2", "'+x", "'-1", "'@x", "'\tx", "\"'\rx\"", '"a,b"', "ok"]
+    assert out == ["'=1+2", "'+x", "'-1", "'@x", "'\tx", "\"'\rx\"", '"a,b"', "ok", "'  =1+1", "' @x", "a =b"]
 
 
 # --------------------------------------------------------------------------- 2. clean display strings
@@ -320,3 +321,12 @@ def test_invisible_format_characters_are_shown():
     for cp in (0x200B, 0x200C, 0x200D, 0x2060, 0xFEFF, 0x00AD):
         assert clean(f"pay{chr(cp)}pal.png") == f"pay[U+{cp:04X}]pal.png", hex(cp)
     assert clean("\ufeffname", None, multiline=True) == "[U+FEFF]name"
+
+
+def test_formula_after_leading_spaces_gets_the_apostrophe():
+    # Some spreadsheets trim leading spaces before deciding whether a cell is a formula.
+    from netsteg.safe_text import csv_cell
+    assert csv_cell("  =1+1") == "'  =1+1"
+    assert csv_cell(" \u00a0+cmd") == "' \u00a0+cmd"
+    assert csv_cell("\n=1") == "' =1"
+    assert csv_cell("  plain") == "  plain" and csv_cell("a =b") == "a =b"

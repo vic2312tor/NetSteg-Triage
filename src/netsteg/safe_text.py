@@ -18,8 +18,9 @@ Only the displayed copy changes. ``triage.jsonl``, ``artifacts.jsonl`` and the
 per-file JSON export keep the raw value as recovered, for the record.
 
 :func:`csv_cell` adds the OWASP rule for spreadsheet exports: a cell that starts with
-``= + - @``, a tab or a carriage return gets a leading apostrophe, so Excel, LibreOffice
-and Google Sheets show it as text instead of running it as a formula.
+``= + - @``, a tab or a carriage return, even after leading spaces, gets a leading
+apostrophe, so Excel, LibreOffice and Google Sheets show it as text instead of running it
+as a formula.
 """
 from __future__ import annotations
 
@@ -74,7 +75,8 @@ def csv_cell(value, limit: int | None = LIMIT) -> str:
     raw = "" if value is None else str(value)
     # Check the raw value too: a cell that *started* with TAB or CR is a formula risk even
     # though cleaning turned that character into a space.
-    if s.startswith(_FORMULA_START) or raw.startswith(_FORMULA_START):
+    # Leading whitespace too: some spreadsheets trim it before deciding ("  =1+1" runs).
+    if s.lstrip().startswith(_FORMULA_START) or raw.startswith(_FORMULA_START) or raw.lstrip().startswith(_FORMULA_START):
         s = "'" + s
     return s
 
