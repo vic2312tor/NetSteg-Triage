@@ -19,6 +19,7 @@ import json
 import mimetypes
 import os
 import re
+import secrets
 import shutil
 import threading
 import webbrowser
@@ -731,6 +732,16 @@ def static_file(root: Path, raw_path: str) -> Path | None:
     return target
 
 
+def content_security_policy(nonce: str | None) -> str:
+    """Scripts only with this response's nonce; nothing may frame the portal or post it elsewhere.
+    Inline style attributes stay allowed (the pages use many; styles cannot run code). The Downloads page
+    asks GitHub for release tags, hence api.github.com in connect-src."""
+    script = f"'nonce-{nonce}'" if nonce else "'none'"
+    return ("default-src 'self'; script-src " + script + "; style-src 'self' 'unsafe-inline'; "
+            "img-src 'self' data: blob:; connect-src 'self' https://api.github.com; object-src 'none'; "
+            "frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+
+
 def make_handler(session: ScanSession, users=None, sessions=None, allow_signup: bool = True, ai=None):
     """Request handler. With ``users`` (a non-empty UserStore) every page and API
     call needs a signed-in analyst; without it the page is open on this machine."""
@@ -744,12 +755,14 @@ def make_handler(session: ScanSession, users=None, sessions=None, allow_signup: 
     class Handler(BaseHTTPRequestHandler):
         server_version = "NetStegScan/1"
         timeout = REQUEST_TIMEOUT                # socket timeout: a stalled client cannot hold a thread
+        _nonce = None
 
         def log_message(self, fmt, *args):      # keep the terminal quiet
             pass
 
         # -- every request: refuse names other than this computer's own (DNS rebinding)
         def parse_request(self):
+            self._nonce = None
             if not super().parse_request():
                 return False
             if not self._host_ok():
@@ -768,14 +781,24 @@ def make_handler(session: ScanSession, users=None, sessions=None, allow_signup: 
             ok = {f"{n}:{port}" for n in names} | (set(names) if port == 80 else set())
             return len(hosts) == 1 and hosts[0].strip().lower() in ok
 
-        # -- helpers
-        def _send(self, code, body: bytes, ctype: str, headers=None):
-            self.send_response(code)
-            self.send_header("Content-Type", ctype)
-            self.send_header("Content-Length", str(len(body)))
+        # -- every response: security headers (also on errors sent by the base class)
+        def end_headers(self):
+            self.send_header("Content-Security-Policy", content_security_policy(self._nonce))
+            self.send_header("Referrer-Policy", "no-referrer")
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Frame-Options", "DENY")
             self.send_header("X-Content-Type-Options", "nosniff")
+            super().end_headers()
+
+        # -- helpers
+        def _send(self, code, body: bytes, ctype: str, headers=None):
+            if ctype.startswith("text/html"):    # fresh nonce for NetSteg's own inline scripts
+                from netsteg.theme import NONCE_MARK
+                self._nonce = secrets.token_urlsafe(18)
+                body = body.replace(NONCE_MARK.encode(), self._nonce.encode())
+            self.send_response(code)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
             for k, v in (headers or {}).items():
                 self.send_header(k, v)
             self.end_headers()
@@ -932,9 +955,19 @@ def make_handler(session: ScanSession, users=None, sessions=None, allow_signup: 
             return u is not None, u
 
         def _local_origin(self) -> bool:
-            # Refuse requests a web page on another site could make on this machine.
-            origin = self.headers.get("Origin")
-            return origin is None or urlparse(origin).hostname in ("127.0.0.1", "localhost")
+            # Refuse requests a web page on another site (or another port on this machine) could make.
+            # With Referrer-Policy: no-referrer, browsers send "Origin: null" even on the portal's own
+            # POSTs, so "null" is accepted only with Sec-Fetch-Site: same-origin, a header pages cannot
+            # set (a sandboxed iframe on another site also sends "null", but with cross-site).
+            origin, site = self.headers.get("Origin"), self.headers.get("Sec-Fetch-Site")
+            if site is not None and site not in ("same-origin", "none"):
+                return False
+            if origin is None:
+                return True
+            if origin == "null":
+                return site == "same-origin"
+            port = self.server.server_address[1]
+            return origin.lower() in {f"http://{h}:{port}" for h in ("127.0.0.1", "localhost", "[::1]")}
 
         def _login_page(self, error="", page=None, status=None, headers=None):
             import html

@@ -13,7 +13,8 @@ from pathlib import Path
 
 from jinja2 import ChainableUndefined, Environment
 
-from netsteg.theme import APP_MENU, ASSISTANT_WIDGET, MENU_CSS, MENU_JS, THEME_CSS, THEME_HEAD, THEME_SWITCH, USER_MENU, icon, logo
+from netsteg.theme import (APP_MENU, ASSISTANT_WIDGET, MENU_CSS, MENU_JS, THEME_CSS, THEME_HEAD, THEME_SWITCH, USER_MENU, icon,
+                           logo, nonced)
 
 LAYER_INFO = {
     "structural": ("Structural", "Layer 1", "PNG structure: data after IEND, private or oversized chunks, CRC errors"),
@@ -650,7 +651,7 @@ textarea { width:100%; min-height:64px; background:var(--surface-2); color:var(-
 
   <section class="pane" data-pane="detection" hidden>
     {% if upgrades %}<div class="partial"><span>{{ (a.scan_type or '')|capitalize }} scan: {{ notrun|length }} layer(s) did not run, so a clean result
-      here is not a clean bill of health.</span><button class="btn" type="button" onclick="document.getElementById('rescan').click()">Run them now</button></div>{% endif %}
+      here is not a clean bill of health.</span><button class="btn" type="button" data-click="rescan">Run them now</button></div>{% endif %}
     <div class="box">
       <h3><span>Detection layers</span><span>{{ fired }} flagged{% if n_held %} · {{ n_held }} held{% endif %} · {{ ran - fired - n_held }} clean · {{ notrun|length }} not run</span></h3>
       <div class="engines">
@@ -981,7 +982,7 @@ table.trail th { color:var(--muted); font-size:.68rem; letter-spacing:.07em; tex
 """ + _TOPBAR + """
 <main class="wrap">
   <div class="toolbar"><p>A summary of this session for the case file. It records what was found, what was decided, and by whom.</p>
-    <button class="btn" type="button" onclick="window.print()">Print or save as PDF</button></div>
+    <button class="btn" type="button" data-print>Print or save as PDF</button></div>
   <article class="doc">
     <header class="dochead">
       <div class="t">{{ logo|safe }}<div><h1>Steganalysis case report</h1><div class="sub">NetSteg-Triage v{{ version }} · {{ describe }}</div></div></div>
@@ -1382,7 +1383,7 @@ table.act td:first-child { color:var(--muted); white-space:nowrap; width:1%; }
           <h3 style="margin:0 0 .2rem;font-size:.95rem">Your recovery codes</h3>
           <p class="apps">Each code works once, if you lose your phone. Store them somewhere safe (a password manager, or printed). They will not be shown again.</p>
           <div class="codes" id="codes">{% for c in codes %}<code>{{ c }}</code>{% endfor %}</div>
-          <div class="row"><button class="btn" type="button" id="copyCodes">Copy codes</button><button class="btn" type="button" onclick="window.print()">Print</button>
+          <div class="row"><button class="btn" type="button" id="copyCodes">Copy codes</button><button class="btn" type="button" data-print>Print</button>
             <a class="btn" download="netsteg-recovery-codes.txt" id="dlCodes" href="#">Download .txt</a></div>
         {% elif setup %}
           <div class="steps">
@@ -1765,4 +1766,4 @@ def render(template: str, **ctx) -> str:
     ctx.setdefault("user_mfa", False)
     ctx.setdefault("active", "")
     ctx.setdefault("is_admin", True)             # the portal passes False for analysts when accounts exist
-    return _ENV.from_string(template).render(**ctx)
+    return _ENV.from_string(nonced(template)).render(**ctx)

@@ -11,7 +11,8 @@ from jinja2 import Environment, StrictUndefined
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Union
 
-from netsteg.theme import APP_MENU, ASSISTANT_WIDGET, MENU_CSS, MENU_JS, THEME_CSS, THEME_HEAD, THEME_SWITCH, USER_MENU
+from netsteg.theme import (APP_MENU, ASSISTANT_WIDGET, MENU_CSS, MENU_JS, NONCE_ATTR, THEME_CSS, THEME_HEAD, THEME_SWITCH,
+                           USER_MENU, nonced)
 from netsteg.theme import logo as theme_logo
 
 
@@ -226,7 +227,7 @@ class TriageReporter:
         # Autoescape every value from capture metadata and report records; data for the
         # script goes through |tojson, which escapes <, > and & inside <script>.
         env = Environment(autoescape=True, undefined=StrictUndefined)
-        template = env.from_string(_HTML_TEMPLATE)
+        template = env.from_string(nonced(_HTML_TEMPLATE))
         menus = {"app_menu": "", "user_menu": "", "menu_js": ""}
         if upload:      # served by `netsteg scan`: same header menus as the other pages; the user is filled in by script
             from markupsafe import Markup
@@ -243,6 +244,8 @@ class TriageReporter:
                                upload=upload, storage_key="netsteg:" + (pcap_name or title),
                                theme_css=THEME_CSS, theme_head=THEME_HEAD if upload else THEME_HEAD.split("<link")[0],
                                theme_switch=THEME_SWITCH, logo=theme_logo(28), menu_css=MENU_CSS if upload else "", **menus)
+        if not upload:      # opened straight from disk: no server, so no nonce to fill in
+            html = html.replace(NONCE_ATTR, "")
         out.write_text(html, encoding="utf-8")
         return out
 
