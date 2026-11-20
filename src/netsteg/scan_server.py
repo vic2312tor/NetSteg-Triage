@@ -21,6 +21,7 @@ import os
 import re
 import secrets
 import shutil
+import stat
 import threading
 import webbrowser
 from datetime import datetime, timezone
@@ -45,6 +46,40 @@ def _other_size(path) -> tuple[int | None, int | None]:
             return im.size
     except Exception:
         return None, None
+
+
+SWEEP_SKIP_LIST = 200             # skipped items listed in the sweep summary (all are counted)
+_FILE_KINDS = ((stat.S_ISFIFO, "FIFO"), (stat.S_ISSOCK, "socket"), (stat.S_ISCHR, "character device"),
+               (stat.S_ISBLK, "block device"), (stat.S_ISDIR, "folder"))
+
+
+def _kind(mode: int) -> str:
+    return next((name for test, name in _FILE_KINDS if test(mode)), "special file")
+
+
+def _open_regular(path: Path, root: Path):
+    """``(file, stat, None)`` for a regular file the sweep may read, else ``(None, None, reason)``.
+
+    A FIFO, socket or device named ``x.png`` would block ``open()`` forever or never end, so
+    only regular files are opened: checked with ``lstat`` first, opened with ``O_NONBLOCK``
+    (where the OS has it) and ``O_NOFOLLOW``, and checked again on the open descriptor, so a
+    swap between the check and the open is caught too. A symlink is followed only when its
+    target is inside ``root`` (the resolved folder being swept)."""
+    target, st = path, os.lstat(path)
+    if stat.S_ISLNK(st.st_mode):
+        target = path.resolve()
+        if root not in target.parents:
+            return None, None, "symlink to outside the folder"
+        st = os.lstat(target)
+    if not stat.S_ISREG(st.st_mode):
+        return None, None, f"not a regular file ({_kind(st.st_mode)})"
+    flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+    fd = os.open(target, flags)
+    st = os.fstat(fd)
+    if not stat.S_ISREG(st.st_mode):
+        os.close(fd)
+        return None, None, f"not a regular file ({_kind(st.st_mode)})"
+    return os.fdopen(fd, "rb"), st, None
 
 
 def _native_structural(aid: str, source: dict) -> dict:
@@ -597,7 +632,7 @@ class ScanSession:
                             "started": datetime.now(timezone.utc).isoformat(timespec="seconds"),
                             "pngs_found": 0, "scanned": 0, "new": 0, "duplicates": 0, "skipped_small": 0,
                             "errors": 0, "folders": 0, "current": "", "include_system": include_system,
-                            "min_side": min_side}
+                            "min_side": min_side, "skipped_special": 0, "skipped": []}
         threading.Thread(target=self._sweep, args=(root, scan_type, user, include_system, min_side),
                          daemon=True).start()
         return self.sweep_state
@@ -648,21 +683,31 @@ class ScanSession:
                 st["pngs_found"] += 1
                 st["current"] = clean(str(path), None)       # shown on the page: a folder name is evidence too
                 try:
-                    if path.stat().st_size > MAX_BYTES:
+                    fh, fst, why = _open_regular(path, root)
+                    if fh is None:
+                        st["skipped_special"] += 1
+                        if len(st["skipped"]) < SWEEP_SKIP_LIST:
+                            st["skipped"].append({"path": clean(str(path), None), "reason": why})
                         continue
-                    with open(path, "rb") as fh:
+                    with fh:
+                        if fst.st_size > MAX_BYTES:
+                            continue
                         head = fh.read(32)
-                    from netsteg.formats import sniff
-                    if sniff(head) is None:
+                        from netsteg.formats import sniff
+                        if sniff(head) is None:
+                            continue
+                        fh.seek(0)
+                        w, h = png_size(head) if head.startswith(PNG_SIG) else _other_size(fh)
+                        if w is not None and min(w, h) < min_side:
+                            st["skipped_small"] += 1
+                            continue
+                        fh.seek(0)
+                        data = fh.read(MAX_BYTES + 1)
+                    if len(data) > MAX_BYTES:
                         continue
-                    w, h = png_size(head) if head.startswith(PNG_SIG) else _other_size(path)
-                    if w is not None and min(w, h) < min_side:
-                        st["skipped_small"] += 1
-                        continue
-                    data = path.read_bytes()
                     origin = {"protocol": "disk", "src": _short(path.parent), "dst": "-", "discovered_by": "sweep",
                               "source_path": str(path),
-                              "first_seen": datetime.fromtimestamp(path.stat().st_mtime, timezone.utc)
+                              "first_seen": datetime.fromtimestamp(fst.st_mtime, timezone.utc)
                               .isoformat(timespec="seconds")}
                     with self.lock:
                         r = self._add_image(data, path.name, origin, user, scan_type)
@@ -681,7 +726,7 @@ class ScanSession:
                        "finished": datetime.now(timezone.utc).isoformat(timespec="seconds"), **self.counts})
             auth.audit(self.root, user, "sweep_done", folder=str(root), scan_type=scan_type,
                        pngs_found=st["pngs_found"], scanned=st["scanned"], high=self.counts["high"],
-                       cancelled=st["cancelled"])
+                       skipped_special=st["skipped_special"], cancelled=st["cancelled"])
             # Publish completion only after the final audit entry has been persisted.
             st["running"] = False
 

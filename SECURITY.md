@@ -15,7 +15,7 @@ same browser** while you use it.
 | Another site posting forms or API calls (CSRF) | POSTs from another site or another local port are refused (403), using `Origin` and `Sec-Fetch-Site`. Session cookies are `HttpOnly; SameSite=Strict` |
 | Script injected through evidence text (file names, URIs, payloads) | Evidence is HTML-escaped; every response carries a Content-Security-Policy that runs only scripts with that response's nonce, allows connections only to the portal itself (`connect-src 'self'`), and forbids framing (`frame-ancestors 'none'`), `<base>` and posting forms elsewhere |
 | Evidence leaking from pages | `Referrer-Policy: no-referrer`, `Cache-Control: no-store`. No page contacts the internet: the Downloads page lists versions built into this copy, and *Check GitHub for updates* only opens GitHub in a new tab when you click it |
-| Evidence text that fools a person or a program | Every string from evidence (file names, PNG text chunks, e-mail subjects, SMB paths, HTTP headers, folder names) is shown through `netsteg/safe_text.py`: ANSI escapes and other control characters are removed, so a name cannot recolour or clear a terminal; bidirectional controls (U+202A–202E, U+2066–2069, U+200E/200F, U+061C) show as a visible marker such as `[U+202E]`, so `photo[U+202E]gpj.exe` cannot pass as a `.jpg`; names are capped at 255 characters. CSV cells that start with `=`, `+`, `-`, `@`, a tab or a carriage return get a leading apostrophe (OWASP), in `report.csv` and the report's *Export CSV*. The raw value stays in `triage.jsonl`, `artifacts.jsonl`, `audit.jsonl` and the per-file JSON export, for the record |
+| Evidence text that fools a person or a program | Every string from evidence (file names, PNG text chunks, e-mail subjects, SMB paths, HTTP headers, folder names) is shown through `netsteg/safe_text.py`: ANSI escapes and other control characters are removed, so a name cannot recolour or clear a terminal; bidirectional controls (U+202A–202E, U+2066–2069, U+200E/200F, U+061C) show as a visible marker such as `[U+202E]`, so `photo[U+202E]gpj.exe` cannot pass as a `.jpg`, and zero-width or invisible format characters (U+200B–200D, U+2060, U+FEFF, U+00AD) show the same way, so `pay[U+200B]pal.png` cannot pass for `paypal.png`; names are capped at 255 characters. CSV cells that start with `=`, `+`, `-`, `@`, a tab or a carriage return, even after leading spaces, get a leading apostrophe (OWASP), in `report.csv` and the report's *Export CSV*. The raw value stays in `triage.jsonl`, `artifacts.jsonl`, `audit.jsonl` and the per-file JSON export, for the record |
 | Evidence text naming files on disk | No evidence string becomes part of a path: carved files are saved as `A-000001.png` / `U-000001.png`, payload downloads are named after the artifact ID, and the uploaded name is only a label |
 | TCP segments that overlap with different bytes (the receiver may have seen other bytes than were carved) | Reassembly keeps the first copy and counts each conflict; the count and policy are in every file's provenance, `report.csv` (`overlap_conflicts`), and a caution on the file page, the report and the triage notes. Scores are not changed |
 | Reading files outside the case | Static files only from the case's `artifacts/` folder plus its `report.csv` and `triage.jsonl`; `..`, percent-encoding and backslashes in the path are refused |
@@ -95,6 +95,30 @@ into your case notes, a ticket or an e-mail, somewhere **off this computer**, at
 entries, or a chain rebuilt with the key, no longer contain it. The anchor written outside the computer is
 what makes the log tamper-evident against someone with your account. To verify on another machine, copy the
 key there and pass `--key <file>`; a different key reports "written under a different key".
+
+## Security review findings
+
+Findings of the November 2026 review of NetSteg as hostile-input software, and where each was fixed.
+Every fix has a test that failed before it (most in `tests/adversarial/`).
+
+| Finding | Status | Fixed in |
+|---|---|---|
+| Path traversal: `GET /../other_case/report.csv` read another case | Fixed | #47 |
+| Content-Length on portal requests: `abc` crashed a request, `-1` read without limit | Fixed | #47 |
+| Roles: any signed-in analyst could clear the case or sweep the disk | Fixed (admin only) | #47 |
+| DNS rebinding: another site could talk to the portal through its own host name | Fixed (421 unless the Host is local) | #47 |
+| Sign-in limits: unlimited password and code guessing | Fixed (per-user backoff, five wrong codes end the sign-in) | #47 |
+| CSV injection: a file named `=HYPERLINK(...)` ran as a formula | Fixed; also after leading spaces | #48, #51 |
+| Evidence text: ANSI escapes, control and bidi characters in names fooled the terminal and readers | Fixed; zero-width and invisible characters shown too | #48, #51 |
+| AI prompt injection through evidence text | Fixed (delimited, capped data block; answer shown as text; never feeds scoring) | #48 |
+| Audit chain: plain SHA-256 links could be recomputed after an edit | Fixed (HMAC under a per-install key); entries over 64 KB no longer break the chain | #49, #51 |
+| TCP overlaps with different bytes were counted, not shown | Fixed (caution on the file, report and CSV) | #49 |
+| User store: portal and `netsteg users` overwrote each other; temp file world-readable | Fixed (lock, re-read, 0600 temp file, `os.replace`) | #49 |
+| C2PA: a copied C2PA header could hide a payload in `caBX` | Fixed (strict manifest parse) | #50 |
+| Text chunks: a payload split into many small chunks; zTXt inflated without limit | Fixed (stored total over 8,192 bytes flagged; 8 MB inflate cap) | #50 |
+| IDAT: data after the compressed image was not seen | Fixed (`idat_trailing_data`) | #50 |
+| Gzip bomb in HTTP: an image before the bomb, stacked or transfer gzip codings were not decoded | Fixed (each layer inflated to the cap, the decoded part kept: "decompression stopped at N MB") | #43, #51 |
+| Special files in a folder sweep: a FIFO hung the sweep; symlinks were followed out of the folder | Fixed (regular files only, `O_NONBLOCK`; links only inside the folder; skipped items listed) | #51 |
 
 ## Reporting a vulnerability
 

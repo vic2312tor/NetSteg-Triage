@@ -42,3 +42,28 @@ patch = ["subprocess"]        # measure the budgeted child processes of tests/ad
 [tool.coverage.report]
 skip_covered = true
 show_missing = true
+
+# Lint (CI job "lint", reported but never failing the build; `make lint` locally).
+# Bug-finding rules only: no formatting or style rules, which would rewrite the history.
+[tool.ruff]
+target-version = "py311"
+extend-exclude = ["docs", "lab", "results", "demo_run", "htmlcov"]
+
+[tool.ruff.lint]
+select = ["E9", "F", "B"]       # syntax errors, pyflakes, bugbear
+ignore = [
+  "B905",                       # zip() without strict=: our zips pair lists of one length by construction
+  "B007",                       # unused loop variable: names kept for readability
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["B023"]            # closures defined and called inside the same loop iteration
+
+[tool.bandit]
+exclude_dirs = ["tests"]
+skips = [
+  "B608",                       # "SQL injection": NetSteg has no SQL; these are HTML template strings
+  "B704",                       # Markup(): only on templates NetSteg itself writes, never evidence
+  "B311",                       # random: seeded variants for tests and the demo, not secrets
+  "B404", "B603", "B607",       # subprocess: `git` with fixed arguments (Downloads page)
+]

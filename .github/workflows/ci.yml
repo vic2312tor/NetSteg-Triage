@@ -40,3 +40,20 @@ jobs:
           echo '```' >> "$GITHUB_STEP_SUMMARY"
           coverage report --skip-covered | tail -25 >> "$GITHUB_STEP_SUMMARY"
           echo '```' >> "$GITHUB_STEP_SUMMARY"
+
+  lint:
+    # Reported, never failing the build: findings show in the job log and summary.
+    name: lint (ruff, bandit)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install "ruff==0.17.6" "bandit[toml]==1.9.4"
+      - name: ruff (pyflakes, bugbear, syntax errors)
+        run: ruff check --output-format=github . || echo "::warning::ruff reported findings"
+      - name: bandit (security, src/)
+        run: bandit -c pyproject.toml -r src || echo "::warning::bandit reported findings"

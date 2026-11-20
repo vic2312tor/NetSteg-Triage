@@ -14,7 +14,7 @@ from netsteg.extraction.intake import sha256_file
 from netsteg.extraction.png import is_png
 from netsteg.extraction.provenance import match_manifest, score_against_manifest
 from netsteg.extraction.smb import extract_smb
-from netsteg.extraction.smtp import MailPart, extract_smtp
+from netsteg.extraction.smtp import extract_smtp
 from netsteg.extraction.tcp import OVERLAP_POLICY, reassemble
 
 __all__ = ["extract_pngs", "extract_http_pngs", "carve_only",

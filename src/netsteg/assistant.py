@@ -183,7 +183,7 @@ class Assistant:
 
     def explain(self, a):
         ctx = self.s.file_context(a, forensics=False)
-        v, t = ctx["verdict"], ctx["t"]
+        v = ctx["verdict"]
         name = Path(str(a.get("filename") or a["artifact_id"])).name
         lines = [f"**{name}** ({a['artifact_id']}) is **{TIER.get(v['tier'], 'Low')}** at {v['suspicion']:.2f}"
                  f"{', rank #' + str(v['rank']) if v.get('rank') else ''}.", f"**{v['headline']}** {v['summary']}"]
@@ -309,7 +309,7 @@ class Assistant:
                      f"- Clean images flagged: **{f['clean_flagged'] * 100:.1f}%** (High {f['clean_high'] * 100:.1f}%)",
                      f"- Detected at 1% false alarms: **{f['dr_at_fpr'] * 100:.1f}%** (95% CI {f['ci']['dr_at_fpr'][0] * 100:.0f}–{f['ci']['dr_at_fpr'][1] * 100:.0f}%); "
                      f"best single layer {best[0]} {best[1]['dr_at_fpr'] * 100:.1f}%",
-                     f"- LSB replacement 0.1/0.2/0.4 bpp: " + "/".join(f"{tech.get(('lsb_replacement', b), 0) * 100:.0f}%" for b in (0.1, 0.2, 0.4))
+                     "- LSB replacement 0.1/0.2/0.4 bpp: " + "/".join(f"{tech.get(('lsb_replacement', b), 0) * 100:.0f}%" for b in (0.1, 0.2, 0.4))
                      + "; LSB matching: " + "/".join(f"{tech.get(('lsb_matching', b), 0) * 100:.0f}%" for b in (0.1, 0.2, 0.4)),
                      f"- Ranked review (1:100): top 10% holds **{r['prevalence'][0]['found_in_top_10pct'] * 100:.0f}%** of hidden images"]
             return "\n".join(lines), [("Evaluation", "/evaluation")], ["What is LSB matching?", "What is rule 2b?"]

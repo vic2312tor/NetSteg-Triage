@@ -6,7 +6,8 @@ request bodies (POST/PUT uploads, the direction data leaves the network in):
 
 * Content-Length bodies are read to their stated length;
 * chunked transfer coding is removed (RFC 9112, section 7.1);
-* gzip / deflate content coding is reversed;
+* gzip / deflate content coding is reversed, stacked codings ("gzip, gzip") and a
+  gzip transfer coding included, last applied first (at most four);
 * several responses on one keep-alive connection are split correctly and paired
   with their requests in order.
 
@@ -21,14 +22,14 @@ use. Anything else stops parsing that stream and is recorded as the finding
 "malformed HTTP framing (possible evasion)" (the signature carver still reads the
 stream's bytes); every parsing loop must move forward or stop.
 
-Content coding is hostile too: a gzip or deflate body may expand to at most 100
-times its size (1 MB minimum, 64 MB maximum). A body that would expand further is
-kept as received, marked corrupt, and recorded as "decompression bomb (possible
-evasion)"; the expansion is counted in small steps and never held in memory.
+Content coding is hostile too: each layer of a gzip or deflate body may expand to at
+most 100 times the received body's size (1 MB minimum, 64 MB maximum), inflated 64 KB
+at a time. A body that would expand further keeps what decoded up to that cap (so an
+image placed before the bomb is still recovered), is marked corrupt with "decompression
+stopped at N MB", and is recorded as "decompression bomb (possible evasion)".
 """
 from __future__ import annotations
 
-import gzip
 import re
 import zlib
 from dataclasses import dataclass
@@ -42,6 +43,7 @@ BOMB_FINDING = "decompression bomb (possible evasion)"
 MAX_RATIO = 100                        # decoded bytes allowed per compressed byte ...
 MIN_DECODED = 1024 * 1024              # ... but always at least 1 MB, and never over MAX_LENGTH
 _STEP = 64 * 1024
+MAX_CODINGS = 4                        # stacked codings ("gzip, gzip") reversed at most
 _DECIMAL = re.compile(r"[0-9]{1,19}")   # RFC 9110 8.6: 1*DIGIT (ASCII only; no sign, "_" or spaces)
 _HEX = re.compile(rb"[0-9A-Fa-f]{1,16}")  # RFC 9112 7.1: 1*HEXDIG (no "0x", sign or "_")
 
@@ -186,65 +188,92 @@ def _decode_limit(compressed: int) -> int:
     return min(MAX_LENGTH, max(MIN_DECODED, MAX_RATIO * compressed))
 
 
-def _inflates_past(body: bytes, wbits: int, limit: int) -> bool:
-    """True if ``body`` decompresses to more than ``limit`` bytes (every gzip member counted).
+class _Damaged(Exception):
+    """A coded body that stops decoding part-way; carries what decoded before the damage."""
 
-    Output is counted 64 KB at a time and thrown away, so a bomb never takes memory.
-    Damaged data ends the count; the real decode then reports the damage.
+    def __init__(self, message: str, partial: bytes):
+        super().__init__(message)
+        self.partial = partial
+
+
+def _inflate(data: bytes, wbits: int, limit: int) -> tuple[bytes, bool]:
+    """Inflate ``data`` (gzip: every member) into at most ``limit`` bytes, 64 KB at a time.
+
+    Returns (output, stopped); ``stopped`` means more output was coming when the cap was
+    reached, so the rest was never produced. Damage raises _Damaged with the output so far.
     """
-    total, data = 0, body
-    try:
-        while data:
-            d = zlib.decompressobj(wbits)
-            pending = data
+    out, total = [], 0
+    while True:
+        d = zlib.decompressobj(wbits)
+        pending = data
+        try:
             while True:
-                out = d.decompress(pending, _STEP)
-                total += len(out)
-                if total > limit:
-                    return True
-                if d.eof or (not out and len(d.unconsumed_tail) >= len(pending)):
+                chunk = d.decompress(pending, min(_STEP, limit - total + 1))
+                if total + len(chunk) > limit:
+                    out.append(chunk[:limit - total])
+                    return b"".join(out), True
+                out.append(chunk)
+                total += len(chunk)
+                if d.eof or (not chunk and len(d.unconsumed_tail) >= len(pending)):
                     break                    # end of stream, or no forward progress
                 pending = d.unconsumed_tail
-            if not (d.eof and wbits > 16):
-                break                        # only gzip has further members
-            data = d.unused_data
-    except zlib.error:
-        return False
-    return False
+        except zlib.error as exc:
+            raise _Damaged(str(exc), b"".join(out)) from None
+        if not d.eof:
+            raise _Damaged("compressed data ends before the end-of-stream marker", b"".join(out))
+        rest = d.unused_data
+        if wbits <= 16 or not rest:
+            return b"".join(out), False      # only gzip has further members
+        if not rest.startswith(b"\x1f\x8b"):
+            raise _Damaged("data after the last gzip member is not gzip", b"".join(out))
+        data = rest
 
 
-def _decode(body: bytes, coding: str | None) -> tuple[bytes, str | None]:
-    """Reverse content coding. Returns (decoded, error_or_None).
-
-    A decompression bomb is returned as received, with an error starting BOMB_FINDING.
-    """
-    if not coding or coding.lower() in ("identity", ""):
-        return body, None
-    c = coding.lower()
-    limit = _decode_limit(len(body))
-    over = (_inflates_past(body, 16 + zlib.MAX_WBITS, limit) if c in ("gzip", "x-gzip")
-            else c == "deflate" and (_inflates_past(body, zlib.MAX_WBITS, limit)
-                                     or _inflates_past(body, -zlib.MAX_WBITS, limit)))
-    if over:
-        return body, (f"{BOMB_FINDING}: {coding} body of {len(body)} bytes expands past {limit} bytes "
-                      f"(limit {MAX_RATIO}x its size, 1 MB minimum, 64 MB maximum); kept as received")
+def _decode_one(body: bytes, coding: str, limit: int) -> tuple[bytes, bool]:
+    if coding in ("gzip", "x-gzip"):
+        return _inflate(body, 16 + zlib.MAX_WBITS, limit)
     try:
-        if c in ("gzip", "x-gzip"):
-            return gzip.decompress(body), None
-        if c == "deflate":
-            try:
-                return zlib.decompress(body), None
-            except zlib.error:
-                return zlib.decompress(body, -zlib.MAX_WBITS), None   # raw deflate
-    except (OSError, EOFError, zlib.error) as exc:
-        # keep whatever decompresses before the damage
-        d = zlib.decompressobj(16 + zlib.MAX_WBITS if c in ("gzip", "x-gzip") else zlib.MAX_WBITS)
+        return _inflate(body, zlib.MAX_WBITS, limit)
+    except _Damaged as zlib_exc:
+        if zlib_exc.partial:
+            raise
+        return _inflate(body, -zlib.MAX_WBITS, limit)     # raw deflate, without the zlib wrapper
+
+
+def _codings(content: str | None, transfer: str | None = None) -> list[str]:
+    """Codings in the order they were applied: content codings, then transfer codings but chunked."""
+    out = [c.strip().lower() for c in (content or "").split(",")]
+    out += [c.strip().lower() for c in (transfer or "").split(",") if c.strip().lower() != "chunked"]
+    return [c for c in out if c and c != "identity"]
+
+
+def _decode(body: bytes, coding: str | None, transfer: str | None = None) -> tuple[bytes, str | None]:
+    """Reverse content coding (and any transfer coding other than chunked), last applied first.
+
+    Returns (decoded, error_or_None). Each layer is inflated to at most the body's limit; a body
+    that reaches it keeps what decoded so far, with an error starting BOMB_FINDING.
+    """
+    codings = _codings(coding, transfer)
+    if not codings:
+        return body, None
+    label = ", ".join(codings)
+    if len(codings) > MAX_CODINGS:
+        return body, f"too many content codings ({len(codings)}: {label}); kept as received"
+    unknown = [c for c in codings if c not in ("gzip", "x-gzip", "deflate")]
+    if unknown:
+        return body, f"unsupported content coding {', '.join(unknown)}"
+    limit = _decode_limit(len(body))
+    data = body
+    for c in reversed(codings):
         try:
-            partial = d.decompress(body, limit)
-        except zlib.error:
-            partial = b""
-        return partial, f"{coding} decode failed: {exc}"
-    return body, f"unsupported content coding {coding}"
+            data, stopped = _decode_one(data, c, limit)
+        except _Damaged as exc:
+            return exc.partial, f"{label} decode failed: {exc}"
+        if stopped:
+            return data, (f"{BOMB_FINDING}: {label} body of {len(body)} bytes expands past {limit} bytes "
+                          f"(limit {MAX_RATIO}x its size, 1 MB minimum, 64 MB maximum); "
+                          f"decompression stopped at {limit / 2**20:g} MB, the part before kept")
+    return data, None
 
 
 def extract_http(stream: Stream, findings: list | None = None) -> list[HttpObject]:
@@ -297,7 +326,7 @@ def extract_http(stream: Stream, findings: list | None = None) -> list[HttpObjec
         except FramingError as exc:
             _report(findings, stream, "s2c", start, str(exc))
             break
-        body, err = _decode(raw, ce)
+        body, err = _decode(raw, ce, te)
         if err and err.startswith(BOMB_FINDING):
             _report(findings, stream, "s2c", start, err[len(BOMB_FINDING) + 2:], BOMB_FINDING)
         status = "complete"
@@ -364,7 +393,7 @@ def extract_http_uploads(stream: Stream, findings: list | None = None) -> list[H
             if framing:
                 break
             continue
-        body, err = _decode(raw, ce)
+        body, err = _decode(raw, ce, te)
         if err and err.startswith(BOMB_FINDING):
             _report(findings, stream, "c2s", start, err[len(BOMB_FINDING) + 2:], BOMB_FINDING)
         status, note = "complete", ""
