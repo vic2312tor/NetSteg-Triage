@@ -1,9 +1,12 @@
 """Shared fixtures for the NetSteg test suite.
 
 * ``photo_png(seed)``: a small photo-like PNG (gradient plus sensor noise), no downloads.
+* ``results_root``: the only folder searched for measured results (keeps tests off your real runs).
 * ``serve(handler)``: start a scan-portal handler on a free localhost port; closed after the test.
 * ``small_capture``: a five-protocol demo capture of 10 synthetic photos (4 with hidden data)
   and its ground-truth CSV, built once per test session. No scikit-image needed.
+
+``--update-golden`` (``make golden``) rewrites the frozen scores in tests/golden; see the ``update_golden`` fixture.
 
 Tests marked ``slow`` (model training, the full demo) are skipped by ``pytest -m "not slow"``.
 """
@@ -16,6 +19,18 @@ from http.server import ThreadingHTTPServer
 import numpy as np
 import pytest
 from PIL import Image
+
+
+def pytest_addoption(parser):
+    parser.addoption("--update-golden", action="store_true",
+                     help="rewrite the frozen values in tests/golden instead of comparing with them "
+                          "(the only time a test writes into the repository; review the diff before committing)")
+
+
+@pytest.fixture
+def update_golden(request) -> bool:
+    """True when the run was started with ``--update-golden`` (``make golden``)."""
+    return request.config.getoption("--update-golden")
 
 
 def make_photo_png(seed: int, n: int = 96, mode: str = "RGB") -> bytes:
@@ -31,6 +46,22 @@ def make_photo_png(seed: int, n: int = 96, mode: str = "RGB") -> bytes:
 @pytest.fixture
 def photo_png():
     return make_photo_png
+
+
+@pytest.fixture
+def results_root(tmp_path, monkeypatch):
+    """An empty folder that is the only place measured results are looked for.
+
+    The assistant and the Evaluation page read ``results/*/summary.json`` from the project
+    folder, the working directory and the session's parent. On a developer's machine the
+    project folder holds real experiment runs, so a test that reads it passes or fails
+    depending on the machine. This turns off the project folder and moves the working
+    directory here; keep the session under ``tmp_path`` too. Write summaries to
+    ``results_root / "results" / <name> / "summary.json"``.
+    """
+    monkeypatch.setattr("netsteg.releases.source_root", lambda: None)
+    monkeypatch.chdir(tmp_path)
+    return tmp_path
 
 
 @pytest.fixture

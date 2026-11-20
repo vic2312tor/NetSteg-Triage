@@ -6,6 +6,8 @@ venv/
 *.egg-info/
 .pytest_cache/
 .coverage
+coverage.json
+coverage.xml
 htmlcov/
 .ipynb_checkpoints/
 

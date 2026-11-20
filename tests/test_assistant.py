@@ -41,10 +41,29 @@ def test_answers_are_grounded(tmp_path):
     assert A.ask("did anything leave the network")["intent"] == "network"
     assert A.ask("how do I add MFA?")["intent"] == "howto"
     assert "Rule 2b" in A.ask("what is rule 2b")["answer"]
-    assert "0.8%" in A.ask("how accurate is it?")["answer"]
     assert A.ask("is the audit log intact?")["intent"] == "audit"
     u = A.ask("purple elephants")
     assert u["intent"] == "unknown" and u["suggest"]
+
+
+def test_accuracy_without_measured_results_quotes_the_built_in_figures(tmp_path, results_root):
+    # results_root is empty: no summary in the project, the working folder or beside the session.
+    assert "0.8%" in Assistant(session(tmp_path)).ask("how accurate is it?")["answer"]
+
+
+def test_accuracy_quotes_the_newest_measured_run(tmp_path, results_root):
+    run = results_root / "results" / "planted"
+    run.mkdir(parents=True)
+    run.joinpath("summary.json").write_text(json.dumps({
+        "name": "planted", "date": "2026-11-17", "n": {"images": 1234},
+        "fusion": {"after": {"clean_flagged": 0.123, "clean_high": 0.045, "dr_at_fpr": 0.678,
+                             "ci": {"dr_at_fpr": [0.6, 0.7]}}},
+        "layers": {"spa": {"dr_at_fpr": 0.7}, "rs": {"dr_at_fpr": 0.6}},
+        "by_technique": [{"method": "lsb_replacement", "bpp": 0.2, "flagged": 0.99}],
+        "prevalence": [{"found_in_top_10pct": 0.74}]}))
+    answer = Assistant(session(tmp_path)).ask("how accurate is it?")["answer"]
+    assert "**planted**" in answer and "1,234 test images" in answer
+    assert "12.3%" in answer and "67.8%" in answer and "spa" in answer
 
 
 def test_empty_session_and_api(tmp_path):

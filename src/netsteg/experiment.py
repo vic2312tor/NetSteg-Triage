@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
 import shutil
 import time
@@ -42,6 +43,7 @@ METHOD_LABEL = {"lsb_replacement": "LSB replacement", "lsb_matching": "LSB match
 LAYERS = ("structural", "chi_square", "rs", "spa", "ml")
 
 _ML = None
+_log_skip = logging.getLogger(__name__)
 
 
 def _log(msg: str) -> None:
@@ -345,7 +347,7 @@ def run_experiment(covers: str | Path, out: str | Path, *, name: str = "experime
                                         "thresholds": {k: v["threshold"] for k, v in op_source["layers"].items()}}
     timings["metrics"] = time.time() - t0
     res.update({
-        "name": name, "version": __version__, "date": time.strftime("%Y-%m-%d"), "seed": seed, "target_fpr": fpr,
+        "type": EXPERIMENT_TYPE, "name": name, "version": __version__, "date": time.strftime("%Y-%m-%d"), "seed": seed, "target_fpr": fpr,
         "covers_source": str(covers), "test_source": str(test_covers) if test_covers else None, "mismatch": bool(test_covers),
         "calib_source": str(calib_covers) if calib_covers else None,
         "train_covers_sha256": hashlib.sha256(",".join(sorted(c["cover_id"] for c in roles["train"])).encode()).hexdigest(),
@@ -441,8 +443,32 @@ def _plot(r: dict, path: Path) -> None:
     plt.close(fig)
 
 
+EXPERIMENT_TYPE = "netsteg-experiment"
+
+
+def is_experiment_summary(r) -> bool:
+    """True for a summary written by ``netsteg experiment``, judged by its ``type`` or, for
+    runs saved before ``type`` existed, by the fields the Evaluation page and assistant read.
+
+    ``results/`` also holds other tools' summaries (``carving-eval``, one-off experiments),
+    which have none of these fields and must not reach those readers.
+    """
+    if not isinstance(r, dict):
+        return False
+    if "type" in r:
+        return r["type"] == EXPERIMENT_TYPE
+    fusion = r.get("fusion")
+    return (isinstance(r.get("name"), str) and isinstance(r.get("n"), dict) and "images" in r["n"]
+            and isinstance(fusion, dict) and isinstance(fusion.get("after"), dict)
+            and isinstance(r.get("layers"), dict) and isinstance(r.get("by_technique"), list)
+            and isinstance(r.get("prevalence"), list))
+
+
 def find_results(*roots) -> list[dict]:
-    """Every experiment summary under ``results/`` of the given roots, newest first."""
+    """Every experiment summary under ``results/`` of the given roots, newest first.
+
+    Other JSON summaries found there are skipped with a logged warning.
+    """
     seen, out = set(), []
     for root in roots:
         if not root:
@@ -453,8 +479,12 @@ def find_results(*roots) -> list[dict]:
             seen.add(p.resolve())
             try:
                 r = json.loads(p.read_text(encoding="utf-8"))
-                r["_path"] = str(p.parent)
-                out.append(r)
-            except (OSError, json.JSONDecodeError):
+            except (OSError, json.JSONDecodeError, UnicodeDecodeError) as exc:
+                _log_skip.warning("skipped %s: not readable JSON (%s)", p, exc)
                 continue
+            if not is_experiment_summary(r):
+                _log_skip.warning("skipped %s: not a netsteg experiment summary", p)
+                continue
+            r["_path"] = str(p.parent)
+            out.append(r)
     return sorted(out, key=lambda r: r.get("date", ""), reverse=True)
