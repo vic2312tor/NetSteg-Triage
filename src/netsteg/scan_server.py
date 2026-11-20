@@ -31,6 +31,9 @@ from urllib.parse import unquote, urlparse
 MAX_BYTES = 200 * 1024 * 1024
 SMALL_BODY = 64 * 1024            # every POST except /api/scan (forms and JSON)
 REQUEST_TIMEOUT = 30              # seconds a client may stall mid-request before its thread is freed
+# Changing the case or reading the disk: administrators only once accounts exist.
+ADMIN_ONLY = {"/api/reset": "clear the case", "/api/sweep": "sweep folders on this computer",
+              "/api/sweep/cancel": "stop a folder sweep"}
 PNG_SIG = b"\x89PNG\r\n\x1a\n"
 SWEEP_SUFFIXES = (".png", ".jpg", ".jpeg", ".bmp", ".gif", ".tif", ".tiff", ".webp")
 
@@ -810,6 +813,9 @@ def make_handler(session: ScanSession, users=None, sessions=None, allow_signup: 
                 return None
             return data
 
+        def _is_admin(self, user) -> bool:
+            return not login_required() or users.is_admin(user)
+
         def _json(self, code, obj, headers=None):
             self._send(code, json.dumps(obj).encode(), "application/json", headers)
 
@@ -848,7 +854,7 @@ def make_handler(session: ScanSession, users=None, sessions=None, allow_signup: 
                          "grouped": " ".join(enrol[i:i + 4] for i in range(0, len(enrol), 4))}
             body = wp.render(wp.ACCOUNT, active="account", user=user, can_setup=False, me=users.get(user), user_mfa=users.has_mfa(user),
                              msg=msg, err=err, codes=codes, setup=setup, activity=mine, version=__version__,
-                             describe=session.describe(), n_users=len(users.users))
+                             describe=session.describe(), n_users=len(users.users), is_admin=self._is_admin(user))
             return self._send(status, body.encode(), "text/html; charset=utf-8")
 
         def _account_post(self, path, body):
@@ -961,6 +967,7 @@ def make_handler(session: ScanSession, users=None, sessions=None, allow_signup: 
                                   f"Files scanned: {len(session.artifacts)}", f"Sign-in: {'on' if login_required() else 'off'}"
                                   + (", sign-up allowed" if login_required() and allow_signup else "")])
                 return self._send(200, wp.render(wp.SUPPORT, active="support", user=user if ok else None,
+                                                 is_admin=bool(ok and self._is_admin(user)),
                                                  user_mfa=bool(ok and user and users is not None and users.has_mfa(user)),
                                                  can_setup=users is not None and not login_required(),
                                                  repo=wp.REPO_URL, sysinfo=info, version=__version__,
@@ -976,6 +983,8 @@ def make_handler(session: ScanSession, users=None, sessions=None, allow_signup: 
                 return self._json(200, {"ai": ai.info() if ai is not None else None})
             if path == "/api/state":
                 return self._json(200, {"user": user, "login": login_required(), "can_setup": users is not None,
+                                        "role": users.role(user) if login_required() else None,
+                                        "admin": self._is_admin(user),
                                         "mfa": bool(users is not None and user and users.has_mfa(user)),
                                         "scan_types": session.available_types(),
                                         "home": str(Path.home()), "sweep": session.sweep_state,
@@ -984,7 +993,8 @@ def make_handler(session: ScanSession, users=None, sessions=None, allow_signup: 
                 return self._json(200, {**session.sweep_state, "counts": session.counts})
             from netsteg import web_pages as wp
             page_ctx = {"user": user, "can_setup": users is not None and not login_required(),
-                        "user_mfa": bool(users is not None and user and users.has_mfa(user))}
+                        "user_mfa": bool(users is not None and user and users.has_mfa(user)),
+                        "is_admin": self._is_admin(user)}
             html_type = "text/html; charset=utf-8"
             if path in ("/", "/index.html"):
                 return self._send(200, wp.render(wp.HOME, active="home", home=str(Path.home()),
@@ -1180,6 +1190,10 @@ def make_handler(session: ScanSession, users=None, sessions=None, allow_signup: 
             ok, user = self._user()
             if not ok:
                 return self._json(401, {"error": "sign in first"})
+            if path in ADMIN_ONLY and not self._is_admin(user):
+                auth.audit(session.root, user, "denied", request=path, role=users.role(user))
+                return self._json(403, {"error": f"Only an administrator can {ADMIN_ONLY[path]}. An administrator can "
+                                                 f"give you the role with: netsteg users role {user} admin"})
             if path == "/api/assistant":
                 from netsteg.assistant import Assistant
                 try:

@@ -6,6 +6,7 @@
   Sessions live in memory and expire after ``SESSION_HOURS`` or on sign-out, so a
   restart signs everyone out.
 * Repeated wrong passwords from one address are slowed down.
+* Roles: "admin" (the first account) and "analyst". Only an admin may clear the case or sweep folders.
 * Optional two-factor sign-in (TOTP, RFC 6238) with any authenticator app, plus
   single-use recovery codes stored only as SHA-256 hashes.
 * Every sign-in, scan, reset and decision is appended to ``audit.jsonl`` with the
@@ -31,6 +32,7 @@ ITERATIONS = 600_000
 SESSION_HOURS = 8
 MIN_PASSWORD = 8
 NAME_RE = re.compile(r"^[A-Za-z0-9._-]{2,32}$")
+ROLES = ("admin", "analyst")
 
 
 def _hash(password: str, salt: bytes, iterations: int = ITERATIONS) -> str:
@@ -59,15 +61,35 @@ class UserStore:
     def __bool__(self) -> bool:
         return bool(self.users)
 
-    def add(self, name: str, password: str, role: str = "analyst") -> None:
+    def add(self, name: str, password: str, role: str | None = None) -> None:
+        """Add an account, or reset an existing one's password. ``role=None`` keeps the existing role
+        (a new account becomes an analyst)."""
         if not NAME_RE.match(name):
             raise ValueError("user name: 2-32 letters, digits, dot, dash or underscore")
         if len(password) < MIN_PASSWORD:
             raise ValueError(f"password must be at least {MIN_PASSWORD} characters")
+        keep = self.users.get(name, {})        # resetting a password keeps two-factor settings and role
+        role = role or keep.get("role") or "analyst"
+        if role not in ROLES:
+            raise ValueError(f"role must be one of: {', '.join(ROLES)}")
         salt = secrets.token_bytes(16)
-        keep = self.users.get(name, {})        # resetting a password keeps two-factor settings
         self.users[name] = {**keep, "salt": salt.hex(), "hash": _hash(password, salt), "iterations": ITERATIONS,
                             "role": role, "created": keep.get("created", now_iso())}
+        self._save()
+
+    def role(self, name: str | None) -> str | None:
+        u = self.users.get(name or "")
+        return None if u is None else u.get("role", "analyst")
+
+    def is_admin(self, name: str | None) -> bool:
+        return self.role(name) == "admin"
+
+    def set_role(self, name: str, role: str) -> None:
+        if role not in ROLES:
+            raise ValueError(f"role must be one of: {', '.join(ROLES)}")
+        if name not in self.users:
+            raise ValueError(f"no account named {name}")
+        self.users[name]["role"] = role
         self._save()
 
     def remove(self, name: str) -> bool:

@@ -16,6 +16,7 @@ Usage:
     netsteg demo [--work demo_run] [--covers DIR] [--fresh]   (end-to-end demo, no download)
     netsteg scan [--model M --thresholds T] [--port 8765]     (drop in your own PNGs/captures)
     netsteg users add|remove|list|reset-mfa [name]            (accounts for netsteg scan)
+    netsteg users role NAME admin|analyst                       (only admins may clear the case or sweep folders)
 """
 import argparse
 import json
@@ -195,7 +196,7 @@ def _carving_eval(args) -> int:
 def _users(args) -> int:
     from pathlib import Path
 
-    from netsteg.auth import UserStore
+    from netsteg.auth import ROLES, UserStore
     store = UserStore(Path(args.work) / "users.json")
     if args.action == "list":
         if not store.users:
@@ -213,6 +214,14 @@ def _users(args) -> int:
     if args.action == "remove":
         print(f"Removed {args.name}." if store.remove(args.name) else f"No account named {args.name}.")
         return 0
+    if args.action == "role":
+        if args.role_value not in ROLES:
+            raise ValueError("give the role: netsteg users role NAME admin|analyst")
+        store.set_role(args.name, args.role_value)
+        print(f"{args.name} is now an {args.role_value}."
+              + ("" if any(u.get("role") == "admin" for u in store.users.values())
+                 else " Warning: no administrator is left, so nobody can clear the case or sweep folders."))
+        return 0
     if args.password_stdin:
         pw = sys.stdin.readline().rstrip("\n")
     else:
@@ -221,7 +230,8 @@ def _users(args) -> int:
         if getpass.getpass("Again: ") != pw:
             raise ValueError("passwords do not match")
     existed = args.name in store.users
-    store.add(args.name, pw, args.role)
+    # --role given: use it. Otherwise keep an existing account's role; the very first account is the administrator.
+    store.add(args.name, pw, args.role or (None if existed else "admin" if not store.users else "analyst"))
     print(f"{'Updated' if existed else 'Added'} {args.name}. Sign-in is now required for netsteg scan --work {args.work}.")
     return 0
 
@@ -386,11 +396,14 @@ def main(argv=None) -> int:
     sc.set_defaults(func=_scan)
 
     us = sub.add_parser("users", help="manage analyst accounts for `netsteg scan` (sign-in is required once one exists)")
-    us.add_argument("action", choices=("add", "remove", "list", "reset-mfa"),
-                    help="reset-mfa: turn off two-factor sign-in for someone who lost their phone and recovery codes")
+    us.add_argument("action", choices=("add", "remove", "list", "reset-mfa", "role"),
+                    help="reset-mfa: turn off two-factor sign-in for someone who lost their phone and recovery codes; "
+                         "role NAME admin|analyst: only admins may clear the case or sweep folders")
     us.add_argument("name", nargs="?")
+    us.add_argument("role_value", nargs="?", metavar="ROLE", help="for `role`: admin or analyst")
     us.add_argument("--work", default="scan_session", help="scan folder holding users.json (default scan_session)")
-    us.add_argument("--role", default="analyst")
+    us.add_argument("--role", choices=("admin", "analyst"), default=None,
+                    help="for `add`: default keeps an existing account's role; the first account is the admin")
     us.add_argument("--password-stdin", action="store_true", help="read the password from standard input (scripts)")
     us.set_defaults(func=_users)
 

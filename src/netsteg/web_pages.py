@@ -97,7 +97,7 @@ _FOOTER = """
   <div class="fwrap">
     <div class="fbrand">{{ logo|safe }}<b>NETSTEG</b>
       <p>Find the hidden payload before it finds you. Layered steganalysis of images and network captures, run entirely on this computer.</p></div>
-    <div class="fcol"><h4>Product</h4><a href="/">Scan a file</a><a href="/?tab=search">Search by hash</a><a href="/?tab=folder">Sweep a folder</a><a href="/dashboard">All results</a><a href="/network">Network view</a><a href="/case">Case report</a><a href="/evaluation">Evaluation</a><a href="/downloads">Download and versions</a></div>
+    <div class="fcol"><h4>Product</h4><a href="/">Scan a file</a><a href="/?tab=search">Search by hash</a>{% if is_admin %}<a href="/?tab=folder">Sweep a folder</a>{% endif %}<a href="/dashboard">All results</a><a href="/network">Network view</a><a href="/case">Case report</a><a href="/evaluation">Evaluation</a><a href="/downloads">Download and versions</a></div>
     <div class="fcol"><h4>Help</h4><a href="/support">Support</a><a href="/support#start">Getting started</a><a href="/support#faq">FAQ</a><a href="{{ repo }}/issues/new" target="_blank" rel="noopener">Report a problem</a></div>
     <div class="fcol"><h4>Project</h4><a href="{{ repo }}" target="_blank" rel="noopener">Source on GitHub</a><span>M.S. Cybersecurity Capstone</span><span>Group 6 · Fall 2026</span></div>
   </div>
@@ -201,7 +201,7 @@ HOME = """<!DOCTYPE html>
   <div class="tabs" role="tablist">
     <button role="tab" data-tab="file" class="on">FILE</button>
     <button role="tab" data-tab="search">SEARCH</button>
-    <button role="tab" data-tab="folder">FOLDER</button>
+    {% if is_admin %}<button role="tab" data-tab="folder">FOLDER</button>{% endif %}
   </div>
 
   <section class="panel" data-panel="file">
@@ -230,7 +230,7 @@ HOME = """<!DOCTYPE html>
     <p class="note">Search everything already scanned in this session. An exact hash opens that file's report.</p>
   </section>
 
-  <section class="panel" data-panel="folder" hidden>
+{% if is_admin %}  <section class="panel" data-panel="folder" hidden>
     <div class="folder">
       <input id="folderPath" value="{{ home }}" spellcheck="false" aria-label="Folder">
       <button class="btn primary" id="sweepGo" type="button">Sweep folder</button>
@@ -239,7 +239,7 @@ HOME = """<!DOCTYPE html>
     <div class="status" id="sweepStatus"></div>
     <p class="note">Scans every image (PNG, JPEG, BMP, GIF, TIFF, WebP) under the folder with the selected scan type, in the background. Hidden, system
        and app folders and images under 64×64 are skipped unless included.</p>
-  </section>
+  </section>{% endif %}
   </div>
 
   <p class="note">Files are analysed <b>on this computer only</b> and are never uploaded anywhere. Each scan is copied
@@ -359,7 +359,8 @@ HOME = """<!DOCTYPE html>
       } else location.href = '/dashboard';
     });
   }
-  document.getElementById('sweepGo').addEventListener('click', function () {
+  var go = document.getElementById('sweepGo');     // only administrators get the Folder tab
+  if (go) go.addEventListener('click', function () {
     fetch('/api/sweep', { method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ path: document.getElementById('folderPath').value, scan_type: type,
                              include_system: document.getElementById('sweepSys').checked }) })
@@ -1763,4 +1764,5 @@ def render(template: str, **ctx) -> str:
     ctx.setdefault("can_setup", False)
     ctx.setdefault("user_mfa", False)
     ctx.setdefault("active", "")
+    ctx.setdefault("is_admin", True)             # the portal passes False for analysts when accounts exist
     return _ENV.from_string(template).render(**ctx)
