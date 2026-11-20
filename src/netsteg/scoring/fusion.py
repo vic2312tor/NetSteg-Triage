@@ -14,7 +14,9 @@ not a black box:
 
 1. **Structural evidence is decisive.** A payload after IEND or an oversized text
    chunk is near-certain hidden data, so a structural hit sets suspicion to at
-   least ``STRUCTURAL_FLOOR`` (0.90) on its own.
+   least ``STRUCTURAL_FLOOR`` (0.90) on its own. A structural *warning* (score
+   at or above the fire point but below 1.0, today only a pixel bomb) sets it to at
+   least the Medium tier (rule 1b).
 2. **Only a layer that fired can escalate an image.** The layers that fired
    (score >= ``FIRE_THRESHOLD``) combine by noisy-OR of weighted scores:
    ``1 - product(1 - weight_l * score_l)``. One strong layer is enough, and two
@@ -152,6 +154,12 @@ def fuse(detections, artifacts=None, *, weights=None, fire_threshold=FIRE_THRESH
         # Rule 1: structural evidence is decisive.
         if scores.get("structural", 0.0) >= 1.0:
             suspicion = max(suspicion, structural_floor)
+            if "structural" not in fired:
+                fired = sorted([*fired, "structural"])
+        # Rule 1b: a structural warning (score from the fire point up to 1.0, e.g. a pixel
+        # bomb) is not proof of hidden data, but is never left Low.
+        elif scores.get("structural", 0.0) >= fire_threshold:
+            suspicion = max(suspicion, tier_medium)
             if "structural" not in fired:
                 fired = sorted([*fired, "structural"])
 

@@ -172,7 +172,10 @@ class ScanSession:
             else:
                 raise ValueError("not a PNG or a pcap/pcapng capture (JPEG and other formats are not analysed)")
             self.render()
-            return f"{msg} ({_t.time() - t0:.1f} s)"
+            bomb = data.startswith(PNG_SIG) and any(
+                d["artifact_id"] == r["artifact_id"] and "pixel_bomb" in (d.get("flags") or [])
+                for d in self.detections)
+            return f"{msg} ({_t.time() - t0:.1f} s)" + ("; PNG pixel bomb (possible evasion)" if bomb else "")
 
     def _scan_pcap(self, name: str, data: bytes, user: str | None = None, scan_type: str = "standard") -> str:
         from netsteg.extraction.artifacts import extract_pngs
@@ -325,6 +328,8 @@ class ScanSession:
 
         if a["sha256"] in self._limits:
             return self._limits[a["sha256"]]
+        from netsteg.detection.pixels import check_file
+        check_file(a["path"])                     # embedding into a pixel bomb would decode it
         cover = Path(a["path"]).read_bytes()
         groups = ("classical", "ml") if self.ml is not None else ("classical",)
         w, h = a.get("width") or 0, a.get("height") or 0

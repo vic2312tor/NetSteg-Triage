@@ -22,6 +22,12 @@ Design choices worth knowing:
   (100 for 1%). With fewer, the file records a warning.
 * **The model is a small JSON file**, readable and safe to load, like the
   calibration file. The team signs off ``target_fpr`` (thresholds H1-H5).
+* **Large images have their own section.** An image over a million pixels is judged
+  on 512x512 tiles by two statistics, the median tile and how far the strongest
+  stands out (``detection.tiles``). When the calibration run holds such clean
+  images, ``tiled_layers`` records a threshold for each statistic, at a quarter of
+  ``target_fpr`` each (two statistics, two corroborating layers); otherwise the
+  built-in ``TILE_THRESHOLDS`` apply.
 """
 from __future__ import annotations
 
@@ -76,11 +82,41 @@ def rescale(score: float, threshold: float, fire_threshold: float = 0.5) -> floa
     return min(1.0, fire_threshold + (1 - fire_threshold) * (score - t) / max(1e-9, 1 - t))
 
 
+def fit_tiled(clean_tile_stats: dict[str, list[tuple[float, float]]], target_fpr: float = 0.01) -> dict:
+    """Thresholds for the tile median and outlier of each layer, from clean large images."""
+    q = 1.0 - target_fpr / 4
+    out = {}
+    for layer, pairs in sorted(clean_tile_stats.items()):
+        if layer not in RESCALED_LAYERS or not pairs:
+            continue
+        med, outl = (np.asarray(x, dtype=float) for x in zip(*pairs))
+        out[layer] = {"median": round(float(np.quantile(med, q, method="higher")), 6),
+                      "outlier": round(float(np.quantile(outl, q, method="higher")), 6),
+                      "n_clean": int(med.size)}
+    return out
+
+
 def apply(detections, model: dict, fire_threshold: float = 0.5) -> list[dict]:
-    """Return detections with rescaled ``score``; the original goes into ``raw_score``."""
+    """Return detections with rescaled ``score``; the original goes into ``raw_score``.
+
+    A tiled record (large image) is rescored from its tile statistics with the
+    model's ``tiled_layers`` thresholds when it has them, else left as it is.
+    """
+    from netsteg.detection.tiles import tile_score
+
     layers = model.get("layers", {})
+    tiled = model.get("tiled_layers", {})
     out = []
     for d in detections:
+        if "tile_median" in d:
+            spec = tiled.get(d.get("layer"))
+            if spec is None:
+                out.append(d)
+            else:
+                out.append({**d, "raw_score": d.get("score"), "tile_thresholds": spec,
+                            "tile_calibration": "operating-points file",
+                            "score": tile_score(d["tile_median"], d["tile_outlier"], spec)})
+            continue
         spec = layers.get(d.get("layer"))
         if spec is None:
             out.append(d)
@@ -92,10 +128,10 @@ def apply(detections, model: dict, fire_threshold: float = 0.5) -> list[dict]:
 
 
 def clean_scores_from(detections, labels: dict[str, int]) -> dict[str, list[float]]:
-    """Group raw layer scores of clean images (label 0) by layer."""
+    """Group raw layer scores of clean images (label 0) by layer (whole-image records only)."""
     out: dict[str, list[float]] = {}
     for d in detections:
-        if labels.get(d.get("artifact_id")) == 0:
+        if labels.get(d.get("artifact_id")) == 0 and "tile_median" not in d:
             out.setdefault(d["layer"], []).append(float(d.get("score") or 0.0))
     return out
 
@@ -121,7 +157,24 @@ def fit_from_run(run_dir: str | Path, manifest: str | Path, target_fpr: float = 
             labels[rec["artifact_id"]] = row["label"]
     detections = [json.loads(x) for x in (run / "detections.jsonl").read_text(encoding="utf-8").splitlines()
                   if x.strip()]
-    model = fit(clean_scores_from(detections, labels), target_fpr)
+    tile_stats: dict[str, list[tuple[float, float]]] = {}
+    for d in detections:
+        if labels.get(d.get("artifact_id")) == 0 and "tile_median" in d:
+            tile_stats.setdefault(d["layer"], []).append((d["tile_median"], d["tile_outlier"]))
+    whole = clean_scores_from(detections, labels)
+    if any(whole.values()):
+        model = fit(whole, target_fpr)
+    else:                                         # only large images: tile thresholds alone
+        model = {"type": TYPE, "version": VERSION, "target_fpr": target_fpr, "layers": {}, "warnings": [],
+                 "fitted_on": {"date": datetime.now(timezone.utc).strftime("%Y-%m-%d")}}
+    if tile_stats:
+        model["tiled_layers"] = fit_tiled(tile_stats, target_fpr)
+        n = max(v["n_clean"] for v in model["tiled_layers"].values())
+        if n < round(4 / target_fpr):
+            model["warnings"].append(f"tiled layers: {n} clean large images cannot resolve "
+                                     f"{target_fpr / 4:.2%} per statistic (need {round(4 / target_fpr)})")
+    if not model["layers"] and not model.get("tiled_layers"):
+        raise ValueError("no clean-image scores for any rescaled layer")
     model["fitted_on"].update({"run": str(run_dir), "manifest": str(manifest),
                                "split": split or "all", "clean_images": sum(v == 0 for v in labels.values())})
     return model

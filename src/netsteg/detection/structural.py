@@ -94,6 +94,10 @@ FLAG_LARGE_TEXT_CHUNK = "large_text_chunk"
 FLAG_CRC_ERROR = "crc_error"
 FLAG_BAD_SIGNATURE = "bad_signature"
 FLAG_MALFORMED = "malformed"
+FLAG_PIXEL_BOMB = "pixel_bomb"
+# A pixel bomb alone is a warning, not proof of hidden data: fusion counts a structural
+# score from its fire point up to (not including) 1.0 as at least Medium.
+PIXEL_BOMB_SCORE = 0.6
 
 
 def _crc(chunk_type: bytes, chunk_data: bytes) -> int:
@@ -210,6 +214,11 @@ def validate_png(path: str, artifact_id: Optional[str] = None) -> Dict[str, Any]
     if not seen_iend:
         add(FLAG_MALFORMED, "no IEND chunk found (file may be truncated)")
 
+    # 4. Pixel bomb: far more pixels than the file can honestly hold (read from IHDR only).
+    from netsteg.detection.pixels import FINDING as PIXEL_BOMB, pixel_bomb
+    reason = pixel_bomb(data[:26], len(data))
+    if reason:
+        add(FLAG_PIXEL_BOMB, f"{PIXEL_BOMB}: {reason}")
     return _result(path, artifact_id, findings)
 
 
@@ -231,7 +240,7 @@ def _result(path: str, artifact_id: Optional[str], findings: List[tuple]) -> Dic
 
     if findings:
         explanation = "; ".join(detail for _flag, detail in findings)
-        score = 1.0
+        score = PIXEL_BOMB_SCORE if unique_flags == [FLAG_PIXEL_BOMB] else 1.0
     else:
         explanation = "no structural anomalies found"
         score = 0.0

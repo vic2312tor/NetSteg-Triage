@@ -137,12 +137,55 @@ def build(a: dict, triage: dict, detections: dict, thresholds: dict | None = Non
                              "body": f"{expl}. Checksums that do not match mean chunks were changed after the file was "
                                      "written: possible tampering, or a damaged transfer."})
             techniques.append("Manual tampering with the file structure")
+        if "pixel_bomb" in flags:
+            m = re.search(r"PNG pixel bomb \(possible evasion\): (.*?)(?:;|$)", expl)
+            findings.append({"layer": "structural", "strength": "moderate", "title": "Far more pixels than the file holds",
+                             "body": f"{m.group(1) if m else expl}. A PNG this large and this compressible is mostly flat "
+                                     "colour; that can hide a payload in one small region, and it costs far more to "
+                                     "decode than the file is worth, so it is ranked at least Medium on its own."})
+            techniques.append("Oversized, mostly flat image (pixel bomb), possibly hiding data in one region")
         if not flags:
             findings.append({"layer": "structural", "strength": "none", "title": "File structure is normal",
                              "body": "Signature, chunk order and checksums are valid, nothing follows IEND and every "
                                      "chunk is standard or a known harmless one."})
     else:
         findings.append({"layer": "structural", "strength": "not-run", "title": "Structural check not run", "body": ""})
+
+    # ---------------------------------------------------------------- tiles (images over 1 MP)
+    tiled = next((d for d in detections.values() if d and d.get("tiles")), None)
+    if tiled is not None:
+        tiles = tiled["tiles"]
+        size = f"{tiles[0]['w']}×{tiles[0]['h']}"
+        energy = [t for t in tiles if t["why"] in ("energy", "all")]
+        rand = [t for t in tiles if t["why"] == "random"]
+        where = lambda ts: ", ".join(f"({t['x']}, {t['y']})" for t in ts)       # noqa: E731
+        judged = []
+        for k in ("rs", "spa", "chi_square", "ml"):
+            d = detections.get(k)
+            if d and "tile_median" in d:
+                spec = d.get("tile_thresholds") or {}
+                why = ("the strongest tile stands out" if "tile_outlier" in (d.get("flags") or []) else
+                       "the median tile is high" if "tile_median" in (d.get("flags") or []) else "neither passed")
+                judged.append(f"{LAYER_NAMES.get(k, k)}: median {d['tile_median']:.3f} (fires above "
+                              f"{spec.get('median', 1):.3f}), strongest at ({d['tile']['x']}, {d['tile']['y']}) "
+                              f"{d['tile_outlier']:.3f} above it (fires above {spec.get('outlier', 1):.3f}): {why}")
+        findings.append({"layer": "tiles", "strength": "info",
+                         "title": f"Pixels analysed in {len(tiles)} tiles of {size}",
+                         "body": f"This {w}×{h} image is over a million pixels, so the pixel layers ran on {len(tiles)} "
+                                 f"{size} tiles (never resized). "
+                                 + (f"Highest texture: {where(energy)}. " if energy and rand else
+                                    f"Every tile: {where(energy)}. ")
+                                 + (f"Chosen at random (seeded by the file's SHA-256): {where(rand)}. " if rand else "")
+                                 + "Each layer fires when its median tile is high (data across the image) or its "
+                                   "strongest tile stands well above the median (data in one region). "
+                                 + " ".join(j + "." for j in judged)})
+        caveats.append("On large camera photos the pixel layers are tuned to flag few clean images (3% of honest RAISE "
+                       "photos in testing), which leaves them weak: in testing they caught 13% of payloads confined to one 512×512 region and 7% "
+                       "of 0.2 bpp payloads spread over the image. A Low result on a large photo rules out little.")
+        if rand:
+            caveats.append(f"Only {len(tiles)} tiles of this large image were analysed; a payload confined to a flat "
+                           "region outside them could be missed.")
+        samples = tiles[0]["w"] * tiles[0]["h"] * channels   # estimates below are for one tile
 
     # ---------------------------------------------------------------- RS and SPA
     rs, spa = detections.get("rs"), detections.get("spa")
@@ -218,7 +261,7 @@ def build(a: dict, triage: dict, detections: dict, thresholds: dict | None = Non
     for layer in stat_fired:
         d = detections.get(layer, {})
         raw = float(d.get("score") or 0.0)
-        thr = thresholds.get(layer)
+        thr = None if "tile_median" in d else thresholds.get(layer)      # tiled scores are already scaled
         s = rescale(raw, thr, FIRE_THRESHOLD) if thr is not None else raw
         term = min(1.0, weights.get(layer, 0.5) * s)
         product *= 1.0 - term
@@ -231,8 +274,11 @@ def build(a: dict, triage: dict, detections: dict, thresholds: dict | None = Non
     else:
         formula = None
         rule = "Rule 3: no pixel layer fired, so the score only orders this image within the Low tier."
-    if "structural" in fired:
+    st_score = float((st or {}).get("score") or 0.0)
+    if "structural" in fired and st_score >= 1.0:
         rule = (f"Rule 1: a structural finding is decisive, so suspicion is at least {STRUCTURAL_FLOOR:.2f}. " + rule)
+    elif "structural" in fired:
+        rule = (f"Rule 1b: a structural warning is never left Low, so suspicion is at least {TIER_MEDIUM:.2f}. " + rule)
 
     # ---------------------------------------------------------------- headline
     if tier == "high":
