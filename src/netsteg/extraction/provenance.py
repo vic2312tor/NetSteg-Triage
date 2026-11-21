@@ -148,6 +148,15 @@ def score_against_manifest(records: list[dict], manifest: str | Path,
 # ---- TCP overlap conflicts (Ptacek & Newsham, 1998)
 OVERLAP_CAUTION = ("parts of this stream arrived twice with different contents; "
                    "the recovered file may differ from what the receiver got")
+OTHER_COPY_INVALID = "the other version of these bytes is not a valid image"
+
+
+def overlap_caution(artifact: dict) -> str | None:
+    """The overlap caution for an artifact (None without conflicts), saying so when the
+    "last copy wins" version of its bytes is not a valid image (so no alternate was made)."""
+    if (artifact.get("stream_conflicts") or 0) <= 0:
+        return None
+    return OVERLAP_CAUTION + ("; " + OTHER_COPY_INVALID if artifact.get("other_copy_invalid") else "")
 
 
 def stream_integrity(artifact: dict) -> dict:
@@ -174,4 +183,4 @@ def overlap_note(artifact_id: str, artifact: dict) -> str | None:
     if n <= 0:
         return None
     return (f"{artifact_id}: {n} overlapping TCP segment{'s' if n != 1 else ''} disagreed "
-            f"({artifact.get('overlap_policy') or 'first'} copy kept); {OVERLAP_CAUTION}")
+            f"({artifact.get('overlap_policy') or 'first'} copy kept); {overlap_caution(artifact)}")

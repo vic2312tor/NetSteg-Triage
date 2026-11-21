@@ -16,6 +16,10 @@ from netsteg import __version__
 REPO = "vic2312tor/NetSteg-Triage"
 
 RELEASES = [
+    {"version": "1.0.2", "tag": "v1.0.2", "date": "2026-11-21", "status": "released", "name": "Overlaps and filters",
+     "highlights": ["TCP overlaps: the \"last copy wins\" version of an image is recovered too, when it is a valid image",
+                    "Files one byte apart are always analysed separately (test)",
+                    "netsteg filters: opt-in check of PNG row filter bytes (not scored; off by default, see docs)"]},
     {"version": "1.0.1", "tag": "v1.0.1", "date": "2026-11-20", "status": "released", "name": "Speed and alpha",
      "highlights": ["netsteg bench: time per detection stage and per capture (results/bench-<version>.json)",
                     "Identical copies in one run are analysed once; each keeps its own record and provenance",

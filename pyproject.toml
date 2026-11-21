@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "netsteg-triage"
-version = "1.0.1"
+version = "1.0.2"
 description = "PCAP carving and layered steganalysis to rank PNG evidence for forensic triage"
 license = "MIT"
 license-files = ["LICENSE"]

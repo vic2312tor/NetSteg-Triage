@@ -589,7 +589,9 @@ textarea { width:100%; min-height:64px; background:var(--surface-2); color:var(-
     </div>
   </section>
   {% if a.alpha_note %}<div class="overlap-caution" role="note" id="alphaNote"><b>Note:</b> {{ a.alpha_note }}</div>{% endif %}
-  {% if (a.stream_conflicts or 0) > 0 %}<div class="overlap-caution" role="note" id="overlapCaution"><b>Caution:</b> {{ overlap_caution }}.
+  {% if a.alternate_of %}<div class="overlap-caution" role="note" id="alternateNote"><b>Note:</b> alternate reassembly of
+    {{ a.alternate_of }}: the last copy of conflicting TCP overlaps kept, as a receiver that keeps later copies would see it.</div>{% endif %}
+  {% if (a.stream_conflicts or 0) > 0 %}<div class="overlap-caution" role="note" id="overlapCaution"><b>Caution:</b> {{ overlap_caution }}{% if a.other_copy_invalid %}; {{ other_copy_invalid }}{% endif %}.
     {{ a.stream_conflicts }} overlapping TCP segment{{ 's' if a.stream_conflicts != 1 else '' }} disagreed ({{ a.overlap_policy or 'first' }} copy kept).
     The score below is for the bytes recovered.</div>{% endif %}
 
@@ -1778,6 +1780,7 @@ def render(template: str, **ctx) -> str:
     ctx.setdefault("active", "")
     ctx.setdefault("is_admin", True)             # the portal passes False for analysts when accounts exist
     ctx.setdefault("audit_head", None)           # newest audit link, shown in the footer as an external anchor
-    from netsteg.extraction.provenance import OVERLAP_CAUTION
+    from netsteg.extraction.provenance import OTHER_COPY_INVALID, OVERLAP_CAUTION
     ctx.setdefault("overlap_caution", OVERLAP_CAUTION)
+    ctx.setdefault("other_copy_invalid", OTHER_COPY_INVALID)
     return _ENV.from_string(nonced(template)).render(**ctx)

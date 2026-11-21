@@ -10,6 +10,10 @@ Rebuilds each direction of every TCP connection in a capture:
   hidden (Ptacek & Newsham, 1998): each artifact carries ``stream_conflicts`` and
   ``overlap_policy``, and the report and portal show a caution when the count is above 0,
   because the receiver may have kept the other copy;
+* when a direction has conflicts, a second "last copy wins" version of its data is kept
+  too (``last_runs``, same offsets and gaps as ``runs``) with the byte ranges that
+  disagreed (``conflict_ranges``), so the carver can recover what a receiver that keeps
+  the later copy got;
 * holes are never filled: data is returned as contiguous runs, with the gaps listed.
 
 Classic pcap record headers are hostile input: a record longer than the snaplen
@@ -21,6 +25,7 @@ same way; a file that is neither format is a note, not a crash.
 """
 from __future__ import annotations
 
+import bisect
 import socket
 from dataclasses import dataclass, field
 
@@ -44,6 +49,9 @@ class Direction:
     gaps: list = field(default_factory=list)      # [(offset, length)] missing bytes
     conflicts: int = 0
     duplicates: int = 0
+    conflict_ranges: list = field(default_factory=list)  # [(offset, length)] where overlapping copies disagreed
+    last_runs: list = field(default_factory=list)        # like runs, but the LAST copy of each byte kept
+                                                         # (filled only when conflicts > 0)
 
     @property
     def data(self) -> bytes:
@@ -174,11 +182,27 @@ def _assemble(d: Direction) -> None:
                     d.duplicates += 1
             else:
                 d.conflicts += 1                        # keep first-seen bytes
+                d.conflict_ranges.append((off, overlap))
         tail = payload[overlap:] if overlap > 0 else payload
         buf += tail
         end += len(tail)
     if start is not None:
         d.runs.append((start, bytes(buf)))
+    if d.conflicts:
+        d.last_runs = _last_copy_runs(d.runs, (((s - base) % SEQ_MOD, p) for s, p, _ in d.segments))
+
+
+def _last_copy_runs(runs: list, arrivals) -> list:
+    """``runs`` rebuilt with every segment written over them in arrival order, so the last copy
+    of each byte wins. Every segment lies inside one run (runs are unions of segments)."""
+    starts = [o for o, _ in runs]
+    bufs = [bytearray(r) for _, r in runs]
+    for off, payload in arrivals:
+        i = bisect.bisect_right(starts, off) - 1
+        if i >= 0:
+            pos = off - starts[i]
+            bufs[i][pos:pos + len(payload)] = payload
+    return [(o, bytes(b)) for o, b in zip(starts, bufs)]
 
 
 def reassemble(path, findings: list | None = None) -> list[Stream]:

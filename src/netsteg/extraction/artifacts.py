@@ -45,6 +45,20 @@ def _base(artifact_id, pcap_sha256, s, protocol, src, dst, body, status, path, n
     }
 
 
+def _alternates(d, j: int, carved: list):
+    """Candidate images carved from the "last copy wins" version of run ``j`` of direction ``d`` that a
+    conflicting overlap touches and that overlap an image carved from the first-copy run
+    (``carved``: (start, end, artifact_id) in stream offsets). Yields (stream offset, bytes, walk)."""
+    run_offset, alt_run = d.last_runs[j]
+    end = run_offset + len(alt_run)
+    conflicts = [(o, o + n) for o, n in d.conflict_ranges if run_offset <= o < end]
+    for off, data, walk in carve(alt_run):
+        lo, hi = run_offset + off, run_offset + off + len(data)
+        hit = [(st, en) for st, en, _ in carved if st < hi and lo < en]
+        if any(cs < min(hi, en) and max(lo, st) < ce for st, en in hit for cs, ce in conflicts):
+            yield lo, data, walk
+
+
 SEVERITY = {"complete": 0, "truncated": 1, "corrupt": 2}
 ALL_PROTOCOLS = ("http", "smtp", "ftp", "smb", "carve")
 
@@ -146,7 +160,8 @@ def extract_pngs(pcap: str | Path, out_dir: str | Path, pcap_sha256: str | None 
         if "carve" in protocols:
             for direction, d in (("s2c", s.s2c), ("c2s", s.c2s)):
                 src, dst = (s.server, s.client) if direction == "s2c" else (s.client, s.server)
-                for run_offset, run in d.runs:
+                for j, (run_offset, run) in enumerate(d.runs):
+                    carved = []      # (start, end, artifact_id) of each image carved from this run
                     for off, data, walk in carve(run):
                         known = [r for r in records if r["stream_id"] == s.stream_id
                                  and bodies[r["artifact_id"]].startswith(data)]
@@ -163,6 +178,7 @@ def extract_pngs(pcap: str | Path, out_dir: str | Path, pcap_sha256: str | None 
                             for r in known:
                                 if tag not in r.setdefault("also_found_by", []):
                                     r["also_found_by"].append(tag)
+                            carved.append((run_offset + off, run_offset + off + len(data), known[0]["artifact_id"]))
                             continue
                         aid, path = save(data)
                         r = _base(aid, pcap_sha256, s, "tcp", src, dst, data, walk.status, path, walk.note)
@@ -170,9 +186,32 @@ def extract_pngs(pcap: str | Path, out_dir: str | Path, pcap_sha256: str | None 
                                   "direction": direction,
                                   "stream_gaps": len(d.gaps), "stream_conflicts": d.conflicts})
                         records.append(r)
+                        carved.append((run_offset + off, run_offset + off + len(data), aid))
+                    if d.conflicts:
+                        for alt_off, data, walk in _alternates(d, j, carved):
+                            if any(r["stream_id"] == s.stream_id and bodies[r["artifact_id"]] == data
+                                   for r in records):
+                                continue        # the other copy carried the same image
+                            first_id = next(a for st, en, a in carved if st < alt_off + len(data) and alt_off < en)
+                            if validate_png(data).status != "complete":
+                                # Not a valid image (bad CRC, cut off or does not decode): no second
+                                # artifact, only a line added to the first one's overlap caution.
+                                for r in records:
+                                    if r["artifact_id"] == first_id:
+                                        r["other_copy_invalid"] = True
+                                continue
+                            aid, path = save(data)
+                            note = (f"alternate reassembly of {first_id}: the last copy of conflicting "
+                                    "TCP overlaps kept, as a receiver that keeps later copies would see it")
+                            r = _base(aid, pcap_sha256, s, "tcp", src, dst, data, walk.status, path,
+                                      "; ".join(x for x in (note, walk.note) if x))
+                            r.update({"discovered_by": "carver", "stream_offset": alt_off, "direction": direction,
+                                      "stream_gaps": len(d.gaps), "stream_conflicts": d.conflicts,
+                                      "overlap_policy": "last", "alternate_of": first_id})
+                            records.append(r)
     # Validation gate: same checks for every artifact, whichever path found it.
     for r in records:
-        r["overlap_policy"] = OVERLAP_POLICY          # how stream_conflicts were resolved
+        r.setdefault("overlap_policy", OVERLAP_POLICY)   # how stream_conflicts were resolved
         v = validate_png(bodies[r["artifact_id"]])
         r["validation"] = v.as_dict()
         r["transfer_status"] = r["status"]
