@@ -285,7 +285,7 @@ class ScanSession:
             for a in found:
                 origin = {k: a.get(k) for k in ("protocol", "src", "dst", "discovered_by", "also_found_by",
                                                 "stream_id", "pcap_sha256", "first_seen", "uri",
-                                                "stream_conflicts", "overlap_policy")}
+                                                "stream_conflicts", "overlap_policy", "other_copy_invalid")}
                 origin["capture"] = name
                 if a.get("alternate_of"):          # "last copy wins" reassembly of an earlier artifact
                     origin["alternate_of"] = portal_id.get(a["alternate_of"], a["alternate_of"])

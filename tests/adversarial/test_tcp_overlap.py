@@ -67,7 +67,7 @@ def test_conflicting_retransmission_reaches_provenance_report_and_csv(tmp_path, 
     res = _triage(_conflicting_capture(tmp_path / "c.pcap", body), tmp_path / "out")
 
     # first copy wins: the carved file is the original, and the record says so
-    art = {a["uri"]: a for a in res["artifacts"] if "alternate_of" not in a}
+    art = {a["uri"]: a for a in res["artifacts"]}
     hit, ok = art["/x.png"], art["/ok.png"]
     assert hit["stream_conflicts"] == 1 and hit["overlap_policy"] == "first"
     assert ok["stream_conflicts"] == 0 and ok["overlap_policy"] == "first"
@@ -89,12 +89,8 @@ def test_scores_and_tiers_do_not_change(tmp_path, photo_png):
     body = photo_png(7, n=64)
     a = _triage(_conflicting_capture(tmp_path / "a.pcap", body), tmp_path / "a")
     b = _triage(_conflicting_capture(tmp_path / "b.pcap", body, conflict=False), tmp_path / "b")
-    key = lambda r: (r["sha256"], r["suspicion"], r["tier"], r["fired_layers"], r["held_layers"])
-    # The first-copy artifacts score exactly as without the conflict; the conflicting capture
-    # adds one alternate ("last copy wins") artifact, the only extra record.
-    alt = {x["artifact_id"] for x in a["artifacts"] if x.get("alternate_of")}
-    assert len(alt) == 1
-    assert sorted(key(t) for t in a["triage"] if t["artifact_id"] not in alt) == sorted(map(key, b["triage"]))
+    key = lambda r: (r["sha256"], r["rank"], r["suspicion"], r["tier"], r["fired_layers"], r["held_layers"])
+    assert sorted(map(key, a["triage"])) == sorted(map(key, b["triage"]))
     assert all(t["provenance"]["stream_conflicts"] == 0 for t in b["triage"])
     assert CAUTION not in b["html"]
 
@@ -117,10 +113,8 @@ def test_portal_file_page_shows_the_caution(tmp_path, photo_png, serve):
     rows = {r["artifact_id"]: r for r in csv.DictReader(io.StringIO((s.root / "report.csv").read_text()))}
     assert rows[hit["artifact_id"]]["overlap_conflicts"] == "1"
     assert json.loads(urllib.request.urlopen(f"{base}/file/{hit['sha256']}.json").read())["artifact"]["stream_conflicts"] == 1
-    alt = next(a for a in s.artifacts if a.get("alternate_of"))
-    assert alt["alternate_of"] == hit["artifact_id"] and alt["overlap_policy"] == "last"
-    page = urllib.request.urlopen(f"{base}/file/{alt['sha256']}").read().decode()
-    assert f"alternate reassembly of\n    {hit['artifact_id']}" in page
+    assert not any(a.get("alternate_of") for a in s.artifacts)
+    assert "the other version of these bytes is not a valid image" in page
 
 
 def _decoy_then_stego_capture(path, decoy: bytes, stego: bytes) -> str:
@@ -184,3 +178,18 @@ def test_no_alternate_when_the_conflicts_are_outside_the_image(tmp_path, photo_p
     res = _triage(tmp_path / "h.pcap", tmp_path / "out")
     assert len(res["artifacts"]) == 1
     assert res["artifacts"][0]["stream_conflicts"] == 1 and "alternate_of" not in res["artifacts"][0]
+
+
+def test_flipped_bytes_make_no_extra_artifact_only_a_caution(tmp_path, photo_png):
+    # The last copy of the flipped segment is not a valid image (CRC errors, does not decode):
+    # no alternate artifact; the first copy's overlap caution says the other version is invalid.
+    body = photo_png(7, n=64)
+    res = _triage(_conflicting_capture(tmp_path / "c.pcap", body), tmp_path / "out")
+    assert len(res["artifacts"]) == 2 and not any("alternate_of" in a for a in res["artifacts"])
+    hit = next(a for a in res["artifacts"] if a.get("uri") == "/x.png")
+    assert hit["other_copy_invalid"] is True
+    invalid = "the other version of these bytes is not a valid image"
+    assert any(hit["artifact_id"] in n and invalid in n for n in res["notes"]), res["notes"]
+    assert invalid in res["html"]
+    ok = next(a for a in res["artifacts"] if a.get("uri") == "/ok.png")
+    assert "other_copy_invalid" not in ok

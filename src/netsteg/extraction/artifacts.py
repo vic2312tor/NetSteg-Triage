@@ -46,7 +46,7 @@ def _base(artifact_id, pcap_sha256, s, protocol, src, dst, body, status, path, n
 
 
 def _alternates(d, j: int, carved: list):
-    """Images carved from the "last copy wins" version of run ``j`` of direction ``d`` that a
+    """Candidate images carved from the "last copy wins" version of run ``j`` of direction ``d`` that a
     conflicting overlap touches and that overlap an image carved from the first-copy run
     (``carved``: (start, end, artifact_id) in stream offsets). Yields (stream offset, bytes, walk)."""
     run_offset, alt_run = d.last_runs[j]
@@ -193,6 +193,13 @@ def extract_pngs(pcap: str | Path, out_dir: str | Path, pcap_sha256: str | None 
                                    for r in records):
                                 continue        # the other copy carried the same image
                             first_id = next(a for st, en, a in carved if st < alt_off + len(data) and alt_off < en)
+                            if validate_png(data).status != "complete":
+                                # Not a valid image (bad CRC, cut off or does not decode): no second
+                                # artifact, only a line added to the first one's overlap caution.
+                                for r in records:
+                                    if r["artifact_id"] == first_id:
+                                        r["other_copy_invalid"] = True
+                                continue
                             aid, path = save(data)
                             note = (f"alternate reassembly of {first_id}: the last copy of conflicting "
                                     "TCP overlaps kept, as a receiver that keeps later copies would see it")

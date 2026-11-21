@@ -38,7 +38,7 @@ from netsteg.detection import alpha, classical, structural
 from netsteg.detection.pixels import FREE_PIXELS, MAX_PIXELS, png_pixels
 from netsteg.detection.tiles import tiled_detections
 from netsteg.extraction.artifacts import extract_pngs
-from netsteg.extraction.provenance import OVERLAP_CAUTION, add_stream_integrity, overlap_note, stream_integrity
+from netsteg.extraction.provenance import add_stream_integrity, overlap_caution, overlap_note, stream_integrity
 from netsteg.reporter import TriageReporter
 from netsteg.scoring.fusion import fuse, write_triage
 
@@ -206,7 +206,7 @@ def report_details(artifacts, detections, triage, op_model=None, out_dir=None) -
                     "scanned_by": a.get("scanned_by"), "source_path": a.get("source_path"),
                     "validation": {k: v.get(k) for k in ("trailing_bytes", "crc_errors", "chunk_types")},
                     **stream_integrity(a),
-                    "overlap_caution": OVERLAP_CAUTION if (a.get("stream_conflicts") or 0) > 0 else None,
+                    "overlap_caution": overlap_caution(a),
                     "layers": layers}
     return out
 
