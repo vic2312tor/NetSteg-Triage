@@ -101,6 +101,8 @@ def display_record(rec: dict, limit: int | None = LIMIT) -> dict:
             out[k] = [clean(x, limit) if isinstance(x, str) else x for x in v]
     if isinstance(out.get("provenance"), dict):
         out["provenance"] = display_record(out["provenance"], limit)
+    if isinstance(out.get("copies"), list):          # identical copies, each with its own provenance
+        out["copies"] = [display_record(c, limit) for c in out["copies"] if isinstance(c, dict)]
     return out
 
 

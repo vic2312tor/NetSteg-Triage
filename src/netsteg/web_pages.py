@@ -793,6 +793,13 @@ textarea { width:100%; min-height:64px; background:var(--surface-2); color:var(-
       <tr><th>{{ 'Last modified' if a.source_path else 'First seen' }} (UTC)</th><td>{{ a.first_seen or '—' }}</td></tr>
       <tr><th>Working copy</th><td class="mono">{{ image }}</td></tr>
     </table></div>
+    {% if a.copies %}<div class="box" id="identicalCopies"><h3><span>Identical copies ({{ a.copies|length }})</span></h3>
+      <p style="padding:0 1rem">Same SHA-256, carved again from the same capture: analysed once, the result above applies to every copy.</p>
+      <table class="list"><thead><tr><th>Artifact</th><th>Protocol</th><th>Source → destination</th><th>Stream</th><th>File / URI</th><th>First seen (UTC)</th></tr></thead><tbody>
+      {% for c in a.copies %}<tr><td class="mono">{{ c.artifact_id }} <small>identical to {{ a.artifact_id }}</small></td><td>{{ c.protocol or '—' }}</td>
+        <td class="mono">{{ c.src or '—' }} → {{ c.dst or '—' }}</td><td>{{ c.stream_id if c.stream_id is not none else '—' }}</td>
+        <td class="mono">{{ c.uri or c.filename or '—' }}</td><td>{{ c.first_seen or '—' }}</td></tr>{% endfor %}
+      </tbody></table></div>{% endif %}
     <div class="box"><h3><span>Preview</span></h3><div style="padding:1rem"><img class="thumb" src="/{{ image }}" alt="Scanned image" style="max-height:360px"></div></div>
   </section>
 

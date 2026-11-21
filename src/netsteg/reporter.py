@@ -58,6 +58,7 @@ class TriageReporter:
         "pcap_sha256",
         "filename",
         "overlap_conflicts",
+        "identical_to",
     ]
 
     def __init__(self, records: Optional[List[Dict[str, Any]]] = None, validate: bool = True):
@@ -200,6 +201,8 @@ class TriageReporter:
                     "filename": prov.get("filename") or "",
                     # overlapping TCP segments that disagreed (blank: not from a TCP stream)
                     "overlap_conflicts": "" if prov.get("stream_conflicts") is None else prov["stream_conflicts"],
+                    # an earlier artifact with the same SHA-256, whose analysis this copy reuses
+                    "identical_to": prov.get("identical_to") or "",
                 }
                 writer.writerow({k: csv_cell(v) for k, v in row.items()})
 
@@ -904,6 +907,7 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
       addRow(dl, 'File / URI', d.filename || p.filename); addRow(dl, 'Location on disk', d.source_path);
       addRow(dl, d.source_path ? 'Last modified (UTC)' : 'First seen (UTC)', d.first_seen);
       addRow(dl, 'Stream', p.stream_id); addRow(dl, 'Found by', d.discovered_by); addRow(dl, 'Also found by', d.also_found_by);
+      if (d.identical_to) addRow(dl, 'Identical to', d.identical_to + ' (same SHA-256; that analysis is reused)');
       if (d.stream_conflicts != null) addRow(dl, 'Overlap conflicts', d.stream_conflicts + ' (' + (d.overlap_policy || 'first') + ' copy kept)');
       addRow(dl, 'Size', d.size_bytes != null ? d.size_bytes.toLocaleString() + ' bytes' : null);
       addRow(dl, 'Dimensions', d.width ? d.width + ' × ' + d.height : null);

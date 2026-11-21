@@ -276,20 +276,34 @@ class ScanSession:
         cap.write_bytes(data)
         try:
             found = extract_pngs(cap, tmp / "out")
-            new = upgraded = 0
+            new = upgraded = copies = 0
+            first_in_scan: dict[str, dict] = {}     # sha256 -> record created by this scan
             for a in found:
-                body = Path(a["path"]).read_bytes()
                 origin = {k: a.get(k) for k in ("protocol", "src", "dst", "discovered_by", "also_found_by",
                                                 "stream_id", "pcap_sha256", "first_seen", "uri",
                                                 "stream_conflicts", "overlap_policy")}
                 origin["capture"] = name
+                first = first_in_scan.get(a["sha256"])
+                if first is not None:
+                    # An identical copy within this capture: analysed once; the copy keeps its own
+                    # record (its id in the capture) and provenance on the first copy's page.
+                    first.setdefault("copies", []).append(
+                        {"artifact_id": a["artifact_id"], "identical_to": first["artifact_id"],
+                         "filename": a.get("filename"), **origin})
+                    copies += 1
+                    continue
+                body = Path(a["path"]).read_bytes()
                 r = self._add_png(body, a.get("filename") or a.get("uri") or f"{name}:{a['artifact_id']}",
                                   origin, user, scan_type)
                 new += r["status"] == "new"
                 upgraded += r["status"] == "upgraded"
+                if r["status"] == "new":
+                    first_in_scan[a["sha256"]] = self.artifacts[-1]
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
         extra = f", {upgraded} upgraded" if upgraded else ""
+        if copies:
+            extra += f", {copies} identical cop{'y' if copies == 1 else 'ies'} analysed once"
         return f"{SCAN_LABELS[scan_type]} scan: {len(found)} PNG(s) carved from the capture, {new} new{extra}"
 
     # -- per-file views (landing page, report page, search)
