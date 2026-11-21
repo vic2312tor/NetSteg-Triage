@@ -218,6 +218,9 @@ class ScanSession:
             rec["original_path"] = str(self.root / "artifacts" / f"{aid}.{EXTENSIONS[source['format']]}")
             rec["pixel_analysis"] = source["pixel_reason"]
             rec["validation"]["trailing_bytes"] = source["trailing_bytes"]
+        if not source or source["pixels"]:     # alpha LSB note (never a score); see detection.alpha
+            from netsteg.pipeline import alpha_fields
+            rec.update(alpha_fields(path))
         dets, errs = detect_one(path, aid, self.ml, self._pixel_groups(groups, source))
         if source and "structural" in groups:
             dets.insert(0, _native_structural(aid, source))

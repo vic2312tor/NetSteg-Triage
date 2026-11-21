@@ -890,6 +890,7 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
       var NOTE = { quick: 'Quick scan: only structural checks ran. A low score means no structural anomaly, not that the pixels are clean. Re-drop the file with Standard or Deep to test for LSB hiding.',
                    standard: 'Standard scan: the ML layer did not run. Re-drop the file with Deep to add it.' };
       if (NOTE[d.scan_type]) Ls.appendChild(el('div', 'partial', NOTE[d.scan_type]));
+      if (d.alpha_note) Ls.appendChild(el('div', 'partial', d.alpha_note));
       if (d.overlap_caution) Ls.appendChild(el('div', 'partial', 'Caution: ' + d.overlap_caution + ' (' + d.stream_conflicts + ' conflicting overlap(s), ' + (d.overlap_policy || 'first') + ' copy kept). The score is for the bytes recovered.'));
       if (!layers.length && !d.scan_type) Ls.appendChild(el('div', 'text-muted', 'Per-layer detail not included in this report.'));
       layers.forEach(function (L) { Ls.appendChild(layerBox(L)); });

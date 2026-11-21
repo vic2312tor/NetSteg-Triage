@@ -16,7 +16,7 @@ def _png(path, n=64, seed=0, mode="RGB"):
 
 def test_stage_times_cover_each_layer(tmp_path):
     t = bench.stage_times(_png(tmp_path / "a.png"))
-    assert {"structural", "decode", "chi_square", "rs", "spa"} <= set(t) and "tiles" not in t
+    assert {"structural", "alpha", "decode", "chi_square", "rs", "spa"} <= set(t) and "tiles" not in t
     assert all(v >= 0 for v in t.values())
 
 

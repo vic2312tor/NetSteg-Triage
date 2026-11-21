@@ -588,6 +588,7 @@ textarea { width:100%; min-height:64px; background:var(--surface-2); color:var(-
       </div>
     </div>
   </section>
+  {% if a.alpha_note %}<div class="overlap-caution" role="note" id="alphaNote"><b>Note:</b> {{ a.alpha_note }}</div>{% endif %}
   {% if (a.stream_conflicts or 0) > 0 %}<div class="overlap-caution" role="note" id="overlapCaution"><b>Caution:</b> {{ overlap_caution }}.
     {{ a.stream_conflicts }} overlapping TCP segment{{ 's' if a.stream_conflicts != 1 else '' }} disagreed ({{ a.overlap_policy or 'first' }} copy kept).
     The score below is for the bytes recovered.</div>{% endif %}

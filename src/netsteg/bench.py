@@ -2,7 +2,7 @@
 
 Two kinds of numbers:
 
-* **Per stage, per image** (median and p95 milliseconds): structural, decode,
+* **Per stage, per image** (median and p95 milliseconds): structural, alpha, decode,
   chi-square, RS, SPA, ML features, ML predict, and tiles (images over a million
   pixels, where the pixel layers run on 512x512 tiles instead of the whole image).
   Each stage is timed on its own, calling the same functions the pipeline calls.
@@ -33,7 +33,7 @@ from PIL import Image
 
 from netsteg import __version__
 
-STAGES = ("extraction", "structural", "decode", "chi_square", "rs", "spa",
+STAGES = ("extraction", "structural", "alpha", "decode", "chi_square", "rs", "spa",
           "ml_features", "ml_predict", "tiles")
 
 
@@ -43,7 +43,7 @@ def _ms(t0: float) -> float:
 
 def stage_times(path: str | Path, model=None) -> dict[str, float]:
     """Milliseconds per pipeline stage for one image (stages that do not apply are left out)."""
-    from netsteg.detection import classical, ml as ml_mod, structural
+    from netsteg.detection import alpha, classical, ml as ml_mod, structural
     from netsteg.detection.pixels import FREE_PIXELS, MAX_PIXELS, png_pixels
     from netsteg.detection.tiles import tiled_detections
 
@@ -52,6 +52,9 @@ def stage_times(path: str | Path, model=None) -> dict[str, float]:
     t = time.perf_counter()
     structural.validate_png(path, "bench")
     out["structural"] = _ms(t)
+    t = time.perf_counter()
+    alpha.check(path)                         # alpha-channel LSB note (1.0.1); cheap when there is no alpha
+    out["alpha"] = _ms(t)
     with open(path, "rb") as f:
         pixels = png_pixels(f.read(26)) or 0
     if pixels > MAX_PIXELS:
