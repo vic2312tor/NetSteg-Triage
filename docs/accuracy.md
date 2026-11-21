@@ -255,8 +255,38 @@ future versions.
 | **Anything our parsers do not extract** | Files are recovered from HTTP/1.x, FTP, SMB2 and SMTP, plus a PNG signature carver over every TCP stream. Other protocols (DNS, ICMP, any UDP, other TCP protocols) are not decoded, and data hidden in the traffic itself (timing, header fields, tunnels) is not examined. | Not applicable |
 | **Other image formats** | BMP, lossless WebP and TIFF get every layer; JPEG, lossy WebP and GIF get the structural check only. | Not measured |
 | **Alpha-channel embedding** (data in the lowest bits of RGBA/LA transparency values) | **Scored: no. Noted: yes.** The pixel layers ignore alpha. Since 1.0.1, when an image's alpha varies, its alpha LSBs are checked in up to 16 horizontal bands (share of ones and agreement with the right and lower neighbour, all within 0.5 ± 0.03 = "looks random"). A hit is a **note** on the file page and in the report; it does not change any score, tier or rank, so such an image is still ranked by its RGB pixels alone. Not checked: images over the 89.5 MP pixel limit, data in higher alpha bits, or alpha changed by ±1 in a way that keeps runs intact. | Found (as a note) in 500/500 macOS icons with every alpha LSB replaced, 407/500 at 50% of pixels, 384 at 25%, 193 at 10%, 2 at 5%; screenshots with alpha 255: 10/10 down to 10%, 0/10 at 5%. False notes: 0 of 4,923 clean images in screenshot-set, demo-sweep, the demo capture and clean covers (none has a varying alpha), 2 of 2,978 macOS system PNGs with a varying alpha (dithered soft shadows) |
-| **Filter-byte embedding** (data in the filter-type byte at the start of each PNG row) | **Scored: no. Noted: no (measured, not turned on).** The filter byte only tells the decoder how a row was predicted, so the pixels, the CRCs and every layer's input are the same whichever filter is stored: no structural, chi-square, RS, SPA or ML check can see it. A note that compares each row's stored filter with the one Pillow's encoder would pick (and the libpng-style variant with Average, which macOS ImageIO uses) has been measured but is not enabled. It would not see an encoder that picks filters by another rule, or bits hidden in under about 15% of rows. | Candidate note (at least 32 rows, two or more filter types used, and 30–90% of rows agreeing, or under 30% agreeing with two filters each on 20% or more of rows): found in 103/103 images with the bits carried by best vs second-best filter, 103/103 with Sub/Up, 103/103 with a quarter of rows changed; 17/40 at 20% of rows carrying bits, 0/40 at 15% or less. False notes: 0 of 449 (screenshot-set, demo-sweep, 150 BOSSbase and 40 RAISE covers, 206 re-saved by Pillow and macOS sips), 9 of 572 macOS system PNGs (1.6%). oxipng was not available to measure |
+| **Filter-byte embedding** (data in the filter-type byte at the start of each PNG row) | **Scored: no. Noted: no.** The filter byte only tells the decoder how a row was predicted, so the pixels, the CRCs and every layer's input are the same whichever filter is stored: no structural, chi-square, RS, SPA or ML check can see it. An opt-in check, `netsteg filters <file>`, compares each row's stored filter with the one Pillow's encoder would pick; the pipeline and the portal never run it. It is off because of the numbers in *Filter-byte check (opt-in)* below: 1.6% notes on macOS system PNGs, not measured on brute-force-optimised web images (oxipng, pngcrush, TinyPNG), and it misses bits hidden in 15% of rows or fewer. | See below |
 | **C2PA signatures** | Checked only when the optional `c2pa-python` package is installed; otherwise the file page says "signature not checked". A manifest is accepted on its structure: data hidden in a field that is itself valid CBOR (a byte string inside an assertion) passes. The signature check only shows whether the manifest changed after signing, and anyone can sign a manifest with their own certificate ("signer not on a trust list"). A caBX chunk over 128 KB is always flagged. | A simulated 1024 px JPEG thumbnail of the screenshots in `screenshot-set/` reaches 139 KB, so a real manifest with such a thumbnail would be flagged |
+
+### Filter-byte check (opt-in, 1.0.2)
+
+`netsteg filters <file>` works out, for each row of an 8-bit non-interlaced PNG, the filter Pillow's
+encoder would choose (Pillow 13.0.0 `ZipEncode.c`: smallest sum of |signed filtered byte|, tried as None,
+Up, Sub, Paeth, with Average only when saving with `optimize=True`; the variant with Average is also what
+macOS ImageIO/`sips` picks) and compares it with the stored byte. It reports a pattern as looking like
+hidden bits when the image has at least 32 rows and two or more filter types, and either 30–90% of rows
+agree, or under 30% agree with two filter types each on 20% or more of rows. Measured 20 Nov 2026:
+
+| Set | Images | Rows agreeing (median) | Reported as hidden bits |
+|---|---|---|---|
+| screenshot-set (macOS screenshots: Sub on every row) | 43 | 8% | 0 |
+| demo-sweep | 10 | 100% | 0 |
+| BOSSbase covers | 150 | 100% | 0 |
+| RAISE photo covers | 40 | 100% | 0 |
+| Re-saved by Pillow (60 covers + 43 screenshots) | 103 | 100% | 0 |
+| Re-saved by macOS `sips` (same 103) | 103 | 100% | 0 |
+| macOS system PNGs (random sample) | 572 | 100% | **9 (1.6%)** |
+| oxipng / pngcrush / TinyPNG output | — | not measured (not installed) | — |
+| Hidden: bit = best vs second-best filter, every row | 103 | 51% | 103 |
+| Hidden: bit = Sub or Up, every row | 103 | 16% | 103 |
+| Hidden: half the rows carry a bit (a quarter changed) | 103 | 75% | 103 |
+| Hidden: 20% of rows carry a bit | 40 | — | 17 |
+| Hidden: 15%, 10%, 5%, 2% of rows | 40 each | — | 0 |
+
+It stays off (not in the pipeline, the portal or any score) for three reasons: 1.6% notes on macOS system
+PNGs, which come from several encoders; no measurement on brute-force-optimised web images, whose
+filters are chosen by trial compression and may look like hidden bits; and it misses bits hidden in 15% of
+rows or fewer.
 
 Carving limits are in *Carving under impairment* above: one lost packet in a file's stream breaks that file
 (90% byte-exact at 0.1% loss).

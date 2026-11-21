@@ -314,6 +314,23 @@ def _evaluate(args) -> int:
     return 0
 
 
+def _filters(args) -> int:
+    from netsteg.detection import filters
+    out = [filters.summary(f) for f in args.files]
+    if args.json:
+        print(json.dumps(out, indent=2))
+        return 0
+    for r in out:
+        if not r["checked"]:
+            print(f"{r['file']}: not checked ({r['reason']})")
+            continue
+        used = ", ".join(f"{k} {v}" for k, v in r["filters_used"].items())
+        flag = "  <- pattern looks like hidden bits" if r["looks_like_hidden_bits"] else ""
+        print(f"{r['file']}: {r['rows']} rows, {r['rows_matching_pillow']:.0%} match Pillow's choice ({used}){flag}")
+    print("Opt-in check, not part of any score; see docs/accuracy.md for its measured limits.")
+    return 0
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(
         prog="netsteg",
@@ -470,6 +487,11 @@ def main(argv=None) -> int:
                     help="for `add`: default keeps an existing account's role; the first account is the admin")
     us.add_argument("--password-stdin", action="store_true", help="read the password from standard input (scripts)")
     us.set_defaults(func=_users)
+
+    fl = sub.add_parser("filters", help="opt-in: compare each PNG row's filter byte with Pillow's choice (not scored)")
+    fl.add_argument("files", nargs="+")
+    fl.add_argument("--json", action="store_true", help="print JSON instead of one line per file")
+    fl.set_defaults(func=_filters)
 
     au = sub.add_parser("audit", help="check a case's audit log: keyed hash chain, optional external anchor")
     au.add_argument("action", choices=("verify",))
