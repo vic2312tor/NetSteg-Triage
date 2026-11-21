@@ -153,12 +153,13 @@ def alpha_fields(path) -> dict:
 
 
 def add_identical_to(triage: list[dict], artifacts) -> list[dict]:
-    """Copy ``identical_to`` into each copy's triage provenance (scores untouched)."""
+    """Copy ``identical_to`` and ``alternate_of`` into each triage record's provenance (scores untouched)."""
     by_id = {a["artifact_id"]: a for a in artifacts}
     for t in triage:
-        first = by_id.get(t["artifact_id"], {}).get("identical_to")
-        if first:
-            t.setdefault("provenance", {})["identical_to"] = first
+        for key in ("identical_to", "alternate_of"):
+            first = by_id.get(t["artifact_id"], {}).get(key)
+            if first:
+                t.setdefault("provenance", {})[key] = first
     return triage
 
 
@@ -198,6 +199,9 @@ def report_details(artifacts, detections, triage, op_model=None, out_dir=None) -
                     "width": a.get("width"), "height": a.get("height"),
                     "discovered_by": a.get("discovered_by"), "also_found_by": a.get("also_found_by") or [],
                     "identical_to": a.get("identical_to"), "alpha_note": a.get("alpha_note"),
+                    "alternate_of": a.get("alternate_of"),
+                    "alternate_note": (f"alternate reassembly of {a['alternate_of']} (last copy of conflicting "
+                                       "TCP overlaps kept)") if a.get("alternate_of") else None,
                     "status": a.get("status"), "scan_type": a.get("scan_type"),
                     "scanned_by": a.get("scanned_by"), "source_path": a.get("source_path"),
                     "validation": {k: v.get(k) for k in ("trailing_bytes", "crc_errors", "chunk_types")},
@@ -255,6 +259,7 @@ def run_triage(pcap: str | Path, out_dir: str | Path, model: str | Path | None =
                                                    artifacts), artifacts)
     # A stream with conflicting overlaps may have delivered different bytes than we carved: say so.
     overlap_notes = [n for n in (overlap_note(a["artifact_id"], a) for a in artifacts) if n]
+    overlap_notes += [f"{a['artifact_id']}: {a['note']}" for a in artifacts if a.get("alternate_of")]
     cal_note = None
     if calibration:
         # Adds a "probability" beside each suspicion; the ranking is not changed (T-028).

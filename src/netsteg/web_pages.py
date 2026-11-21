@@ -589,6 +589,8 @@ textarea { width:100%; min-height:64px; background:var(--surface-2); color:var(-
     </div>
   </section>
   {% if a.alpha_note %}<div class="overlap-caution" role="note" id="alphaNote"><b>Note:</b> {{ a.alpha_note }}</div>{% endif %}
+  {% if a.alternate_of %}<div class="overlap-caution" role="note" id="alternateNote"><b>Note:</b> alternate reassembly of
+    {{ a.alternate_of }}: the last copy of conflicting TCP overlaps kept, as a receiver that keeps later copies would see it.</div>{% endif %}
   {% if (a.stream_conflicts or 0) > 0 %}<div class="overlap-caution" role="note" id="overlapCaution"><b>Caution:</b> {{ overlap_caution }}.
     {{ a.stream_conflicts }} overlapping TCP segment{{ 's' if a.stream_conflicts != 1 else '' }} disagreed ({{ a.overlap_policy or 'first' }} copy kept).
     The score below is for the bytes recovered.</div>{% endif %}

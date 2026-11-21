@@ -67,7 +67,7 @@ def test_conflicting_retransmission_reaches_provenance_report_and_csv(tmp_path, 
     res = _triage(_conflicting_capture(tmp_path / "c.pcap", body), tmp_path / "out")
 
     # first copy wins: the carved file is the original, and the record says so
-    art = {a["uri"]: a for a in res["artifacts"]}
+    art = {a["uri"]: a for a in res["artifacts"] if "alternate_of" not in a}
     hit, ok = art["/x.png"], art["/ok.png"]
     assert hit["stream_conflicts"] == 1 and hit["overlap_policy"] == "first"
     assert ok["stream_conflicts"] == 0 and ok["overlap_policy"] == "first"
@@ -89,8 +89,12 @@ def test_scores_and_tiers_do_not_change(tmp_path, photo_png):
     body = photo_png(7, n=64)
     a = _triage(_conflicting_capture(tmp_path / "a.pcap", body), tmp_path / "a")
     b = _triage(_conflicting_capture(tmp_path / "b.pcap", body, conflict=False), tmp_path / "b")
-    key = lambda r: (r["sha256"], r["rank"], r["suspicion"], r["tier"], r["fired_layers"], r["held_layers"])
-    assert sorted(map(key, a["triage"])) == sorted(map(key, b["triage"]))
+    key = lambda r: (r["sha256"], r["suspicion"], r["tier"], r["fired_layers"], r["held_layers"])
+    # The first-copy artifacts score exactly as without the conflict; the conflicting capture
+    # adds one alternate ("last copy wins") artifact, the only extra record.
+    alt = {x["artifact_id"] for x in a["artifacts"] if x.get("alternate_of")}
+    assert len(alt) == 1
+    assert sorted(key(t) for t in a["triage"] if t["artifact_id"] not in alt) == sorted(map(key, b["triage"]))
     assert all(t["provenance"]["stream_conflicts"] == 0 for t in b["triage"])
     assert CAUTION not in b["html"]
 
@@ -113,3 +117,70 @@ def test_portal_file_page_shows_the_caution(tmp_path, photo_png, serve):
     rows = {r["artifact_id"]: r for r in csv.DictReader(io.StringIO((s.root / "report.csv").read_text()))}
     assert rows[hit["artifact_id"]]["overlap_conflicts"] == "1"
     assert json.loads(urllib.request.urlopen(f"{base}/file/{hit['sha256']}.json").read())["artifact"]["stream_conflicts"] == 1
+    alt = next(a for a in s.artifacts if a.get("alternate_of"))
+    assert alt["alternate_of"] == hit["artifact_id"] and alt["overlap_policy"] == "last"
+    page = urllib.request.urlopen(f"{base}/file/{alt['sha256']}").read().decode()
+    assert f"alternate reassembly of\n    {hit['artifact_id']}" in page
+
+
+def _decoy_then_stego_capture(path, decoy: bytes, stego: bytes) -> str:
+    """An HTTP download of a clean ``decoy``; afterwards the whole body range is sent again with
+    ``stego`` in it. A receiver that keeps the last copy gets the stego image; reassembly keeps
+    the first (the decoy)."""
+    c2s = b"GET /x.png HTTP/1.1\r\nHost: lab\r\n\r\n"
+    cisn, sisn, seg = 1000, 5000, 600
+    frames = [_frame(CLIENT, SERVER, cisn - 1, flags=dpkt.tcp.TH_SYN),
+              _frame(SERVER, CLIENT, sisn - 1, flags=dpkt.tcp.TH_SYN | dpkt.tcp.TH_ACK),
+              _frame(CLIENT, SERVER, cisn, c2s)]
+    for body in (decoy, stego):
+        s2c = b"HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nContent-Length: %d\r\n\r\n" % len(body) + body
+        frames += [_frame(SERVER, CLIENT, sisn + i, s2c[i:i + seg]) for i in range(0, len(s2c), seg)]
+    buf = io.BytesIO()
+    w = dpkt.pcap.Writer(buf)
+    for i, f in enumerate(frames):
+        w.writepkt(f, ts=1790000000 + i * 0.001)
+    path.write_bytes(buf.getvalue())
+    return str(path)
+
+
+def test_last_copy_reassembly_recovers_the_retransmitted_stego_image(tmp_path, photo_png):
+    import hashlib
+
+    from netsteg.dataset.embed import embed
+    decoy = photo_png(7, n=128)                                        # Low tier on its own
+    stego = embed(decoy, "lsb_replacement", 0.8, seed=3)
+    res = _triage(_decoy_then_stego_capture(tmp_path / "d.pcap", decoy, stego), tmp_path / "out")
+
+    by_sha = {a["sha256"]: a for a in res["artifacts"]}
+    first, alt = by_sha[hashlib.sha256(decoy).hexdigest()], by_sha[hashlib.sha256(stego).hexdigest()]
+    assert first["overlap_policy"] == "first" and first["stream_conflicts"] > 0
+    assert alt["overlap_policy"] == "last" and alt["alternate_of"] == first["artifact_id"]
+    assert f"alternate reassembly of {first['artifact_id']}" in alt["note"]
+    assert alt["stream_id"] == first["stream_id"] and alt["status"] == "complete"
+
+    tri = {t["artifact_id"]: t for t in res["triage"]}
+    assert tri[alt["artifact_id"]]["tier"] in ("high", "medium")       # the stego copy is flagged
+    assert tri[first["artifact_id"]]["tier"] == "low"                  # the decoy is not
+    assert tri[alt["artifact_id"]]["provenance"]["alternate_of"] == first["artifact_id"]
+    assert f"alternate reassembly of {first['artifact_id']}" in res["html"]
+
+
+def test_no_alternate_when_the_conflicts_are_outside_the_image(tmp_path, photo_png):
+    # The existing capture flips bytes 600-1199 of the response; with a 64 px photo (~12 KB)
+    # that is inside the image, so an alternate exists. Here the flip is in the HTTP header only.
+    body = photo_png(7, n=64)
+    head = b"HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nContent-Length: %d\r\n\r\n" % len(body)
+    cisn, sisn = 1000, 5000
+    frames = [_frame(CLIENT, SERVER, cisn - 1, flags=dpkt.tcp.TH_SYN),
+              _frame(SERVER, CLIENT, sisn - 1, flags=dpkt.tcp.TH_SYN | dpkt.tcp.TH_ACK),
+              _frame(CLIENT, SERVER, cisn, b"GET /x.png HTTP/1.1\r\nHost: lab\r\n\r\n")]
+    frames += [_frame(SERVER, CLIENT, sisn + i, (head + body)[i:i + 600]) for i in range(0, len(head + body), 600)]
+    frames.append(_frame(SERVER, CLIENT, sisn + 9, b"404"))                # "200" -> "404", header only
+    buf = io.BytesIO()
+    w = dpkt.pcap.Writer(buf)
+    for i, f in enumerate(frames):
+        w.writepkt(f, ts=1790000000 + i * 0.001)
+    (tmp_path / "h.pcap").write_bytes(buf.getvalue())
+    res = _triage(tmp_path / "h.pcap", tmp_path / "out")
+    assert len(res["artifacts"]) == 1
+    assert res["artifacts"][0]["stream_conflicts"] == 1 and "alternate_of" not in res["artifacts"][0]

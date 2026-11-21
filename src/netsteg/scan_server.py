@@ -281,11 +281,14 @@ class ScanSession:
             found = extract_pngs(cap, tmp / "out")
             new = upgraded = copies = 0
             first_in_scan: dict[str, dict] = {}     # sha256 -> record created by this scan
+            portal_id: dict[str, str] = {}          # artifact_id in the capture -> artifact_id here
             for a in found:
                 origin = {k: a.get(k) for k in ("protocol", "src", "dst", "discovered_by", "also_found_by",
                                                 "stream_id", "pcap_sha256", "first_seen", "uri",
                                                 "stream_conflicts", "overlap_policy")}
                 origin["capture"] = name
+                if a.get("alternate_of"):          # "last copy wins" reassembly of an earlier artifact
+                    origin["alternate_of"] = portal_id.get(a["alternate_of"], a["alternate_of"])
                 first = first_in_scan.get(a["sha256"])
                 if first is not None:
                     # An identical copy within this capture: analysed once; the copy keeps its own
@@ -294,10 +297,12 @@ class ScanSession:
                         {"artifact_id": a["artifact_id"], "identical_to": first["artifact_id"],
                          "filename": a.get("filename"), **origin})
                     copies += 1
+                    portal_id[a["artifact_id"]] = first["artifact_id"]
                     continue
                 body = Path(a["path"]).read_bytes()
                 r = self._add_png(body, a.get("filename") or a.get("uri") or f"{name}:{a['artifact_id']}",
                                   origin, user, scan_type)
+                portal_id[a["artifact_id"]] = r["artifact_id"]
                 new += r["status"] == "new"
                 upgraded += r["status"] == "upgraded"
                 if r["status"] == "new":

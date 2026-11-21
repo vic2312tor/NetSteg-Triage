@@ -909,6 +909,7 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
       addRow(dl, d.source_path ? 'Last modified (UTC)' : 'First seen (UTC)', d.first_seen);
       addRow(dl, 'Stream', p.stream_id); addRow(dl, 'Found by', d.discovered_by); addRow(dl, 'Also found by', d.also_found_by);
       if (d.identical_to) addRow(dl, 'Identical to', d.identical_to + ' (same SHA-256; that analysis is reused)');
+      if (d.alternate_note) addRow(dl, 'Alternate of', d.alternate_note);
       if (d.stream_conflicts != null) addRow(dl, 'Overlap conflicts', d.stream_conflicts + ' (' + (d.overlap_policy || 'first') + ' copy kept)');
       addRow(dl, 'Size', d.size_bytes != null ? d.size_bytes.toLocaleString() + ' bytes' : null);
       addRow(dl, 'Dimensions', d.width ? d.width + ' × ' + d.height : null);
