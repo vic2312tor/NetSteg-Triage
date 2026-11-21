@@ -254,10 +254,50 @@ future versions.
 | **HTTP/2** | Only HTTP/1.x is parsed. HTTP/2 almost always runs inside TLS (above); in cleartext HTTP/2 the frame headers split a body, so the signature carver recovers a PNG only if no frame header falls inside it. | Not measured |
 | **Anything our parsers do not extract** | Files are recovered from HTTP/1.x, FTP, SMB2 and SMTP, plus a PNG signature carver over every TCP stream. Other protocols (DNS, ICMP, any UDP, other TCP protocols) are not decoded, and data hidden in the traffic itself (timing, header fields, tunnels) is not examined. | Not applicable |
 | **Other image formats** | BMP, lossless WebP and TIFF get every layer; JPEG, lossy WebP and GIF get the structural check only. | Not measured |
+| **Alpha-channel embedding** (data in the lowest bits of RGBA/LA transparency values) | The pixel layers ignore alpha. Since 1.0.1, when an image's alpha varies, its alpha LSBs are checked in up to 16 horizontal bands (share of ones and agreement with the right and lower neighbour, all within 0.5 ± 0.03 = "looks random"). A hit is a **note** on the file page and in the report; it does not change any score, tier or rank, so such an image is still ranked by its RGB pixels alone. Not checked: images over the 89.5 MP pixel limit, data in higher alpha bits, or alpha changed by ±1 in a way that keeps runs intact. | Found (as a note) in 500/500 macOS icons with every alpha LSB replaced, 407/500 at 50% of pixels, 384 at 25%, 193 at 10%, 2 at 5%; screenshots with alpha 255: 10/10 down to 10%, 0/10 at 5%. False notes: 0 of 4,923 clean images in screenshot-set, demo-sweep, the demo capture and clean covers (none has a varying alpha), 2 of 2,978 macOS system PNGs with a varying alpha (dithered soft shadows) |
 | **C2PA signatures** | Checked only when the optional `c2pa-python` package is installed; otherwise the file page says "signature not checked". A manifest is accepted on its structure: data hidden in a field that is itself valid CBOR (a byte string inside an assertion) passes. The signature check only shows whether the manifest changed after signing, and anyone can sign a manifest with their own certificate ("signer not on a trust list"). A caBX chunk over 128 KB is always flagged. | A simulated 1024 px JPEG thumbnail of the screenshots in `screenshot-set/` reaches 139 KB, so a real manifest with such a thumbnail would be flagged |
 
 Carving limits are in *Carving under impairment* above: one lost packet in a file's stream breaks that file
 (90% byte-exact at 0.1% loss).
+
+## Speed (20 Nov 2026, 1.0.1)
+
+`netsteg bench --large screenshot-set --repeats 3` on one Apple silicon laptop (18 cores, Python 3.12,
+one process), with the demo model and thresholds. `results/bench-1.0.0.json` was measured on 1.0.0
+before any 1.0.1 change; `results/bench-1.0.1.json` after. Whole-run times are the median of 3.
+
+| Set | Images (distinct) | 1.0.0 | 1.0.1 | Images/s 1.0.0 → 1.0.1 | MB/s 1.0.0 → 1.0.1 |
+|---|---|---|---|---|---|
+| Demo capture (`netsteg triage`, extraction included) | 16 (16) | 1.04 s | 0.96 s | 15.4 → 16.6 | 1.9 → 2.0 |
+| Repeated capture: 20 images × 50 over HTTP | 1,000 (20) | 23.65 s | **1.04 s** | 42 → **962** | 0.8 → **18.3** |
+| demo-sweep, file by file (as a portal folder scan) | 10 (10) | 0.62 s | 0.58 s | 16.2 → 17.1 | 1.9 → 2.0 |
+| screenshot-set, first 10 (10 MP RGBA, tiled) | 10 (10) | 41.7 s | 38.2 s | 0.24 → 0.26 | 0.39 → 0.42 |
+
+Only the repeated capture changed (22.8× faster): each distinct SHA-256 is now analysed once and
+its copies reuse the result. The other rows differ by run-to-run noise; their detections and
+triage records are byte-identical to 1.0.0 on the demo capture.
+
+Where the time goes, per analysed image (1.0.1, median / p95 ms; share of all stage time):
+
+| Stage | Demo capture (256×256) | Large images (10 MP) |
+|---|---|---|
+| Extraction | 34 ms per capture (2.1 ms per image) | – |
+| Structural | 0.48 / 0.59 (0.8%) | 8.0 / 15.5 (0.2%) |
+| Alpha check (new) | 0.04 / 0.06 (0.1%) | 35.8 / 46.4 (1.0%) |
+| Decode | 0.93 / 1.00 (1.5%) | in tiles |
+| Chi-square | **33.4 / 37.2 (59.7%)** | in tiles |
+| RS | 3.3 / 3.5 (5.8%) | in tiles |
+| SPA | 1.3 / 1.5 (2.4%) | in tiles |
+| ML features | 3.1 / 3.3 (5.5%) | in tiles |
+| ML predict | 13.8 / 13.9 (24.2%) | in tiles |
+| Tiles (16 × 512², all pixel layers) | – | **3,664 / 4,265 (98.8%)** |
+
+Batching the 16 tile feature vectors into one `predict_proba` call was considered and **not done**:
+inside the tiles stage the ML layer is about 11% (4.27 s with ML vs 3.78 s without, 5 screenshots),
+and the part a single call would remove, 16 separate calls of ~14 ms, is about 0.21 s of 4.27 s
+(5%). The large costs are elsewhere: chi-square's 100-step prefix curve (60% of a small image's time,
+and most of each tile), and the fixed ~14 ms of every `predict_proba` call on the random forest
+(`n_jobs=-1` starts a thread pool per call), which is a quarter of a small image's time.
 
 ## Tried and not adopted
 

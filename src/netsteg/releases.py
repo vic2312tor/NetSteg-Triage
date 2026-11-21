@@ -16,6 +16,10 @@ from netsteg import __version__
 REPO = "vic2312tor/NetSteg-Triage"
 
 RELEASES = [
+    {"version": "1.0.1", "tag": "v1.0.1", "date": "2026-11-20", "status": "released", "name": "Speed and alpha",
+     "highlights": ["netsteg bench: time per detection stage and per capture (results/bench-<version>.json)",
+                    "Identical copies in one run are analysed once; each keeps its own record and provenance",
+                    "Alpha-channel note: transparency values whose lowest bits look like embedded data (no score change)"]},
     {"version": "1.0.0", "tag": "v1.0.0", "date": "2026-11-20", "status": "released", "name": "Capstone submission",
      "highlights": ["Final evaluation on BOSSbase and RAISE for RQ1–RQ5, with confidence intervals",
                     "Single-layer vs fused comparison at 1% false alarms (RQ3)",
