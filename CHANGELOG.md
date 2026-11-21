@@ -3,6 +3,26 @@
 All notable changes to NetSteg-Triage. The Downloads page in `netsteg scan` (`/downloads`)
 shows the same list from `src/netsteg/releases.py`; keep the two in step.
 
+## 1.0.2 - 2026-11-21
+
+Small additions. No threshold, fusion rule, model, tier or golden score changed; the demo scorecard is
+unchanged (recovered 16/16, 8/9 flagged, clean 0/7).
+
+- TCP overlaps: when overlapping segments disagree inside a carved image, the "last copy wins"
+  version of those bytes is carved too. If it is a valid image (decodes, every CRC good) and differs,
+  it becomes a second artifact with `overlap_policy` "last" and `alternate_of` the first copy
+  ("alternate reassembly of <id>" in the run notes, report and portal), so a clean decoy sent first
+  cannot hide a stego image retransmitted over it. If it is not a valid image, no artifact is made and
+  the first copy's overlap caution adds "the other version of these bytes is not a valid image"
+- Test: two files that differ by one byte (appended after IEND) are analysed separately and the second
+  is flagged; de-duplication is by exact SHA-256 only
+- `netsteg filters <file>`: opt-in check that compares each PNG row's filter byte with the one
+  Pillow's encoder would choose. Not run by the pipeline or the portal and not scored: it gave 1.6%
+  false notes on macOS system PNGs, is not measured on brute-force-optimised web images
+  (oxipng/pngcrush/TinyPNG) and misses bits in 15% of rows or fewer (docs/accuracy.md)
+- docs/accuracy.md, "What NetSteg cannot see": what is and is not scored for alpha-channel and
+  filter-byte embedding, with the filter-byte measurements
+
 ## 1.0.1 - 2026-11-20
 
 Speed proof and two small additions. No threshold, fusion rule, model or tier changed; the demo
