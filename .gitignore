@@ -24,6 +24,7 @@ sslkeylog*.txt
 
 # Generated outputs (commit only small final figures/tables deliberately)
 results/**
+!results/bench-*.json
 !results/.gitkeep
 reports/**
 !reports/.gitkeep
