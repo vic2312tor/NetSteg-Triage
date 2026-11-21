@@ -16,6 +16,9 @@ from netsteg import __version__
 REPO = "vic2312tor/NetSteg-Triage"
 
 RELEASES = [
+    {"version": "1.0.3", "tag": "v1.0.3", "date": "2026-11-21", "status": "released", "name": "Display encoding",
+     "highlights": ["Portal text shows \u00b7 and \u00b1 correctly (they were stored double-encoded)",
+                    "Text files served by the portal (report.csv) are labelled UTF-8"]},
     {"version": "1.0.2", "tag": "v1.0.2", "date": "2026-11-21", "status": "released", "name": "Overlaps and filters",
      "highlights": ["TCP overlaps: the \"last copy wins\" version of an image is recovered too, when it is a valid image",
                     "Files one byte apart are always analysed separately (test)",

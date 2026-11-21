@@ -4,7 +4,7 @@
 
 <p align="center">
   <img alt="Python" src="https://img.shields.io/badge/python-3.11%2B-0B1F3A?style=for-the-badge&logo=python&logoColor=white">
-  <img alt="Version" src="https://img.shields.io/badge/version-1.0.2-14B8A6?style=for-the-badge">
+  <img alt="Version" src="https://img.shields.io/badge/version-1.0.3-14B8A6?style=for-the-badge">
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-0B1F3A?style=for-the-badge"></a>
   <a href="https://github.com/vic2312tor/NetSteg-Triage/actions/workflows/ci.yml"><img alt="Tests" src="https://img.shields.io/github/actions/workflow/status/vic2312tor/NetSteg-Triage/ci.yml?branch=main&style=for-the-badge&label=tests"></a>
   <img alt="Capstone" src="https://img.shields.io/badge/M.S.%20Cybersecurity-Capstone%20%C2%B7%20Group%206-7C3AED?style=for-the-badge">
