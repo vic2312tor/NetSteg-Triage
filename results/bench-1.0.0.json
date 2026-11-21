@@ -1,0 +1,244 @@
+{
+  "version": "1.0.0",
+  "machine": {
+    "platform": "macOS-27.2.1-arm64-arm-64bit",
+    "python": "3.12.10",
+    "cpus": 18
+  },
+  "model": true,
+  "sets": {
+    "demo_capture": {
+      "run": {
+        "pcap_mb": 1.955,
+        "images": 16,
+        "distinct_sha256": 16,
+        "repeats": 3,
+        "extraction_s": 0.04,
+        "extraction_ms_per_image": 2.512,
+        "run_triage_s": 1.039,
+        "mb_per_s": 1.882,
+        "images_per_s": 15.4,
+        "by_tier": {
+          "high": 7,
+          "medium": 1,
+          "low": 8
+        },
+        "analysed": 16
+      },
+      "stages": {
+        "structural": {
+          "n": 16,
+          "median_ms": 0.522,
+          "p95_ms": 0.664,
+          "total_ms": 8.3,
+          "share": 0.0087
+        },
+        "decode": {
+          "n": 16,
+          "median_ms": 1.019,
+          "p95_ms": 1.088,
+          "total_ms": 15.5,
+          "share": 0.0163
+        },
+        "chi_square": {
+          "n": 16,
+          "median_ms": 34.882,
+          "p95_ms": 40.418,
+          "total_ms": 574.9,
+          "share": 0.603
+        },
+        "rs": {
+          "n": 16,
+          "median_ms": 3.563,
+          "p95_ms": 3.676,
+          "total_ms": 57.2,
+          "share": 0.06
+        },
+        "spa": {
+          "n": 16,
+          "median_ms": 1.493,
+          "p95_ms": 1.611,
+          "total_ms": 24.0,
+          "share": 0.0252
+        },
+        "ml_features": {
+          "n": 16,
+          "median_ms": 3.388,
+          "p95_ms": 3.509,
+          "total_ms": 53.6,
+          "share": 0.0562
+        },
+        "ml_predict": {
+          "n": 16,
+          "median_ms": 13.901,
+          "p95_ms": 14.17,
+          "total_ms": 219.8,
+          "share": 0.2306
+        },
+        "extraction": {
+          "per_capture_ms": 40.0,
+          "per_image_ms": 2.512
+        }
+      }
+    },
+    "repeated_20x50": {
+      "run": {
+        "pcap_mb": 19.042,
+        "images": 1000,
+        "distinct_sha256": 20,
+        "repeats": 3,
+        "extraction_s": 0.407,
+        "extraction_ms_per_image": 0.407,
+        "run_triage_s": 23.65,
+        "mb_per_s": 0.805,
+        "images_per_s": 42.28,
+        "by_tier": {
+          "high": 200,
+          "medium": 50,
+          "low": 750
+        },
+        "analysed": 1000
+      },
+      "stages": {
+        "structural": {
+          "n": 1000,
+          "median_ms": 0.183,
+          "p95_ms": 0.322,
+          "total_ms": 197.5,
+          "share": 0.0086
+        },
+        "decode": {
+          "n": 1000,
+          "median_ms": 0.239,
+          "p95_ms": 0.406,
+          "total_ms": 265.1,
+          "share": 0.0115
+        },
+        "chi_square": {
+          "n": 1000,
+          "median_ms": 3.071,
+          "p95_ms": 14.454,
+          "total_ms": 7320.3,
+          "share": 0.3178
+        },
+        "rs": {
+          "n": 1000,
+          "median_ms": 0.403,
+          "p95_ms": 1.103,
+          "total_ms": 636.6,
+          "share": 0.0276
+        },
+        "spa": {
+          "n": 1000,
+          "median_ms": 0.159,
+          "p95_ms": 0.464,
+          "total_ms": 261.5,
+          "share": 0.0114
+        },
+        "ml_features": {
+          "n": 1000,
+          "median_ms": 0.463,
+          "p95_ms": 1.067,
+          "total_ms": 660.9,
+          "share": 0.0287
+        },
+        "ml_predict": {
+          "n": 1000,
+          "median_ms": 13.735,
+          "p95_ms": 13.964,
+          "total_ms": 13688.9,
+          "share": 0.5944
+        },
+        "extraction": {
+          "per_capture_ms": 407.0,
+          "per_image_ms": 0.407
+        }
+      }
+    },
+    "demo_sweep": {
+      "run": {
+        "files_mb": 1.193,
+        "images": 10,
+        "detect_s": 0.617,
+        "mb_per_s": 1.933,
+        "images_per_s": 16.2
+      },
+      "stages": {
+        "structural": {
+          "n": 10,
+          "median_ms": 0.594,
+          "p95_ms": 0.734,
+          "total_ms": 6.0,
+          "share": 0.0097
+        },
+        "decode": {
+          "n": 10,
+          "median_ms": 1.049,
+          "p95_ms": 1.098,
+          "total_ms": 10.2,
+          "share": 0.0164
+        },
+        "chi_square": {
+          "n": 10,
+          "median_ms": 36.599,
+          "p95_ms": 43.253,
+          "total_ms": 377.7,
+          "share": 0.6077
+        },
+        "rs": {
+          "n": 10,
+          "median_ms": 3.726,
+          "p95_ms": 3.834,
+          "total_ms": 37.3,
+          "share": 0.0601
+        },
+        "spa": {
+          "n": 10,
+          "median_ms": 1.553,
+          "p95_ms": 1.628,
+          "total_ms": 15.7,
+          "share": 0.0253
+        },
+        "ml_features": {
+          "n": 10,
+          "median_ms": 3.462,
+          "p95_ms": 3.67,
+          "total_ms": 34.8,
+          "share": 0.0559
+        },
+        "ml_predict": {
+          "n": 10,
+          "median_ms": 14.002,
+          "p95_ms": 14.081,
+          "total_ms": 139.7,
+          "share": 0.2248
+        }
+      }
+    },
+    "large_images": {
+      "run": {
+        "files_mb": 16.178,
+        "images": 10,
+        "detect_s": 41.659,
+        "mb_per_s": 0.388,
+        "images_per_s": 0.24
+      },
+      "stages": {
+        "structural": {
+          "n": 10,
+          "median_ms": 8.612,
+          "p95_ms": 17.05,
+          "total_ms": 106.3,
+          "share": 0.0025
+        },
+        "tiles": {
+          "n": 10,
+          "median_ms": 4014.592,
+          "p95_ms": 4630.409,
+          "total_ms": 41722.6,
+          "share": 0.9975
+        }
+      }
+    }
+  }
+}

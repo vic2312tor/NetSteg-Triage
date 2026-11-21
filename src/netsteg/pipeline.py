@@ -19,16 +19,22 @@ Design choices worth knowing:
   which is not shipped in the repo. When no usable model is given, L3 is skipped
   and the run still produces a ranked report from L1 + L2. This keeps the tool
   usable out of the box.
+* **Identical copies are analysed once.** Within one run, every distinct SHA-256 is
+  analysed once and its detections are reused for each identical copy (the copy's
+  own artifact_id is put on them). Every copy keeps its own artifact record and
+  provenance, marked ``identical_to`` the first copy's artifact_id. The layers are
+  deterministic, so the copies get exactly the scores a second analysis would give.
 * **One bad image never stops the run.** Each detector call is isolated; a failure
   is recorded as a note and the pipeline moves on. Structural analysis returns a
   record for any file, so every carved artifact appears in the report.
 """
 from __future__ import annotations
 
+import copy
 import json
 from pathlib import Path
 
-from netsteg.detection import classical, structural
+from netsteg.detection import alpha, classical, structural
 from netsteg.detection.pixels import FREE_PIXELS, MAX_PIXELS, png_pixels
 from netsteg.detection.tiles import tiled_detections
 from netsteg.extraction.artifacts import extract_pngs
@@ -101,6 +107,61 @@ def detect_one(path: str | Path, artifact_id: str, ml=None,
     return records, errors
 
 
+def _analysis_key(artifact: dict) -> str:
+    """What makes two artifacts the same image for analysis: identical bytes."""
+    return artifact["sha256"]
+
+
+def detect_artifacts(artifacts: list[dict], ml=None) -> tuple[list[dict], list[str], int]:
+    """Run :func:`detect_one` once per distinct image in ``artifacts``.
+
+    An artifact whose bytes match an earlier one gets ``identical_to`` (the first
+    copy's artifact_id) and a copy of that analysis under its own artifact_id.
+    Returns ``(detections, errors, analysed)``; ``analysed`` counts distinct images.
+    """
+    detections: list[dict] = []
+    errors: list[str] = []
+    first: dict[str, tuple[str, list[dict], dict]] = {}
+    for a in artifacts:
+        key = _analysis_key(a)
+        if key in first:
+            first_id, recs, note = first[key]
+            a["identical_to"] = first_id
+            a.update(copy.deepcopy(note))
+            detections.extend({**copy.deepcopy(d), "artifact_id": a["artifact_id"]} for d in recs)
+            continue
+        recs, errs = detect_one(a["path"], a["artifact_id"], ml)
+        note = alpha_fields(a["path"])
+        a.update(note)
+        first[key] = (a["artifact_id"], recs, note)
+        detections.extend(recs)
+        errors.extend(errs)
+    return detections, errors, len(first)
+
+
+def alpha_fields(path) -> dict:
+    """``alpha_note`` and ``alpha_check`` for an image whose alpha LSBs look like embedded
+    data (see detection.alpha); empty otherwise. A note for the analyst, never a score."""
+    try:
+        result = alpha.check(path)
+    except Exception:                               # a note must never stop the run
+        return {}
+    text = alpha.note(result)
+    if not text:
+        return {}
+    return {"alpha_note": text, "alpha_check": {k: result[k] for k in ("bands", "random_bands", "random_share")}}
+
+
+def add_identical_to(triage: list[dict], artifacts) -> list[dict]:
+    """Copy ``identical_to`` into each copy's triage provenance (scores untouched)."""
+    by_id = {a["artifact_id"]: a for a in artifacts}
+    for t in triage:
+        first = by_id.get(t["artifact_id"], {}).get("identical_to")
+        if first:
+            t.setdefault("provenance", {})["identical_to"] = first
+    return triage
+
+
 def report_details(artifacts, detections, triage, op_model=None, out_dir=None) -> dict:
     """Per-artifact evidence for the interactive report: the image, every layer's
     raw score against the point where it fires, and the recovery metadata."""
@@ -136,6 +197,7 @@ def report_details(artifacts, detections, triage, op_model=None, out_dir=None) -
                     "first_seen": a.get("first_seen"), "size_bytes": a.get("size_bytes"),
                     "width": a.get("width"), "height": a.get("height"),
                     "discovered_by": a.get("discovered_by"), "also_found_by": a.get("also_found_by") or [],
+                    "identical_to": a.get("identical_to"), "alpha_note": a.get("alpha_note"),
                     "status": a.get("status"), "scan_type": a.get("scan_type"),
                     "scanned_by": a.get("scanned_by"), "source_path": a.get("source_path"),
                     "validation": {k: v.get(k) for k in ("trailing_bytes", "crc_errors", "chunk_types")},
@@ -165,12 +227,17 @@ def run_triage(pcap: str | Path, out_dir: str | Path, model: str | Path | None =
                         for n in json.loads((out / "summary.json").read_text())["notes"]]
     ml, ml_note = _load_ml(model)
 
-    detections: list[dict] = []
-    errors: list[str] = []
-    for a in artifacts:
-        recs, errs = detect_one(a["path"], a["artifact_id"], ml)
-        detections.extend(recs)
-        errors.extend(errs)
+    detections, errors, analysed = detect_artifacts(artifacts, ml)
+    copies = len(artifacts) - analysed
+    alpha_notes = [f"{a['artifact_id']}: {a['alpha_note']}" for a in artifacts
+                   if a.get("alpha_note") and not a.get("identical_to")]
+    copy_notes = [f"{copies} identical cop{'y' if copies == 1 else 'ies'} (same SHA-256 as an earlier "
+                  "artifact) reused that artifact's analysis; each keeps its own record and provenance."
+                  ] if copies else []
+    if copies or alpha_notes:   # the artifact records now carry identical_to / alpha_note
+        with open(out / "artifacts.jsonl", "w") as f:
+            for a in artifacts:
+                f.write(json.dumps(a) + "\n")
 
     # Per-layer scores are kept so evaluation can compare each layer with the fused score.
     with open(out / "detections.jsonl", "w", encoding="utf-8") as f:
@@ -184,7 +251,8 @@ def run_triage(pcap: str | Path, out_dir: str | Path, model: str | Path | None =
         op_model = op.load(thresholds)
         op_note = (f"Layer thresholds from {thresholds}: each fires on about "
                    f"{op_model['target_fpr']:.0%} of clean images.")
-    triage = add_stream_integrity(fuse(detections, artifacts, operating_points=op_model), artifacts)
+    triage = add_identical_to(add_stream_integrity(fuse(detections, artifacts, operating_points=op_model),
+                                                   artifacts), artifacts)
     # A stream with conflicting overlaps may have delivered different bytes than we carved: say so.
     overlap_notes = [n for n in (overlap_note(a["artifact_id"], a) for a in artifacts) if n]
     cal_note = None
@@ -203,6 +271,7 @@ def run_triage(pcap: str | Path, out_dir: str | Path, model: str | Path | None =
     summary = {
         "pcap": str(pcap),
         "artifacts": len(artifacts),
+        "analysed": analysed,
         "triaged": len(triage),
         "layers_run": _BASE_LAYERS + (["ml"] if ml is not None else []),
         "by_tier": {t: sum(r["tier"] == t for r in triage) for t in ("high", "medium", "low")},
@@ -212,7 +281,7 @@ def run_triage(pcap: str | Path, out_dir: str | Path, model: str | Path | None =
         "calibrated": bool(calibration),
         "thresholds": str(thresholds) if thresholds else None,
         "notes": ([ml_note] if ml_note else []) + ([op_note] if op_note else [])
-                 + ([cal_note] if cal_note else []) + extraction_notes + overlap_notes + errors,
+                 + ([cal_note] if cal_note else []) + copy_notes + alpha_notes + extraction_notes + overlap_notes + errors,
     }
     # Problems with the capture file itself (e.g. a hostile pcap record length) reach the analyst.
     capture_notes = json.loads((out / "summary.json").read_text()).get("capture_notes", [])

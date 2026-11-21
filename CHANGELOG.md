@@ -3,6 +3,27 @@
 All notable changes to NetSteg-Triage. The Downloads page in `netsteg scan` (`/downloads`)
 shows the same list from `src/netsteg/releases.py`; keep the two in step.
 
+## 1.0.1 - 2026-11-20
+
+Speed proof and two small additions. No threshold, fusion rule, model or tier changed; the demo
+scorecard is unchanged (recovered 16/16, 8/9 flagged, clean 0/7).
+
+- `netsteg bench`: median and p95 milliseconds per image for each stage (structural, alpha,
+  decode, chi-square, RS, SPA, ML features, ML predict, tiles) and whole-run throughput (MB/s,
+  images/s) on the demo capture, a folder (`demo-sweep`), a capture of 20 images sent 50 times
+  each and optionally a folder of large images; written to `results/bench-<version>.json`.
+  `bench-1.0.0.json` is the baseline on 1.0.0, `bench-1.0.1.json` this release (docs/accuracy.md, "Speed")
+- SHA-256 de-duplication: within one run each distinct image is analysed once and identical copies
+  reuse its detections. Every copy keeps its own artifact record and provenance, marked
+  `identical_to` the first copy (report details, last `report.csv` column, run notes; in the portal,
+  the copies are listed on the first copy's file page). The 1,000-image repeated capture went from
+  23.65 s to 1.04 s (bench, same laptop)
+- Alpha-channel note: when an RGBA/LA image's alpha varies and the lowest bits of its alpha values
+  look random in any horizontal band, the file page and report say so. Note only: scores, tiers and
+  ranks are unchanged. Measured before turning it on: 0 of 4,923 clean images in the project's sets
+  and 2 of 2,978 macOS system PNGs with a varying alpha flagged; data in the alpha LSBs of 500 icons
+  found 500/500 when it fills the image, 193/500 at 10%
+
 ## 1.0.0 - 2026-11-20
 
 Capstone submission. Released under the MIT License (`LICENSE`).

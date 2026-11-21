@@ -58,6 +58,7 @@ class TriageReporter:
         "pcap_sha256",
         "filename",
         "overlap_conflicts",
+        "identical_to",
     ]
 
     def __init__(self, records: Optional[List[Dict[str, Any]]] = None, validate: bool = True):
@@ -200,6 +201,8 @@ class TriageReporter:
                     "filename": prov.get("filename") or "",
                     # overlapping TCP segments that disagreed (blank: not from a TCP stream)
                     "overlap_conflicts": "" if prov.get("stream_conflicts") is None else prov["stream_conflicts"],
+                    # an earlier artifact with the same SHA-256, whose analysis this copy reuses
+                    "identical_to": prov.get("identical_to") or "",
                 }
                 writer.writerow({k: csv_cell(v) for k, v in row.items()})
 
@@ -887,6 +890,7 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
       var NOTE = { quick: 'Quick scan: only structural checks ran. A low score means no structural anomaly, not that the pixels are clean. Re-drop the file with Standard or Deep to test for LSB hiding.',
                    standard: 'Standard scan: the ML layer did not run. Re-drop the file with Deep to add it.' };
       if (NOTE[d.scan_type]) Ls.appendChild(el('div', 'partial', NOTE[d.scan_type]));
+      if (d.alpha_note) Ls.appendChild(el('div', 'partial', d.alpha_note));
       if (d.overlap_caution) Ls.appendChild(el('div', 'partial', 'Caution: ' + d.overlap_caution + ' (' + d.stream_conflicts + ' conflicting overlap(s), ' + (d.overlap_policy || 'first') + ' copy kept). The score is for the bytes recovered.'));
       if (!layers.length && !d.scan_type) Ls.appendChild(el('div', 'text-muted', 'Per-layer detail not included in this report.'));
       layers.forEach(function (L) { Ls.appendChild(layerBox(L)); });
@@ -904,6 +908,7 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
       addRow(dl, 'File / URI', d.filename || p.filename); addRow(dl, 'Location on disk', d.source_path);
       addRow(dl, d.source_path ? 'Last modified (UTC)' : 'First seen (UTC)', d.first_seen);
       addRow(dl, 'Stream', p.stream_id); addRow(dl, 'Found by', d.discovered_by); addRow(dl, 'Also found by', d.also_found_by);
+      if (d.identical_to) addRow(dl, 'Identical to', d.identical_to + ' (same SHA-256; that analysis is reused)');
       if (d.stream_conflicts != null) addRow(dl, 'Overlap conflicts', d.stream_conflicts + ' (' + (d.overlap_policy || 'first') + ' copy kept)');
       addRow(dl, 'Size', d.size_bytes != null ? d.size_bytes.toLocaleString() + ' bytes' : null);
       addRow(dl, 'Dimensions', d.width ? d.width + ' × ' + d.height : null);

@@ -87,7 +87,8 @@ def test_every_csv_cell_is_guarded(tmp_path, bad):
     from netsteg.reporter import TriageReporter
     rec = {"artifact_id": bad, "rank": 1, "suspicion": 0.5, "tier": "medium", "fired_layers": [bad],
            "sha256": bad, "provenance": {"pcap_sha256": bad, "stream_id": bad, "protocol": bad,
-                                         "src": bad, "dst": bad, "filename": bad, "stream_conflicts": bad}}
+                                         "src": bad, "dst": bad, "filename": bad, "stream_conflicts": bad,
+                                         "identical_to": bad}}
     TriageReporter([rec]).to_csv(tmp_path / "r.csv")
     [row] = list(csv.DictReader(io.StringIO((tmp_path / "r.csv").read_text(encoding="utf-8"))))
     for col, cell in row.items():

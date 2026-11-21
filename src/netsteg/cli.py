@@ -121,6 +121,15 @@ def _benchmark(args) -> int:
     return benchmark(args.pcap, args.out, args.repeats)
 
 
+def _bench(args) -> int:
+    from netsteg import bench
+    r = bench.run(args.work, args.folder, args.large, args.large_limit, args.out, args.repeats,
+                  (args.icons, args.copies))
+    print(bench.table(r))
+    print(f"Saved {r['path']}")
+    return 0
+
+
 def _thresholds(args) -> int:
     from netsteg.scoring import operating_points as op
     model = op.fit_from_run(args.run_dir, args.manifest, args.fpr, args.split)
@@ -380,6 +389,17 @@ def main(argv=None) -> int:
     b.add_argument("--out", default="results/benchmark.json")
     b.add_argument("--repeats", type=int, default=3)
     b.set_defaults(func=_benchmark)
+
+    bn = sub.add_parser("bench", help="time each detection stage per image and whole-capture throughput")
+    bn.add_argument("--work", default="demo_run", help="demo work folder with the capture and model (default demo_run)")
+    bn.add_argument("--folder", default="demo-sweep", help="folder of PNGs to time file by file (default demo-sweep)")
+    bn.add_argument("--large", help="optional folder of large images (over 1 MP) to time the tiles stage")
+    bn.add_argument("--large-limit", type=int, default=10, help="at most this many large images (default 10)")
+    bn.add_argument("--repeats", type=int, default=1, help="whole-run repeats; the median is kept (default 1)")
+    bn.add_argument("--icons", type=int, default=20, help="distinct images in the repeated-image capture (default 20)")
+    bn.add_argument("--copies", type=int, default=50, help="times each is sent in that capture (default 50)")
+    bn.add_argument("--out", help="output JSON (default results/bench-<version>.json)")
+    bn.set_defaults(func=_bench)
 
     ev = sub.add_parser("evaluate", help="score a triage run against the dataset manifest (ROC, DR at 1%% FPR)")
     ev.add_argument("run_dir", help="output folder of a 'netsteg triage' run")
