@@ -115,3 +115,21 @@ def test_portal_lists_every_copy_with_its_own_provenance(tmp_path, monkeypatch):
     # Re-uploading the same capture adds nothing: copies are counted within one scan only.
     s.scan("copies.pcap", pcap.read_bytes(), scan_type="quick")
     assert len(s.by_sha(first["sha256"])["copies"]) == 4 and len(s.artifacts) == 2
+
+
+def test_files_one_byte_apart_are_analysed_separately(tmp_path, counted):
+    # Dedup is by exact SHA-256: one byte appended after IEND makes a different file, which
+    # must get its own analysis (and is flagged for the trailing data), not the clean copy's.
+    clean = _photo(6, n=128)
+    pcap = _capture(tmp_path / "near.pcap", [clean, clean + b"\x00"])
+    s = pipeline.run_triage(pcap, tmp_path / "run")
+
+    assert s["artifacts"] == 2 and s["analysed"] == 2
+    assert counted == ["A-000001", "A-000002"]
+    arts = [json.loads(x) for x in (tmp_path / "run" / "artifacts.jsonl").read_text().splitlines()]
+    assert not any("identical_to" in a for a in arts)
+    assert arts[1]["validation"]["trailing_bytes"] == 1
+    tri = {t["artifact_id"]: t for t in (json.loads(x) for x in
+                                         (tmp_path / "run" / "triage.jsonl").read_text().splitlines())}
+    assert "structural" in tri["A-000002"]["fired_layers"] and tri["A-000002"]["tier"] in ("high", "medium")
+    assert "structural" not in tri["A-000001"]["fired_layers"]
