@@ -26,6 +26,11 @@ sslkeylog*.txt
 results/**
 !results/bench-*.json
 !results/.gitkeep
+# Text summaries of each evaluation run (no images, work/ folders or models)
+!results/*/
+results/*/**
+!results/*/summary.json
+!results/*/summary.md
 reports/**
 !reports/.gitkeep
 models/
