@@ -3,6 +3,17 @@
 All notable changes to NetSteg-Triage. The Downloads page in `netsteg scan` (`/downloads`)
 shows the same list from `src/netsteg/releases.py`; keep the two in step.
 
+## 1.0.3 - 2026-11-21
+
+Display encoding only. No threshold, fusion rule, model, tier or golden score changed; the demo scorecard is
+unchanged (recovered 16/16, 8/9 flagged, clean 0/7).
+
+- Portal text showed "Â·" and "Â±" instead of "·" and "±" (scan subtitle, case report header, history
+  summaries, Limits tab): five string literals in `scan_server.py` were stored double-encoded. A test now fails
+  on any double-encoded text in the source
+- Text files the portal serves from the case (`report.csv`) are sent with `charset=utf-8`, so a browser no
+  longer guesses a legacy encoding for non-ASCII file names
+
 ## 1.0.2 - 2026-11-21
 
 Small additions. No threshold, fusion rule, model, tier or golden score changed; the demo scorecard is
