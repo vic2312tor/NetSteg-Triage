@@ -816,6 +816,54 @@ def _is_loopback(addr: str) -> bool:
     return ip.is_loopback or bool(getattr(ip, "ipv4_mapped", None) and ip.ipv4_mapped.is_loopback)
 
 
+LOCAL_NAMES = ("127.0.0.1", "localhost", "[::1]")
+_HOST_ENTRY = re.compile(r"\.?[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*")
+_HOST_PORT = re.compile(r"([a-z0-9.-]+?)\.?(?::([0-9]{1,5}))?")
+
+
+def allowed_hosts_from(value: str | None) -> tuple[str, ...]:
+    """Parse NETSTEG_ALLOWED_HOST: comma-separated host names the portal may also be served under (behind a
+    reverse proxy or tunnel). ``.example.com`` allows any subdomain of example.com (not example.com itself).
+    Empty or unset: none, so the portal answers only to this computer's own names. A malformed entry stops
+    the portal rather than being guessed at."""
+    hosts = []
+    for raw in (value or "").split(","):
+        h = raw.strip().lower()
+        if not h:
+            continue
+        h = h[:-1] if h.endswith(".") else h          # a fully qualified name's trailing dot
+        if not _HOST_ENTRY.fullmatch(h) or h.count(".") < (2 if h.startswith(".") else 0):
+            raise ValueError(f"NETSTEG_ALLOWED_HOST: {raw.strip()!r} is not a host name "
+                             "(use e.g. myapp.ngrok-free.dev or .ngrok-free.dev)")
+        hosts.append(h)
+    return tuple(hosts)
+
+
+def host_allowed(name: str, allowed: tuple[str, ...]) -> bool:
+    """``name`` (lower case, no port) is one of ``allowed``, or a subdomain of a ``.suffix`` entry."""
+    return any(name.endswith(a) and len(name) > len(a) if a.startswith(".") else name == a for a in allowed)
+
+
+def _split_host(value: str) -> tuple[str, str | None] | None:
+    """``name[:port]`` from a Host header or Origin, lower-cased; None if it is not a plain DNS name."""
+    m = _HOST_PORT.fullmatch(value.strip().lower())
+    return (m.group(1), m.group(2)) if m else None
+
+
+def _forwarded_ip(value: str) -> str | None:
+    """One X-Forwarded-For entry as a normalised IP (``1.2.3.4``, ``1.2.3.4:5678``, ``[::1]:80``), or None."""
+    import ipaddress
+    v = value.strip()
+    if v.startswith("[") and "]" in v:
+        v = v[1:v.index("]")]
+    elif v.count(":") == 1:
+        v = v.split(":", 1)[0]
+    try:
+        return str(ipaddress.ip_address(v))
+    except ValueError:
+        return None
+
+
 def content_security_policy(nonce: str | None) -> str:
     """Scripts only with this response's nonce; nothing may frame the portal or post it elsewhere.
     Inline style attributes stay allowed (the pages use many; styles cannot run code). connect-src is
@@ -826,12 +874,19 @@ def content_security_policy(nonce: str | None) -> str:
             "frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
 
 
-def make_handler(session: ScanSession, users=None, sessions=None, allow_signup: bool = False, ai=None):
+def make_handler(session: ScanSession, users=None, sessions=None, allow_signup: bool = False, ai=None,
+                 allowed_hosts: tuple[str, ...] | None = None):
     """Request handler. With ``users`` (a non-empty UserStore) every page and API
-    call needs a signed-in analyst; without it the page is open on this machine."""
+    call needs a signed-in analyst; without it the page is open on this machine.
+
+    ``allowed_hosts`` (default: from NETSTEG_ALLOWED_HOST) are extra names the portal answers to behind a
+    local reverse proxy or tunnel. Only then, and only from a loopback peer (the proxy), are
+    X-Forwarded-Proto and X-Forwarded-For believed."""
     from netsteg import auth
 
     sessions = sessions or auth.Sessions()
+    if allowed_hosts is None:
+        allowed_hosts = allowed_hosts_from(os.environ.get("NETSTEG_ALLOWED_HOST"))
 
     def login_required() -> bool:            # sign-in starts as soon as an account exists
         return bool(users)
@@ -859,11 +914,48 @@ def make_handler(session: ScanSession, users=None, sessions=None, allow_signup: 
         def _host_ok(self) -> bool:
             # A page on evil.example can re-point its own name at 127.0.0.1 (DNS rebinding); the browser
             # then treats the portal as evil.example's, but still sends "Host: evil.example".
+            # Names in NETSTEG_ALLOWED_HOST are also accepted, on any port (the proxy's, not ours).
             port = self.server.server_address[1]
             hosts = self.headers.get_all("Host") or []
-            names = ("127.0.0.1", "localhost", "[::1]")
-            ok = {f"{n}:{port}" for n in names} | (set(names) if port == 80 else set())
-            return len(hosts) == 1 and hosts[0].strip().lower() in ok
+            ok = {f"{n}:{port}" for n in LOCAL_NAMES} | (set(LOCAL_NAMES) if port == 80 else set())
+            if len(hosts) != 1:
+                return False
+            if hosts[0].strip().lower() in ok:
+                return True
+            hp = _split_host(hosts[0]) if allowed_hosts else None
+            return hp is not None and host_allowed(hp[0], allowed_hosts)
+
+        # -- behind a local proxy: what the proxy says about the browser's connection
+        def _proxied(self) -> bool:
+            """Forwarded headers count only when we were deliberately put behind a proxy (allowed hosts set)
+            and this connection comes from this computer (where the proxy runs). Otherwise anyone could write
+            them."""
+            return bool(allowed_hosts) and _is_loopback(self.client_address[0])
+
+        def _forwarded_last(self, name: str) -> str | None:
+            """The right-most value of a forwarded header: the one our own proxy added. Entries to its left
+            were sent by the client (ngrok and nginx append to them) and could say anything."""
+            if not self._proxied():
+                return None
+            values = [v.strip() for h in (self.headers.get_all(name) or []) for v in h.split(",")]
+            values = [v for v in values if v]
+            return values[-1] if values else None
+
+        def _scheme(self) -> str:
+            """``https`` when our proxy says the browser connected over TLS, else ``http``."""
+            proto = (self._forwarded_last("X-Forwarded-Proto") or "").lower()
+            return proto if proto in ("http", "https") else "http"
+
+        def _client_ip(self) -> tuple[str, bool]:
+            """(address for the sign-in throttle, forwarded?). Behind our proxy, the address it saw; a
+            forwarded value that is not an IP still counts as remote, under a fixed key."""
+            fwd = self._forwarded_last("X-Forwarded-For")
+            if fwd is not None:
+                return _forwarded_ip(fwd) or "unparseable-forwarded-for", True
+            return self.client_address[0], False
+
+        def _cookie_attrs(self) -> str:
+            return "HttpOnly; SameSite=Strict; Path=/" + ("; Secure" if self._scheme() == "https" else "")
 
         # -- every response: security headers (also on errors sent by the base class)
         def end_headers(self):
@@ -926,9 +1018,11 @@ def make_handler(session: ScanSession, users=None, sessions=None, allow_signup: 
             """Throttle keys: the user name (lower-cased; unknown names count the same), plus the client
             address unless it is loopback. Every browser on this computer arrives from 127.0.0.1 or ::1, so
             an address counter there would be one global lockout: one storm against any name would lock
-            out every analyst. The per-user counter still applies."""
+            out every analyst. The per-user counter still applies. Behind a proxy every connection is
+            loopback, so the address the proxy forwarded is used instead and is never exempt."""
             keys = (f"user:{(name or '').strip().lower()[:64]}",)
-            return keys if _is_loopback(self.client_address[0]) else keys + (f"addr:{self.client_address[0]}",)
+            ip, forwarded = self._client_ip()
+            return keys if not forwarded and _is_loopback(ip) else keys + (f"addr:{ip}",)
 
         def _too_many(self, wait: int, page=None):
             return self._login_page(f"Too many attempts. Wait {wait} second{'s' if wait != 1 else ''} and try again.",
@@ -1056,7 +1150,19 @@ def make_handler(session: ScanSession, users=None, sessions=None, allow_signup: 
             if origin == "null":
                 return site == "same-origin"
             port = self.server.server_address[1]
-            return origin.lower() in {f"http://{h}:{port}" for h in ("127.0.0.1", "localhost", "[::1]")}
+            origin = origin.lower()
+            if origin in {f"http://{h}:{port}" for h in LOCAL_NAMES}:
+                return True
+            # An allowed proxied name, over http or https on any port, and the same name the request
+            # was sent to (one allowed host may not post to another). When our proxy says which scheme
+            # the browser used, the Origin must use it too.
+            scheme, sep, rest = origin.partition("://")
+            if not allowed_hosts or not sep or scheme not in ("http", "https"):
+                return False
+            if self._forwarded_last("X-Forwarded-Proto") is not None and scheme != self._scheme():
+                return False
+            hp, own = _split_host(rest), _split_host((self.headers.get("Host") or ""))
+            return hp is not None and own is not None and hp[0] == own[0] and host_allowed(hp[0], allowed_hosts)
 
         def _login_page(self, error="", page=None, status=None, headers=None):
             import html
@@ -1068,8 +1174,8 @@ def make_handler(session: ScanSession, users=None, sessions=None, allow_signup: 
             token = sessions.create(name)
             users.touch(name)
             auth.audit(session.root, name, action, **fields)
-            return self._redirect("/", {"Set-Cookie": f"netsteg_session={token}; HttpOnly; "
-                                                      f"SameSite=Strict; Path=/; Max-Age={auth.SESSION_HOURS * 3600}"})
+            return self._redirect("/", {"Set-Cookie": f"netsteg_session={token}; {self._cookie_attrs()}; "
+                                                      f"Max-Age={auth.SESSION_HOURS * 3600}"})
 
         # -- GET
         def do_GET(self):
@@ -1305,7 +1411,7 @@ def make_handler(session: ScanSession, users=None, sessions=None, allow_signup: 
                     if users.has_mfa(name):
                         tok = sessions.create_pending(name)
                         auth.audit(session.root, name, "sign_in_password_ok", mfa="required")
-                        return self._redirect("/login/mfa", {"Set-Cookie": f"netsteg_mfa={tok}; HttpOnly; SameSite=Strict; Path=/; Max-Age=300"})
+                        return self._redirect("/login/mfa", {"Set-Cookie": f"netsteg_mfa={tok}; {self._cookie_attrs()}; Max-Age=300"})
                     sessions.throttle.clear(keys[0])
                     return self._start_session(name, "sign_in")
                 lock = sessions.throttle.fail(*keys)
@@ -1328,7 +1434,7 @@ def make_handler(session: ScanSession, users=None, sessions=None, allow_signup: 
                     auth.audit(session.root, name, "mfa_failed", attempt=tries, locked_for=lock)
                     if tries >= auth.MFA_TRIES:
                         return self._login_page(f"{auth.MFA_TRIES} wrong codes. Enter your password again.", status=401,
-                                                headers={"Set-Cookie": "netsteg_mfa=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0"})
+                                                headers={"Set-Cookie": f"netsteg_mfa=; {self._cookie_attrs()}; Max-Age=0"})
                     return self._login_page("That code is not valid. Check the time on your phone and try the newest code.", auth.MFA_PAGE)
                 sessions.pending_user(tok, consume=True)
                 sessions.throttle.clear(keys[0])
@@ -1344,7 +1450,7 @@ def make_handler(session: ScanSession, users=None, sessions=None, allow_signup: 
                 if user:
                     auth.audit(session.root, user, "sign_out")
                 return self._redirect("/login" if login_required() else "/",
-                                      {"Set-Cookie": "netsteg_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0"})
+                                      {"Set-Cookie": f"netsteg_session=; {self._cookie_attrs()}; Max-Age=0"})
 
             ok, user = self._user()
             if not ok:
@@ -1442,9 +1548,15 @@ def serve(work="scan_session", model=None, thresholds=None, port=8765, open_brow
         model, thresholds = default_model_files()
     session = ScanSession(work, model=model, thresholds=thresholds)
     users = UserStore(Path(work) / "users.json")
-    httpd = ThreadingHTTPServer(("127.0.0.1", port), make_handler(session, users, allow_signup=allow_signup, ai=ai))
+    allowed = allowed_hosts_from(os.environ.get("NETSTEG_ALLOWED_HOST"))
+    # Always this computer only: a reverse proxy or tunnel for the names above connects here locally.
+    httpd = ThreadingHTTPServer(("127.0.0.1", port), make_handler(session, users, allow_signup=allow_signup, ai=ai,
+                                                                  allowed_hosts=allowed))
     url = f"http://127.0.0.1:{httpd.server_address[1]}/"
     print(f"NetSteg scan page: {url}")
+    if allowed:
+        print(f"  Also answering, through a local reverse proxy, to: {', '.join(allowed)} (NETSTEG_ALLOWED_HOST)."
+              + ("" if users else " No account exists yet: set up sign-in before sharing the address."))
     print(f"  {session.describe()}")
     if users:
         print(f"  Sign-in required ({len(users.users)} account(s)). Manage with `netsteg users`."
