@@ -80,6 +80,15 @@ Copy the chain head from the portal footer or the case report into your case
 notes, off this computer; `netsteg audit verify scan_session --anchor <head>`
 later proves nothing after it was removed. SECURITY.md explains the limits.
 
+The portal listens on 127.0.0.1 only and answers only to `127.0.0.1`,
+`localhost` and `[::1]`. To use it through a reverse proxy or tunnel on the same
+computer (ngrok, Caddy, nginx on a VPS), set up sign-in first, then start it with
+`NETSTEG_ALLOWED_HOST=myapp.ngrok-free.dev netsteg scan` and point the proxy at
+`http://127.0.0.1:8765`. The proxy must send `X-Forwarded-For` (and
+`X-Forwarded-Proto` for HTTPS), so each remote client is throttled by its own
+address and cookies are marked `Secure`. Details and caveats are in SECURITY.md,
+"Serving behind a reverse proxy".
+
 Benchmark values include extraction, hashing and artifact writes. Results record
 capture size/hash, Python/platform, individual repetitions and median seconds per
 decimal 100 MB. Cache is not flushed. Use representative authorized captures and

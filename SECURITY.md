@@ -2,7 +2,9 @@
 
 NetSteg-Triage is a capstone tool for analysing evidence on one analyst's computer or a lab machine. The
 `netsteg scan` portal is a small web server for **this computer only**; it is not built to be exposed on a
-network or the internet.
+network or the internet. It always listens on 127.0.0.1. To reach it from elsewhere through a reverse proxy
+or tunnel, see [Serving behind a reverse proxy](#serving-behind-a-reverse-proxy-opt-in), which is off by
+default.
 
 ## What the portal protects against
 
@@ -11,8 +13,8 @@ same browser** while you use it.
 
 | Threat | Protection |
 |---|---|
-| Another site reading or changing the portal (DNS rebinding) | Requests are answered only when the `Host` is `127.0.0.1`, `localhost` or `[::1]` on the portal's own port; anything else gets 421 |
-| Another site posting forms or API calls (CSRF) | POSTs from another site or another local port are refused (403), using `Origin` and `Sec-Fetch-Site`. Session cookies are `HttpOnly; SameSite=Strict` |
+| Another site reading or changing the portal (DNS rebinding) | Requests are answered only when the `Host` is `127.0.0.1`, `localhost` or `[::1]` on the portal's own port, or a name you listed in `NETSTEG_ALLOWED_HOST` (off by default); anything else gets 421 |
+| Another site posting forms or API calls (CSRF) | POSTs from another site or another local port are refused (403), using `Origin` and `Sec-Fetch-Site`. Session cookies are `HttpOnly; SameSite=Strict`, plus `Secure` when a trusted proxy reports HTTPS |
 | Script injected through evidence text (file names, URIs, payloads) | Evidence is HTML-escaped; every response carries a Content-Security-Policy that runs only scripts with that response's nonce, allows connections only to the portal itself (`connect-src 'self'`), and forbids framing (`frame-ancestors 'none'`), `<base>` and posting forms elsewhere |
 | Evidence leaking from pages | `Referrer-Policy: no-referrer`, `Cache-Control: no-store`. No page contacts the internet: the Downloads page lists versions built into this copy, and *Check GitHub for updates* only opens GitHub in a new tab when you click it |
 | Evidence text that fools a person or a program | Every string from evidence (file names, PNG text chunks, e-mail subjects, SMB paths, HTTP headers, folder names) is shown through `netsteg/safe_text.py`: ANSI escapes and other control characters are removed, so a name cannot recolour or clear a terminal; bidirectional controls (U+202A–202E, U+2066–2069, U+200E/200F, U+061C) show as a visible marker such as `[U+202E]`, so `photo[U+202E]gpj.exe` cannot pass as a `.jpg`, and zero-width or invisible format characters (U+200B–200D, U+2060, U+FEFF, U+00AD) show the same way, so `pay[U+200B]pal.png` cannot pass for `paypal.png`; names are capped at 255 characters. CSV cells that start with `=`, `+`, `-`, `@`, a tab or a carriage return, even after leading spaces, get a leading apostrophe (OWASP), in `report.csv` and the report's *Export CSV*. The raw value stays in `triage.jsonl`, `artifacts.jsonl`, `audit.jsonl` and the per-file JSON export, for the record |
@@ -20,8 +22,40 @@ same browser** while you use it.
 | TCP segments that overlap with different bytes (the receiver may have seen other bytes than were carved) | Reassembly keeps the first copy and counts each conflict; the count and policy are in every file's provenance, `report.csv` (`overlap_conflicts`), and a caution on the file page, the report and the triage notes. Scores are not changed |
 | Reading files outside the case | Static files only from the case's `artifacts/` folder plus its `report.csv` and `triage.jsonl`; `..`, percent-encoding and backslashes in the path are refused |
 | Oversized or stalled requests | Content-Length must be plain digits (400), within 64 KB, or 200 MB for an upload (413), and arrive within 30 s (408) |
-| Password and code guessing | Backoff per user name (1 s, 2 s, 4 s … 5 min, answered with 429 and Retry-After, never by sleeping). Unknown names are treated exactly like real ones. Five wrong codes end the sign-in. Every failure is in the audit log |
+| Password and code guessing | Backoff per user name, and per client address for anything that is not a browser on this computer (1 s, 2 s, 4 s … 5 min, answered with 429 and Retry-After, never by sleeping). Unknown names are treated exactly like real ones. Five wrong codes end the sign-in. Every failure is in the audit log |
 | An analyst clearing the case or reading the disk | `/api/reset` and folder sweeps are for the **admin** role only (403 and an audit entry "denied" otherwise) |
+
+## Serving behind a reverse proxy (opt-in)
+
+By default the portal answers only to this computer's own names. To serve it through ngrok, Caddy, nginx
+on a VPS or a similar proxy, list the public names in `NETSTEG_ALLOWED_HOST` (comma-separated) and point
+the proxy at `http://127.0.0.1:8765`:
+
+```bash
+NETSTEG_ALLOWED_HOST=myapp.ngrok-free.dev netsteg scan --no-browser
+NETSTEG_ALLOWED_HOST=.ngrok-free.dev netsteg scan      # a leading dot: any subdomain (not the name itself)
+```
+
+- The portal still listens on **127.0.0.1 only**. The proxy has to run on the same computer.
+- Those names are accepted in `Host` on any port, and in `Origin` over http or https, but only when the
+  `Origin` names the same host the request went to.
+- Only while `NETSTEG_ALLOWED_HOST` is set, and only from a loopback connection (the proxy), the portal
+  believes `X-Forwarded-Proto` and `X-Forwarded-For`, and in each it reads only the **right-most** value:
+  that is the one your proxy added. Values further left come from the client, because ngrok and nginx
+  (`$proxy_add_x_forwarded_for`) append to them. With `X-Forwarded-Proto: https`, cookies are sent
+  `Secure`, and a browser's `Origin` has to be `https://`.
+- Each remote client is throttled by the address your proxy saw, as well as by user name. A browser on this
+  computer that does not go through the proxy keeps the loopback exemption. **Your proxy must set
+  `X-Forwarded-For`** (ngrok, Caddy and nginx with `proxy_set_header X-Forwarded-For
+  $proxy_add_x_forwarded_for` do). Without it, every remote client looks like a local one and gets only
+  the per-user limit.
+- Use exactly one proxy hop. Behind two (for example a CDN in front of nginx), the right-most entry is the
+  first proxy's address, so all clients share one address counter.
+- nginx: also `proxy_set_header Host $host;` and `proxy_set_header X-Forwarded-Proto $scheme;`.
+- **Set up sign-in before you share the address.** With no account the portal is open to whoever reaches
+  it, and the first-run *Set up sign-in* page makes its visitor the admin.
+- A leading-dot entry for a shared domain (`.ngrok-free.dev`) also accepts other people's tunnels in
+  `Host`. Prefer the exact name.
 
 ## Accounts
 
