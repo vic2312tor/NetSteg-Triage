@@ -80,7 +80,11 @@ flowchart LR
 
 ## 📈 Results
 
-Measured on **BOSSbase 1.01** (1,000 photos: 500 train, 200 calibrate, 300 test; 3,300 test images) and **RAISE** camera photos, with 95% bootstrap intervals. Full method and numbers: [docs/accuracy.md](docs/accuracy.md).
+Measured on **BOSSbase 1.01** (1,000 photos: 500 train, 200 calibrate, 300 test; 3,300 test images) and **RAISE** camera photos, with 95% bootstrap intervals. Full method, numbers and citations: [docs/accuracy.md](docs/accuracy.md) · Architecture, threat model & RQ1–RQ5 traceability: [docs/architecture.md](docs/architecture.md).
+
+<p align="center">
+  <img src="docs/assets/evaluation-summary.png" alt="NetSteg-Triage empirical evaluation summary for RQ1 to RQ4" width="100%">
+</p>
 
 | | Question | Target | Result |
 |---|---|---|---|
@@ -203,7 +207,7 @@ src/netsteg/
   scan_server.py   the scan portal · auth.py accounts, MFA, audit chain
   experiment.py    BOSSbase / RAISE evaluation · carving_eval.py RQ1
   cli.py           the `netsteg` command
-docs/              user_guide.md · accuracy.md · demo.md · dataset_acquisition.md · interfaces.md
+docs/              user_guide.md · accuracy.md · architecture.md · demo.md · dataset_acquisition.md · interfaces.md
   project/         charter, project plan, proposal and planning prompt
 tests/             pytest suite, run by CI on every pull request
 data/              local only: covers, stego, captures (never committed)

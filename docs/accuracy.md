@@ -1,5 +1,9 @@
 # Accuracy work: held-out benchmark and rule 2b
 
+![NetSteg-Triage empirical evaluation summary (RQ1–RQ4)](assets/evaluation-summary.png)
+
+*Regenerate directly from committed `results/*/summary.json` via `python tools/make_figures.py`. For the system threat model and full RQ1–RQ5 / H1–H5 traceability matrix, see [architecture.md](architecture.md).*
+
 ## Carving under impairment (RQ1, 15 Nov 2026)
 
 `netsteg carving-eval --name carving`: 20 demo captures (320 PNGs: 140 HTTP downloads, 20 HTTP uploads,
