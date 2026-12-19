@@ -1,5 +1,9 @@
 # Accuracy work: held-out benchmark and rule 2b
 
+![NetSteg-Triage empirical evaluation summary (RQ1–RQ4)](assets/evaluation-summary.png)
+
+*Regenerate directly from committed `results/*/summary.json` via `python tools/make_figures.py`. For the system threat model and full RQ1–RQ5 / H1–H5 traceability matrix, see [architecture.md](architecture.md).*
+
 ## Carving under impairment (RQ1, 15 Nov 2026)
 
 `netsteg carving-eval --name carving`: 20 demo captures (320 PNGs: 140 HTTP downloads, 20 HTTP uploads,
@@ -247,7 +251,7 @@ future versions.
 |---|---|---|
 | **JPEG coefficient-domain tools** (steghide, F5, OutGuess) | JPEG gets the structural check only (data after the end marker). No layer reads DCT coefficients, so data these tools hide inside the JPEG is not detected. | Not measured |
 | **Adaptive embedding** (HUGO, WOW, S-UNIWARD) at low rates | These change pixel values by ±1, in textured regions chosen to be hard to model. The chi-square, RS and SPA layers look for the pairs fingerprint of LSB *replacement*, which ±1 changes do not leave. | Not measured. The nearest measured case, LSB matching (random ±1, not adaptive), is flagged in 1% / 2% / 6% of BOSSbase images at 0.1 / 0.2 / 0.4 bpp |
-| **LSB matching** (±1) | Blind spot of the shipped layers (above). An experimental LSB-matching specialist (SPAM-686 features, branch `exp/lsbm-specialist`, `results/lsbm-specialist/`) is **not in fusion** and does not affect any tier. | Shipped: 1 / 2 / 6% at 0.1 / 0.2 / 0.4 bpp. Specialist alone, at 1% false alarms on BOSSbase: 9.0 / 31.0 / 62.7%; clean RAISE false alarms 2.7% with BOSSbase thresholds |
+| **LSB matching** (±1) | Blind spot of the shipped layers (above). A follow-up LSB-matching specialist experiment (full SPAM-686 features with L2 logistic regression, `results/lsbm-specialist/summary.md`) is **not in fusion** and does not affect any tier. | Shipped: 1 / 2 / 6% at 0.1 / 0.2 / 0.4 bpp. Specialist alone, at 1% false alarms on BOSSbase: 9.0 / 31.0 / 62.7% (paired) and 22.3 / 48.0 / 69.3% (multi-rate; AUC 0.979, $P_E$ 0.073); clean RAISE false alarms 2.7% with BOSSbase thresholds |
 | **LSB replacement at 0.1 bpp** | Below the RS/SPA fire points on smooth photos. | 4% on BOSSbase, 9% on RAISE (BOSSbase thresholds), 1% on RAISE with RAISE thresholds |
 | **Large camera photos** (over 1 MP) | Analysed in 16 tiles of 512×512; a payload in one region is often outside every tile. | 8.7% of one-region 0.4 bpp payloads, 6.7% of whole-image 0.2 bpp payloads, on 150 RAISE originals |
 | **Encrypted traffic** (HTTPS/TLS, QUIC, FTPS, encrypted SMB3) | Files inside encrypted sessions cannot be read, so they are never carved or scored. FTP stops reading a session after `AUTH TLS`; encrypted SMB3 messages are skipped. QUIC runs over UDP, and only TCP is reassembled. | Not applicable: no file is recovered |
@@ -349,3 +353,16 @@ and most of each tile), and the fixed ~14 ms of every `predict_proba` call on th
   calibrate against the image itself. Only then can it be trusted to fire alone.
 - **Revisit second-bit-plane detection** once thresholds can be fitted per source; it is
   strong within one source.
+
+## References
+
+- Bas, P., Filler, T., & Pevný, T. (2011). "Break Our Steganographic System": The ins and outs of organizing BOSS. In *Information Hiding (IH 2011)*, Lecture Notes in Computer Science (Vol. 6958, pp. 59–70). Springer. https://doi.org/10.1007/978-3-642-24178-9_5
+- Dang-Nguyen, D.-T., Pasquini, C., Conotter, V., & Boato, G. (2015). RAISE: A raw images dataset for digital image forensics. In *Proceedings of the 6th ACM Multimedia Systems Conference (MMSys '15)* (pp. 219–224). ACM. https://doi.org/10.1145/2713168.2713194
+- Dumitrescu, S., Wu, X., & Wang, Z. (2003). Detection of LSB steganography via sample pair analysis. *IEEE Transactions on Signal Processing*, 51(7), 1995–2007. https://doi.org/10.1109/TSP.2003.812753
+- Fridrich, J., Goljan, M., & Du, R. (2001). Reliable detection of LSB steganography in color and grayscale images. In *Proceedings of the 2001 Workshop on Multimedia and Security: New Challenges (MM&Sec '01)* (pp. 27–30). ACM. https://doi.org/10.1145/1232454.1232466
+- International Organization for Standardization. (2004). *Information technology — Computer graphics and image processing — Portable Network Graphics (PNG): Functional specification* (ISO/IEC 15948:2004). https://www.iso.org/standard/29581.html
+- Kent, K., Chevalier, S., Grance, T., & Dang, H. (2006). *Guide to integrating forensic techniques into incident response* (NIST Special Publication 800-86). National Institute of Standards and Technology. https://doi.org/10.6028/NIST.SP.800-86
+- Ker, A. D. (2005). Steganalysis of LSB matching in grayscale images. *IEEE Signal Processing Letters*, 12(6), 441–444. https://doi.org/10.1109/LSP.2005.847889
+- MITRE Corporation. (2026). *MITRE ATT&CK: Steganography (T1027.003) and Exfiltration over alternative protocol (T1048.003)*. https://attack.mitre.org/
+- Pevný, T., Bas, P., & Fridrich, J. (2010). Steganalysis by subtractive pixel adjacency matrix. *IEEE Transactions on Information Forensics and Security*, 5(2), 215–224. https://doi.org/10.1109/TIFS.2010.2045842
+- Westfeld, A., & Pfitzmann, A. (2000). Attacks on steganographic systems: Breaking the steganographic utilities EzStego, Jsteg, Steganos, and S-Tools—and some lessons learned. In *Information Hiding (IH 1999)*, Lecture Notes in Computer Science (Vol. 1768, pp. 61–76). Springer. https://doi.org/10.1007/10719724_5

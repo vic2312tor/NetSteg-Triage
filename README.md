@@ -4,7 +4,7 @@
 
 <p align="center">
   <img alt="Python" src="https://img.shields.io/badge/python-3.11%2B-0B1F3A?style=for-the-badge&logo=python&logoColor=white">
-  <img alt="Version" src="https://img.shields.io/badge/version-1.0.3-14B8A6?style=for-the-badge">
+  <img alt="Version" src="https://img.shields.io/badge/version-1.0.4-14B8A6?style=for-the-badge">
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-0B1F3A?style=for-the-badge"></a>
   <a href="https://github.com/vic2312tor/NetSteg-Triage/actions/workflows/ci.yml"><img alt="Tests" src="https://img.shields.io/github/actions/workflow/status/vic2312tor/NetSteg-Triage/ci.yml?branch=main&style=for-the-badge&label=tests"></a>
   <img alt="Capstone" src="https://img.shields.io/badge/M.S.%20Cybersecurity-Capstone%20%C2%B7%20Group%206-7C3AED?style=for-the-badge">
@@ -23,7 +23,7 @@
 
 **NetSteg-Triage** turns a network capture into a **ranked, explained, hash-verified list of the PNG images most likely to hide data**, so an investigator starts at the top of the list instead of opening every image.
 
-It pulls images out of HTTP, SMTP, FTP and SMB2 traffic, checks each one with five detection layers, and gives every result a suspicion score, a tier (High, Medium, Low), the reasons behind it, and the network flow it travelled on. Everything runs offline on a laptop, and every action is written to a tamper-evident audit log.
+It pulls images out of HTTP, SMTP, FTP and SMB2 traffic, checks each one with three detection layers (five detectors), and gives every result a suspicion score, a tier (High, Medium, Low), the reasons behind it, and the network flow it travelled on. Everything runs offline on a laptop, and every action is written to a tamper-evident audit log.
 
 > [!NOTE]
 > NetSteg gives **leads, not verdicts**. A High score says where to look first; the analyst confirms it by examining the hidden data.
@@ -80,7 +80,11 @@ flowchart LR
 
 ## 📈 Results
 
-Measured on **BOSSbase 1.01** (1,000 photos: 500 train, 200 calibrate, 300 test; 3,300 test images) and **RAISE** camera photos, with 95% bootstrap intervals. Full method and numbers: [docs/accuracy.md](docs/accuracy.md).
+Measured on **BOSSbase 1.01** (1,000 photos: 500 train, 200 calibrate, 300 test; 3,300 test images) and **RAISE** camera photos, with 95% bootstrap intervals. Full method, numbers and citations: [docs/accuracy.md](docs/accuracy.md) · Architecture, threat model & RQ1–RQ5 traceability: [docs/architecture.md](docs/architecture.md).
+
+<p align="center">
+  <img src="docs/assets/evaluation-summary.png" alt="NetSteg-Triage empirical evaluation summary for RQ1 to RQ4" width="100%">
+</p>
 
 | | Question | Target | Result |
 |---|---|---|---|
@@ -90,7 +94,7 @@ Measured on **BOSSbase 1.01** (1,000 photos: 500 train, 200 calibrate, 300 test;
 | **RQ4** | How much does it drop on unseen cameras? | AUC drop | Ranking holds (AUC **0.82 → 0.82**); false alarms rise from 1% to 4% |
 | **RQ5** | How much review does ranking save? | Top 10% holds ≥ 80% | Close: **74%** at 1-in-100 prevalence (95% CI 50–100%) |
 
-**Known limit:** LSB matching (±1) leaves no pairs fingerprint and is rarely caught. It needs a stronger learned detector.
+**Known limit & follow-up:** LSB matching (±1) leaves no pairs fingerprint and is rarely caught by the shipped layers (≤ 6%). A dedicated follow-up experiment using full second-order SPAM-686 features ([results/lsbm-specialist/summary.md](results/lsbm-specialist/summary.md)) raised BOSSbase detection at 1% false alarms to **62.7%–69.3%** at 0.4 bpp (AUC **0.979**, $P_E$ **0.073**), confirming a stronger learned detector closes this blind spot. Formal academic citations and methodology details are in [docs/accuracy.md](docs/accuracy.md#references).
 
 ## 🖥️ Using the scan portal
 
@@ -203,7 +207,7 @@ src/netsteg/
   scan_server.py   the scan portal · auth.py accounts, MFA, audit chain
   experiment.py    BOSSbase / RAISE evaluation · carving_eval.py RQ1
   cli.py           the `netsteg` command
-docs/              user_guide.md · accuracy.md · demo.md · dataset_acquisition.md · interfaces.md
+docs/              user_guide.md · accuracy.md · architecture.md · demo.md · dataset_acquisition.md · interfaces.md
   project/         charter, project plan, proposal and planning prompt
 tests/             pytest suite, run by CI on every pull request
 data/              local only: covers, stego, captures (never committed)

@@ -1,6 +1,6 @@
-# Release and submission handoff
+# Release and submission handoff (Historical M5 / v0.10.0 snapshot)
 
-Prepared for Bridget’s branch on 16 November 2026.
+> **Historical QA snapshot:** Prepared for Bridget’s branch on 16 November 2026 against baseline `v0.10.0` (before `v1.0.0`–`v1.0.4` hardening, tagging, and final submission packaging). Preserved here as M5 QA and benchmark evidence; see `CHANGELOG.md`, `SECURITY.md`, and `docs/accuracy.md` for current `1.0.x` status.
 
 ## Included
 - Controlled extraction benchmark: 6.34 seconds per 100 MB, 441 exact recoveries.

@@ -119,7 +119,7 @@ PCAP_MAGIC = (b"\xd4\xc3\xb2\xa1", b"\xa1\xb2\xc3\xd4", b"\x4d\x3c\xb2\xa1", b"\
 
 
 def _short(p: Path) -> str:
-    """A folder as an analyst would say it: ~/Downloads rather than /Users/victor/Downloads."""
+    """A folder as an analyst would say it: ~/Downloads rather than /Users/analyst/Downloads."""
     try:
         return "~/" + Path(p).resolve().relative_to(Path.home().resolve()).as_posix()
     except ValueError:

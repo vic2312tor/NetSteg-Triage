@@ -1,0 +1,226 @@
+{
+  "name": "carving",
+  "version": "1.0.4",
+  "date": "2026-12-19",
+  "seed": 2026,
+  "reps": 20,
+  "images": 320,
+  "per_protocol": {
+    "http": 140,
+    "http-upload": 20,
+    "smtp": 60,
+    "ftp": 40,
+    "smb": 60
+  },
+  "results": [
+    {
+      "condition": "loss",
+      "loss": 0.0,
+      "reorder": 0.0,
+      "segments_dropped": 0,
+      "protocol-aware": {
+        "total": 1.0,
+        "by_protocol": {
+          "http": 1.0,
+          "http-upload": 1.0,
+          "smtp": 1.0,
+          "ftp": 1.0,
+          "smb": 1.0
+        }
+      },
+      "carving only": {
+        "total": 0.565625,
+        "by_protocol": {
+          "http": 1.0,
+          "http-upload": 0.0,
+          "smtp": 0.0,
+          "ftp": 1.0,
+          "smb": 0.016666666666666666
+        }
+      }
+    },
+    {
+      "condition": "loss",
+      "loss": 0.001,
+      "reorder": 0.0,
+      "segments_dropped": 30,
+      "protocol-aware": {
+        "total": 0.9,
+        "by_protocol": {
+          "http": 0.9142857142857143,
+          "http-upload": 0.8,
+          "smtp": 0.8333333333333334,
+          "ftp": 0.95,
+          "smb": 0.9333333333333333
+        }
+      },
+      "carving only": {
+        "total": 0.521875,
+        "by_protocol": {
+          "http": 0.9142857142857143,
+          "http-upload": 0.0,
+          "smtp": 0.0,
+          "ftp": 0.95,
+          "smb": 0.016666666666666666
+        }
+      }
+    },
+    {
+      "condition": "loss",
+      "loss": 0.005,
+      "reorder": 0.0,
+      "segments_dropped": 141,
+      "protocol-aware": {
+        "total": 0.58125,
+        "by_protocol": {
+          "http": 0.6642857142857143,
+          "http-upload": 0.5,
+          "smtp": 0.45,
+          "ftp": 0.725,
+          "smb": 0.45
+        }
+      },
+      "carving only": {
+        "total": 0.384375,
+        "by_protocol": {
+          "http": 0.6642857142857143,
+          "http-upload": 0.0,
+          "smtp": 0.0,
+          "ftp": 0.725,
+          "smb": 0.016666666666666666
+        }
+      }
+    },
+    {
+      "condition": "loss",
+      "loss": 0.01,
+      "reorder": 0.0,
+      "segments_dropped": 258,
+      "protocol-aware": {
+        "total": 0.359375,
+        "by_protocol": {
+          "http": 0.45,
+          "http-upload": 0.4,
+          "smtp": 0.13333333333333333,
+          "ftp": 0.525,
+          "smb": 0.25
+        }
+      },
+      "carving only": {
+        "total": 0.265625,
+        "by_protocol": {
+          "http": 0.45,
+          "http-upload": 0.0,
+          "smtp": 0.0,
+          "ftp": 0.525,
+          "smb": 0.016666666666666666
+        }
+      }
+    },
+    {
+      "condition": "loss",
+      "loss": 0.02,
+      "reorder": 0.0,
+      "segments_dropped": 512,
+      "protocol-aware": {
+        "total": 0.18125,
+        "by_protocol": {
+          "http": 0.18571428571428572,
+          "http-upload": 0.1,
+          "smtp": 0.08333333333333333,
+          "ftp": 0.375,
+          "smb": 0.16666666666666666
+        }
+      },
+      "carving only": {
+        "total": 0.128125,
+        "by_protocol": {
+          "http": 0.18571428571428572,
+          "http-upload": 0.0,
+          "smtp": 0.0,
+          "ftp": 0.375,
+          "smb": 0.0
+        }
+      }
+    },
+    {
+      "condition": "loss",
+      "loss": 0.05,
+      "reorder": 0.0,
+      "segments_dropped": 1370,
+      "protocol-aware": {
+        "total": 0.015625,
+        "by_protocol": {
+          "http": 0.02142857142857143,
+          "http-upload": 0.0,
+          "smtp": 0.0,
+          "ftp": 0.05,
+          "smb": 0.0
+        }
+      },
+      "carving only": {
+        "total": 0.015625,
+        "by_protocol": {
+          "http": 0.02142857142857143,
+          "http-upload": 0.0,
+          "smtp": 0.0,
+          "ftp": 0.05,
+          "smb": 0.0
+        }
+      }
+    },
+    {
+      "condition": "reorder",
+      "loss": 0.0,
+      "reorder": 0.05,
+      "segments_dropped": 0,
+      "protocol-aware": {
+        "total": 1.0,
+        "by_protocol": {
+          "http": 1.0,
+          "http-upload": 1.0,
+          "smtp": 1.0,
+          "ftp": 1.0,
+          "smb": 1.0
+        }
+      },
+      "carving only": {
+        "total": 0.565625,
+        "by_protocol": {
+          "http": 1.0,
+          "http-upload": 0.0,
+          "smtp": 0.0,
+          "ftp": 1.0,
+          "smb": 0.016666666666666666
+        }
+      }
+    },
+    {
+      "condition": "reorder",
+      "loss": 0.0,
+      "reorder": 0.2,
+      "segments_dropped": 0,
+      "protocol-aware": {
+        "total": 1.0,
+        "by_protocol": {
+          "http": 1.0,
+          "http-upload": 1.0,
+          "smtp": 1.0,
+          "ftp": 1.0,
+          "smb": 1.0
+        }
+      },
+      "carving only": {
+        "total": 0.565625,
+        "by_protocol": {
+          "http": 1.0,
+          "http-upload": 0.0,
+          "smtp": 0.0,
+          "ftp": 1.0,
+          "smb": 0.016666666666666666
+        }
+      }
+    }
+  ],
+  "runtime_s": 11.3
+}

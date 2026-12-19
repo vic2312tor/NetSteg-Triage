@@ -57,6 +57,13 @@ def test_reporter_validation_failure():
         TriageReporter([invalid_record], validate=True)
 
 
+@pytest.mark.parametrize("field,bad", [("rank", True), ("suspicion", False)])
+def test_reporter_rejects_booleans_for_numeric_fields(valid_records, field, bad):
+    rec = {**valid_records[0], field: bad}
+    with pytest.raises(ContractValidationError):
+        TriageReporter([rec], validate=True)
+
+
 def test_export_csv_and_html(valid_records, tmp_path: Path):
     reporter = TriageReporter(valid_records)
 

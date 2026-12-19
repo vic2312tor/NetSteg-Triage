@@ -94,12 +94,12 @@ class TriageReporter:
             raise ContractValidationError(f"{prefix}'artifact_id' must be a non-empty string.")
 
         # rank
-        if not isinstance(record["rank"], int):
+        if isinstance(record["rank"], bool) or not isinstance(record["rank"], int):
             raise ContractValidationError(f"{prefix}'rank' must be an integer.")
 
         # suspicion
         suspicion = record["suspicion"]
-        if not isinstance(suspicion, (int, float)) or not (0.0 <= float(suspicion) <= 1.0):
+        if isinstance(suspicion, bool) or not isinstance(suspicion, (int, float)) or not (0.0 <= float(suspicion) <= 1.0):
             raise ContractValidationError(f"{prefix}'suspicion' must be a float in range [0.0, 1.0].")
 
         # tier
