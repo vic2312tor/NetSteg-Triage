@@ -3,6 +3,13 @@
 All notable changes to NetSteg-Triage. The Downloads page in `netsteg scan` (`/downloads`)
 shows the same list from `src/netsteg/releases.py`; keep the two in step.
 
+## 1.0.4 - 2026-12-19
+
+Reverse-proxy support and final capstone documentation/release polish. No threshold, fusion rule, model, tier or golden score changed; the demo scorecard is unchanged (recovered 16/16, 8/9 flagged, clean 0/7).
+
+- Portal: opt-in reverse-proxy / tunnel mode via `NETSTEG_ALLOWED_HOST` (accepts configured host names in `Host` and same-host `Origin`, trusts right-most `X-Forwarded-For` / `X-Forwarded-Proto` from loopback peers only, applies per-address throttling to forwarded remote clients, and marks session/MFA cookies `Secure` under forwarded HTTPS) (#57)
+- Final submission polish: committed RQ1 carving summary (`results/carving/`), finalised `docs/project/Charter.md` (including AI-assistance disclosure and Decision Log), refreshed drifted VS Code CodeTour line anchors (`.tours/netsteg-walkthrough.tour`), added formal APA 7th references and LSBM-specialist highlight in `docs/accuracy.md` and `README.md`, reconciled `report.csv` and TCP overlap documentation across `docs/user_guide.md`, `docs/interfaces.md` and `SECURITY.md`, rejected `bool` values for numeric `rank`/`suspicion` fields in `TriageReporter.validate_record`, and normalised CRLF line endings to LF
+
 ## 1.0.3 - 2026-11-21
 
 Display encoding only. No threshold, fusion rule, model, tier or golden score changed; the demo scorecard is

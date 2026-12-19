@@ -1,4 +1,6 @@
-# Final QA evidence — 16 November 2026
+# Final QA evidence — 16 November 2026 (Historical M5 / v0.10.0 snapshot)
+
+> **Historical QA snapshot:** Recorded against baseline `v0.10.0` (`aa0b616`) on 16 November 2026. Later `v1.0.0`–`v1.0.4` releases expanded the test suite, added adversarial security tests and an 85% coverage gate in CI, and completed release tagging.
 
 Baseline: NetSteg-Triage 0.10.0, main aa0b616, synchronized into bridget-intergration-qa through PR #35.
 

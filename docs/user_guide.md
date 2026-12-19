@@ -66,10 +66,14 @@ these.
 Missing input or invalid report data returns exit code 2.
 
 When TCP segments in the stream that carried a file overlap with different
-bytes, reassembly keeps the first copy, and the report, the portal's file page
-and the triage notes show a caution: the receiver may have kept the other copy,
-so the recovered file may differ from what it got. `report.csv` has the count
-in its last column, `overlap_conflicts` (blank for files not from a capture).
+bytes, reassembly keeps the first copy (`overlap_policy: "first"`), counts each
+conflict, and (since `v1.0.2`) also carves the "last copy wins" bytes as an
+alternate artifact (`overlap_policy: "last"`, `alternate_of` the first copy)
+whenever they decode as a distinct valid image. The report, the portal's file
+page, and the triage notes show a caution that the receiver may have kept the
+other copy. The trailing provenance columns in `report.csv` are `filename`,
+`overlap_conflicts` (blank for files not from a capture), and `identical_to`
+(the first artifact ID when duplicate copies share a SHA-256 within one run).
 
 `netsteg scan` records every sign-in, scan, decision and download in the case
 folder's `audit.jsonl`, each entry chained to the one before with a keyed hash
@@ -96,31 +100,6 @@ record hardware, free memory and storage alongside results. Small synthetic runs
 are smoke checks, not evidence of throughput on a 100 MB workload. The benchmark
 times extraction only; detection and scoring are excluded.
 
-## Recording checklist (T-044)
-
-1. Record the screen and narration using your preferred recorder.
-2. Explain that this is forensic PNG triage and that suspicion is not proof.
-3. Show the test results, run `netsteg demo`, and open the HTML report.
-4. State clearly that the demo uses sample photos, not the evaluation datasets.
-5. Run `netsteg triage` on an authorized capture; show the ranked report and hashes.
-6. Explain which detection layers ran and the benchmark scope.
-7. Save and review the recording, checking audio and readable text before sharing.
-
-No recording has been produced by this change.
-
-## Final release checklist (T-046)
-
-- Integrate the other owners' detector/scoring changes and real evaluation results.
-- Run all tests on a clean Python 3.11 installation and the intended demo machine.
-- Run a representative benchmark; preserve input hash and environment details.
-- Have a teammate review the changes and merge the approved work.
-- Check the report, slides, actual recording and required submission instructions.
-- Scan the release contents for private captures, datasets, credentials and models.
-- Create the agreed GitHub release tag from the reviewed commit; upload approved
-  deliverables and submit using the course's actual submission channel.
-
-A local ZIP is not evidence of a published release or completed submission.
-
 ## Jinja2 reporting (T-029)
 
-HTML reports use Jinja2 with automatic escaping enabled for all metadata and record values. The template is embedded in the installed Python module, so no external template file needs to be copied. CSV columns and Contract 4 validation are preserved; `report.csv` adds a last column, `filename` (the name the file had in the capture, if any). Evidence strings are shown cleaned (no control or bidi characters, at most 255 characters, see SECURITY.md) and CSV cells that could run as a spreadsheet formula start with an apostrophe; `triage.jsonl` keeps the raw values. Empty reports show an explicit no-records message.
+HTML reports use Jinja2 with automatic escaping enabled for all metadata and record values. The template is embedded in the installed Python module, so no external template file needs to be copied. CSV columns and Contract 4 validation are preserved, with trailing provenance columns `filename` (the name the file had in the capture, if any), `overlap_conflicts`, and `identical_to`. Evidence strings are shown cleaned (no control or bidi characters, at most 255 characters, see `SECURITY.md`) and CSV cells that could run as a spreadsheet formula start with an apostrophe; `triage.jsonl` keeps the raw values. Empty reports show an explicit no-records message.

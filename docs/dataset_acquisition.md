@@ -35,7 +35,7 @@ of each test cover (clean, 9 pixel-stego, 1 structural), runs every layer and wr
 `results/<name>/summary.json`, `summary.md` and `roc.png` with RQ2, RQ3 (single layers vs
 fusion, with 95% bootstrap CIs) and RQ5 (top-10% recall at 1:100 and 1:1,000). The
 Evaluation page of `netsteg scan` shows every result it finds under `results/`.
-Results stay out of git; copy the tables you need into the report.
+Only lightweight text/JSON summaries (`results/*/summary.json`, `results/*/summary.md`, and `results/bench-*.json`) are committed to git; images, working folders, plots, and trained models stay git-ignored.
 
 ## T-007 — BOSSbase 1.01 (grayscale training covers, target 1,000)
 

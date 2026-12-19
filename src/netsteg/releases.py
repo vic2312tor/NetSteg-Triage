@@ -16,6 +16,10 @@ from netsteg import __version__
 REPO = "vic2312tor/NetSteg-Triage"
 
 RELEASES = [
+    {"version": "1.0.4", "tag": "v1.0.4", "date": "2026-12-19", "status": "released", "name": "Proxy mode and submission polish",
+     "highlights": ["Portal: opt-in reverse-proxy / tunnel mode via NETSTEG_ALLOWED_HOST (loopback-only trusted forwarding, per-client throttling, Secure cookies)",
+                    "Committed RQ1 carving summary (results/carving/) and formal APA 7th references in docs/accuracy.md",
+                    "Finalised team charter, refreshed VS Code CodeTour line anchors, and reconciled documentation across user guide and interface contracts"]},
     {"version": "1.0.3", "tag": "v1.0.3", "date": "2026-11-21", "status": "released", "name": "Display encoding",
      "highlights": ["Portal text shows \u00b7 and \u00b1 correctly (they were stored double-encoded)",
                     "Text files served by the portal (report.csv) are labelled UTF-8"]},
